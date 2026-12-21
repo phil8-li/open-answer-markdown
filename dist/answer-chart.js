@@ -6,7 +6,8 @@ export function parseAnswerChart(source) {
         const chart = value;
         if (typeof chart.title !== "string" || !chart.title.trim() || chart.title.length > 240)
             return null;
-        if (!["bar", "line", "area", "pie"].includes(String(chart.kind)))
+        const canonicalKind = String(chart.kind);
+        if (!["bar", "line", "area", "pie"].includes(canonicalKind))
             return null;
         if (!Array.isArray(chart.labels) ||
             !chart.labels.length ||
@@ -28,11 +29,11 @@ export function parseAnswerChart(source) {
                 entry.values.length !== labels.length ||
                 !entry.values.every((number) => typeof number === "number" && Number.isFinite(number)))
                 return null;
-            if (chart.kind === "pie" && entry.values.some((number) => Number(number) < 0))
+            if (canonicalKind === "pie" && entry.values.some((number) => Number(number) < 0))
                 return null;
             series.push({ label: entry.label, values: entry.values });
         }
-        if (chart.kind === "pie" && series.length !== 1)
+        if (canonicalKind === "pie" && series.length !== 1)
             return null;
         return {
             type: "chart",

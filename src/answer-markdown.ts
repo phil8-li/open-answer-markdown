@@ -280,6 +280,21 @@ function cloneRuns(runs: AnswerRun[]): AnswerRun[] {
   return runs.map(cloneRun)
 }
 
+function cloneChartKind(kind: unknown): unknown {
+  if (typeof kind === "string") return kind
+  let depth = 0
+  let current: unknown = kind
+  const seen = new Set<unknown>()
+  while (Array.isArray(current) && current.length === 1 && !seen.has(current)) {
+    seen.add(current)
+    depth++
+    current = current[0]
+  }
+  let result: unknown = typeof current === "string" ? current : structuredClone(current)
+  while (depth-- > 0) result = [result]
+  return result
+}
+
 function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
   switch (block.type) {
     case "p":
@@ -322,7 +337,9 @@ function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
       return {
         type: "chart",
         title: block.title,
-        kind: typeof block.kind === "string" ? block.kind : structuredClone(block.kind),
+        kind: cloneChartKind(block.kind) as AnswerBlock extends { type: "chart"; kind: infer K }
+          ? K
+          : never,
         labels: [...block.labels],
         series: block.series.map((entry) => ({
           label: entry.label,

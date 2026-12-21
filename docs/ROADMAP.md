@@ -21,8 +21,8 @@ Add an equivalent Swift reference policy without changing default results. Verif
   - Swift `parseAnswerMarkdown(_:options:acceptReference:)` in [`Sources/AnswerMarkdown/AnswerMarkdownParser.swift`](../Sources/AnswerMarkdown/AnswerMarkdownParser.swift) (preserving default `isAnswerContextReference` policy).
   - Chart dimension and fence fallback validation in [`src/answer-chart.ts`](../src/answer-chart.ts), [`src/answer-markdown.ts`](../src/answer-markdown.ts), and [`Sources/AnswerMarkdown/AnswerMarkdownParser.swift`](../Sources/AnswerMarkdown/AnswerMarkdownParser.swift).
 - **Tests:**
-  - [`Tests/AnswerMarkdownTests/ParserTests.swift`](../Tests/AnswerMarkdownTests/ParserTests.swift): `testFixtures` (`>= 117` and exact count `120`), `testHostReferencePolicyInSettledAndStreamingModes`, `testMultipleBoldSpansOnOneLineAreNotHeading`, `testInvalidChartDimensionsAndIncompleteFences`.
-  - [`test.mjs`](../test.mjs): all 120 shared fixtures (`shared cases.json includes all 117 baseline fixtures plus additions`), `the host can replace the context policy in both parsing modes`, `invalid chart dimensions and incomplete fences degrade cleanly without throwing`.
+  - [`Tests/AnswerMarkdownTests/ParserTests.swift`](../Tests/AnswerMarkdownTests/ParserTests.swift): `testFixtures` (`>= 117` and exact count `122`), `testHostReferencePolicyInSettledAndStreamingModes`, `testMultipleBoldSpansOnOneLineAreNotHeading`, `testInvalidChartDimensionsAndIncompleteFences`.
+  - [`test.mjs`](../test.mjs): all 122 shared fixtures (`shared cases.json includes all 117 baseline fixtures plus additions`), `the host can replace the context policy in both parsing modes`, `invalid chart dimensions and incomplete fences degrade cleanly without throwing`.
 - **Remaining limitations:**
   - `swift test` could not be executed on Linux (no Swift toolchain installed locally); macOS CI (`macos-15` in [`.github/workflows/test.yml`](../.github/workflows/test.yml)) must confirm Swift compilation and test pass.
 

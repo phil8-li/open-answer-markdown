@@ -1,6 +1,6 @@
 # Open Answer Markdown
 
-Parse streaming Markdown into typed blocks in TypeScript and Swift. Includes tables, charts, a versioned block schema, and 120 shared test cases (117 baseline fixtures plus Unicode report and bold-span regressions).
+Parse streaming Markdown into typed blocks in TypeScript and Swift. Includes tables, charts, a versioned block schema, and 122 shared test cases (117 baseline fixtures plus Unicode report, bold-span, and pie array-kind regressions).
 
 [![Tests](https://github.com/phil8-li/open-answer-markdown/actions/workflows/test.yml/badge.svg)](https://github.com/phil8-li/open-answer-markdown/actions/workflows/test.yml) · [MIT License](LICENSE)
 
@@ -77,7 +77,8 @@ The shared cases live in [cases.json](Tests/AnswerMarkdownTests/cases.json). Add
   - Returns deep-cloned settled blocks concatenated with freshly parsed tail blocks.
   - Automatically resets its internal cache when `text` no longer starts with the previously settled prefix (e.g. mid-stream edits or truncation).
 - `parseAnswerChart(source: string): AnswerChart | null`
-  - Validates JSON chart payloads: non-blank `title` (`<= 240` UTF-16 units), `kind` in `bar | line | area | pie`, `1..200` non-blank `labels` (`<= 240` UTF-16 units each), `1..12` `series` with non-blank `label` (`<= 240` UTF-16 units) and finite numeric `values` matching `labels.length`; `pie` charts must have exactly 1 series with non-negative values.
+  - Validates JSON chart payloads: non-blank `title` (`<= 240` UTF-16 units), canonical `String(kind)` in `bar | line | area | pie`, `1..200` non-blank `labels` (`<= 240` UTF-16 units each), `1..12` `series` with non-blank `label` (`<= 240` UTF-16 units) and finite numeric `values` matching `labels.length`; canonical `"pie"` charts (including legacy single-element array form `["pie"]`) must have exactly 1 series with non-negative values.
+  - **Legacy v1 array-kind compatibility & normalization:** To stay backward compatible with v1 fixtures (`chart-kind-array-coercion` and Swift `answerBlocksJSON`), `parseAnswerChart` and `schema/answer-blocks.v1.json` accept single-element arrays wrapping a canonical kind (e.g. `["bar"]`, `["pie"]`) and preserve the input value on the emitted block in TypeScript (`chart.kind`). Consumers reading raw JSON or TypeScript `AnswerChart` blocks should normalize with `String(block.kind)` before switching on the kind; Swift `AnswerChart.kind` is already normalized to a `String` while `answerBlocksJSON` preserves the original wire shape.
 - `answerBlockIsObject(block: AnswerBlock): boolean`
   - Returns `true` for structured object blocks (`table`, `chart`, `options`, `insights`) and `false` for prose/metadata blocks.
 - `ANSWER_BLOCK_SCHEMA_VERSION` (`1`) & `validateAnswerBlocks(blocks: unknown): AnswerBlockValidationResult`
@@ -97,7 +98,7 @@ The shared cases live in [cases.json](Tests/AnswerMarkdownTests/cases.json). Add
 | `divider` | `{ type: "divider" }` |
 | `options` | `{ type: "options", prompt?: string, options: AnswerOption[] }` |
 | `insights` | `{ type: "insights", items: [AnswerInsight, ...AnswerInsight[]] }` |
-| `chart` | `{ type: "chart", title: string, kind: "bar" \| "line" \| "area" \| "pie", labels: string[], series: { label: string, values: number[] }[] }` |
+| `chart` | `{ type: "chart", title: string, kind: "bar" \| "line" \| "area" \| "pie", labels: string[], series: { label: string, values: number[] }[] }` *(note: v1 preserves legacy single-element array kinds such as `["bar"]` at runtime; normalize via `String(block.kind)`)* |
 | `tools` | `{ type: "tools", items: AnswerToolRun[] }` |
 | `context` | `{ type: "context", refs: string[] }` |
 

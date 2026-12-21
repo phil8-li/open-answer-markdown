@@ -29,7 +29,7 @@ const ACTION_KEYS = new Set(["label", "href"])
 const TOOL_KEYS = new Set(["tool", "target"])
 const SERIES_KEYS = new Set(["label", "values"])
 
-const BLOCK_KEYS: Record<string, Set<string>> = {
+const BLOCK_KEYS: Record<string, Set<string>> = Object.assign(Object.create(null), {
   p: new Set(["type", "runs"]),
   heading: new Set(["type", "level", "runs"]),
   list: new Set(["type", "ordered", "items"]),
@@ -42,6 +42,15 @@ const BLOCK_KEYS: Record<string, Set<string>> = {
   chart: new Set(["type", "title", "kind", "labels", "series"]),
   tools: new Set(["type", "items"]),
   context: new Set(["type", "refs"]),
+})
+
+function describeValue(value: unknown): string {
+  if (typeof value === "string") return JSON.stringify(value)
+  if (value === null) return "null"
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "undefined") {
+    return `${value}`
+  }
+  return typeof value
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -92,13 +101,16 @@ function validateRuns(value: unknown, path: string, errors: AnswerBlockValidatio
   }
 }
 
-function resolveChartKind(value: unknown, seen = new Set<unknown>()): string | null {
-  if (typeof value === "string") {
-    return CHART_KINDS.has(value) ? value : null
+function resolveChartKind(value: unknown): string | null {
+  let current: unknown = value
+  const seen = new Set<unknown>()
+  while (Array.isArray(current)) {
+    if (current.length !== 1 || seen.has(current)) return null
+    seen.add(current)
+    current = current[0]
   }
-  if (Array.isArray(value) && value.length === 1 && !seen.has(value)) {
-    seen.add(value)
-    return resolveChartKind(value[0], seen)
+  if (typeof current === "string" && CHART_KINDS.has(current)) {
+    return current
   }
   return null
 }
@@ -112,8 +124,11 @@ function validateBlock(block: unknown, path: string, errors: AnswerBlockValidati
     errors.push({ path, message: "Expected an AnswerBlock object" })
     return
   }
-  if (typeof block.type !== "string" || !(block.type in BLOCK_KEYS)) {
-    errors.push({ path: `${path}.type`, message: `Unknown or invalid block type "${String(block.type)}"` })
+  if (typeof block.type !== "string" || !Object.hasOwn(BLOCK_KEYS, block.type)) {
+    errors.push({
+      path: `${path}.type`,
+      message: `Unknown or invalid block type (${describeValue(block.type)})`,
+    })
     return
   }
   checkAllowedKeys(block, BLOCK_KEYS[block.type], path, errors)

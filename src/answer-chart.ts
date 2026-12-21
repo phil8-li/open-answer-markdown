@@ -15,7 +15,8 @@ export function parseAnswerChart(source: string): AnswerChart | null {
     const chart = value as Record<string, unknown>
     if (typeof chart.title !== "string" || !chart.title.trim() || chart.title.length > 240)
       return null
-    if (!["bar", "line", "area", "pie"].includes(String(chart.kind))) return null
+    const canonicalKind = String(chart.kind)
+    if (!["bar", "line", "area", "pie"].includes(canonicalKind)) return null
     if (
       !Array.isArray(chart.labels) ||
       !chart.labels.length ||
@@ -41,10 +42,10 @@ export function parseAnswerChart(source: string): AnswerChart | null {
         !entry.values.every((number) => typeof number === "number" && Number.isFinite(number))
       )
         return null
-      if (chart.kind === "pie" && entry.values.some((number) => Number(number) < 0)) return null
+      if (canonicalKind === "pie" && entry.values.some((number) => Number(number) < 0)) return null
       series.push({ label: entry.label, values: entry.values as number[] })
     }
-    if (chart.kind === "pie" && series.length !== 1) return null
+    if (canonicalKind === "pie" && series.length !== 1) return null
     return {
       type: "chart",
       title: chart.title,

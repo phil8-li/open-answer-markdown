@@ -8,7 +8,7 @@ final class ParserTests: XCTestCase {
     let cases = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
     XCTAssertGreaterThanOrEqual(cases.count, 117)
-    XCTAssertEqual(cases.count, 120)
+    XCTAssertEqual(cases.count, 122)
     for row in cases {
       let text = try XCTUnwrap(row["markdown"] as? String)
       let streaming = try XCTUnwrap(row["streaming"] as? Bool)
@@ -88,6 +88,14 @@ extension ParserTests {
     XCTAssertNil(
       parseAnswerChart(
         #"{"title":"NegPie","kind":"pie","labels":["A","B"],"series":[{"label":"Share","values":[5,-1]}]}"#
+      ))
+    XCTAssertNil(
+      parseAnswerChart(
+        #"{"title":"NegArrayPie","kind":["pie"],"labels":["A","B"],"series":[{"label":"Share","values":[5,-1]}]}"#
+      ))
+    XCTAssertNil(
+      parseAnswerChart(
+        #"{"title":"TwoSeriesArrayPie","kind":["pie"],"labels":["A"],"series":[{"label":"S1","values":[1]},{"label":"S2","values":[2]}]}"#
       ))
     XCTAssertEqual(
       parseAnswerMarkdown("```chart\n{\"title\":\"Partial\"", options: .init(streaming: true)),

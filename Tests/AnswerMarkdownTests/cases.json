@@ -3193,5 +3193,29 @@
         ]
       }
     ]
+  },
+  {
+    "name": "chart-malformed-pie-array-negative",
+    "markdown": "```chart\n{\"title\":\"Share\",\"kind\":[\"pie\"],\"labels\":[\"A\",\"B\"],\"series\":[{\"label\":\"S\",\"values\":[10,-1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Share\",\"kind\":[\"pie\"],\"labels\":[\"A\",\"B\"],\"series\":[{\"label\":\"S\",\"values\":[10,-1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-pie-array-two-series",
+    "markdown": "```chart\n{\"title\":\"Share\",\"kind\":[\"pie\"],\"labels\":[\"A\"],\"series\":[{\"label\":\"S1\",\"values\":[1]},{\"label\":\"S2\",\"values\":[2]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Share\",\"kind\":[\"pie\"],\"labels\":[\"A\"],\"series\":[{\"label\":\"S1\",\"values\":[1]},{\"label\":\"S2\",\"values\":[2]}]}"
+      }
+    ]
   }
 ]

@@ -74,7 +74,7 @@ function matchesJsonSchema(value, schema, defs = SCHEMA_V1.$defs) {
 
 test("shared cases.json includes all 117 baseline fixtures plus additions", () => {
   assert.ok(CASES.length >= 117)
-  assert.equal(CASES.length, 120)
+  assert.equal(CASES.length, 122)
 })
 
 for (const { name, markdown, streaming, blocks } of CASES) {
@@ -396,7 +396,7 @@ test("invalid chart dimensions and incomplete fences degrade cleanly without thr
     null,
   )
 
-  // Negative pie value & multi-series pie
+  // Negative pie value & multi-series pie (both string and legacy array kind coercion)
   const negativePie = JSON.stringify({
     title: "Neg pie",
     kind: "pie",
@@ -404,6 +404,14 @@ test("invalid chart dimensions and incomplete fences degrade cleanly without thr
     series: [{ label: "Share", values: [10, -0.5] }],
   })
   assert.equal(parseAnswerChart(negativePie), null)
+
+  const negativeArrayPie = JSON.stringify({
+    title: "Neg array pie",
+    kind: ["pie"],
+    labels: ["A", "B"],
+    series: [{ label: "Share", values: [10, -0.5] }],
+  })
+  assert.equal(parseAnswerChart(negativeArrayPie), null)
 
   const twoSeriesPie = JSON.stringify({
     title: "Two series pie",
@@ -416,6 +424,30 @@ test("invalid chart dimensions and incomplete fences degrade cleanly without thr
   })
   assert.equal(parseAnswerChart(twoSeriesPie), null)
 
+  const twoSeriesArrayPie = JSON.stringify({
+    title: "Two series array pie",
+    kind: ["pie"],
+    labels: ["A"],
+    series: [
+      { label: "S1", values: [1] },
+      { label: "S2", values: [2] },
+    ],
+  })
+  assert.equal(parseAnswerChart(twoSeriesArrayPie), null)
+
+  // Valid legacy array-wrapped pie chart still parses and preserves legacy array shape
+  const validArrayPie = parseAnswerChart(
+    JSON.stringify({
+      title: "Valid array pie",
+      kind: ["pie"],
+      labels: ["A", "B"],
+      series: [{ label: "Share", values: [4, 6] }],
+    }),
+  )
+  assert.ok(validArrayPie)
+  assert.deepEqual(validArrayPie.kind, ["pie"])
+  assert.equal(validateAnswerBlocks([validArrayPie]).valid, true)
+
   // Invalid charts inside markdown fences fall back to code blocks with lang: "chart"
   for (const badJson of [
     zeroLabels,
@@ -424,7 +456,9 @@ test("invalid chart dimensions and incomplete fences degrade cleanly without thr
     tooManySeries,
     mismatched,
     negativePie,
+    negativeArrayPie,
     twoSeriesPie,
+    twoSeriesArrayPie,
   ]) {
     const md = `\`\`\`chart\n${badJson}\n\`\`\``
     const blocks = parseAnswerMarkdown(md)
@@ -485,14 +519,42 @@ test("ANSWER_BLOCK_SCHEMA_VERSION, schema/answer-blocks.v1.json, and validateAns
   assert.equal(answerBlockIsObject({ type: "tools", items: [{ tool: "t" }] }), false)
   assert.equal(answerBlockIsObject({ type: "context", refs: ["doc-1"] }), false)
 
-  // Invalid inputs rejected without throwing
+  // Invalid inputs rejected without throwing (including prototype keys, uncoercible objects, and deeply nested kinds)
   const circularKind = []
   circularKind.push(circularKind)
+
+  let deepInvalidKind = "scatter"
+  let deepValidKind = "bar"
+  for (let depth = 0; depth < 20000; depth++) {
+    deepInvalidKind = [deepInvalidKind]
+    deepValidKind = [deepValidKind]
+  }
+  assert.equal(
+    validateAnswerBlocks([
+      {
+        type: "chart",
+        title: "DeepValid",
+        kind: deepValidKind,
+        labels: ["A"],
+        series: [{ label: "S", values: [1] }],
+      },
+    ]).valid,
+    true,
+  )
+
+  const nullProto = Object.create(null)
   const invalidPayloads = [
     null,
     "not-an-array",
     [null],
     [{ type: "unknown" }],
+    [{ type: "constructor" }],
+    [{ type: "__proto__" }],
+    [{ type: "toString" }],
+    [{ type: "valueOf" }],
+    [{ type: { toString: "x" } }],
+    [{ type: nullProto }],
+    [{ type: Symbol("x") }],
     [{ type: "p", runs: [] }],
     [{ type: "p", runs: [{ text: "ok" }], extra: true }],
     [{ type: "heading", level: 4, runs: [{ text: "bad level" }] }],
@@ -533,8 +595,26 @@ test("ANSWER_BLOCK_SCHEMA_VERSION, schema/answer-blocks.v1.json, and validateAns
     [
       {
         type: "chart",
+        title: "NegArrayPie",
+        kind: ["pie"],
+        labels: ["A"],
+        series: [{ label: "S", values: [-1] }],
+      },
+    ],
+    [
+      {
+        type: "chart",
         title: "CircularKind",
         kind: circularKind,
+        labels: ["A"],
+        series: [{ label: "S", values: [1] }],
+      },
+    ],
+    [
+      {
+        type: "chart",
+        title: "DeepInvalidKind",
+        kind: deepInvalidKind,
         labels: ["A"],
         series: [{ label: "S", values: [1] }],
       },
