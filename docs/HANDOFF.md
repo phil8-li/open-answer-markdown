@@ -10,29 +10,22 @@ A report starts with a heading and arrives in pieces. Its table and chart must h
 
 ## Latest verified state
 
-- **Implementation commit:** `ba34d609eabf460da768388ae7f42ce57ab75f56` (branch `agent/open-answer-markdown`)
-- **Environment:** Linux x64, Node.js `v24.23.0`, npm `11.21.3`
-- **Commands verified:**
-  - `npm run build` — passed; tracked `dist/` matches a fresh build (`test -z "$(git status --porcelain -- dist)"`).
-  - `npm run typecheck` — passed (`tsc --noEmit`).
-  - `npm test` — passed (**132 / 132**, up from 118 baseline: all 117 original `cases.json` fixtures + 5 new shared fixtures = 122, plus P0/P1/P2 unit tests and 250-case deterministic differential corpus).
-  - `node example.mjs` — passed.
-  - `npm run bench` — passed (100 KiB incremental streaming after warmup):
-    - Mixed Unicode 100.4 KiB report (200 chunks, 1,566 final blocks): incremental per-chunk **p50 0.229 ms / p95 0.560 ms**, full stream **p50 54.983 ms / p95 78.758 ms** (vs naive full re-parse per-chunk p50 1.175 ms / p95 2.197 ms, total p50 235.065 ms; single-shot final parse p50 2.416 ms / p95 3.107 ms).
-    - Back-to-back closed code fences 100.0 KiB (200 chunks, 425 final blocks, no blank lines): incremental per-chunk **p50 0.048 ms / p95 0.114 ms**, full stream **p50 10.363 ms / p95 17.971 ms** (vs naive full re-parse total p50 41.482 ms).
-  - `npm pack --dry-run` — passed (14 files: `LICENSE`, `README.md`, `package.json`, `dist/*`, `schema/answer-blocks.v1.json`).
-  - Clean `/tmp` tarball install — packed tarball into `/tmp`, initialized a fresh package outside the checkout, installed the `.tgz`, verified runtime imports (`parseAnswerMarkdown`, `createAnswerMarkdownStream`, `parseAnswerChart`, `answerBlockIsObject`, `ANSWER_BLOCK_SCHEMA_VERSION`, `validateAnswerBlocks`, and `@phil8-li/open-answer-markdown/schema/v1`) and strict TypeScript consumer compilation (`tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --skipLibCheck false`).
-  - `node scripts/generate-corpus.mjs --count 50 --out /tmp/oam-corpus-check.json` — passed.
+Implementation `34b2a0f4c4a21618782d268d0ad6af679714a2d2`, compared with `1649b96`. Linux x64, Node 24.23.0, npm 11.21.3. No new runtime dependencies, fixture edits, or wire-format changes.
+
+- `npm run build && npm run typecheck && npm test`: **140/140** Node tests (previously 132). `git diff --exit-code dist/` is clean after rebuilding. `node example.mjs` passed.
+- All 122 shared fixtures pass on Node, including patch replay at every code-point prefix (12,925 comparisons). The 250-case generated corpus passes; an additional local comparison checked 5,606 prefixes against the former build across streaming and settled modes. Stress tests cover >1 MiB / 10,000 blocks, long delimiter runs, and 1,000 sequential streams.
+- `npm pack --dry-run`: 14 files. Installed the archive in an empty temporary project offline with scripts disabled. Exercised all seven runtime exports and the `schema/v1` subpath. A fresh TypeScript consumer passed `tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --skipLibCheck false --resolveJsonModule`, including a read-only snapshot assertion.
+- `node bench.mjs` works standalone. `node --expose-gc bench.mjs <previous-dist-index>` compared the old callable to the mutable callable, immutable `push`, `diff` and delta `append` using the [benchmark procedure](TESTING.md). See [measured medians](../README.md#benchmarks--differential-corpus). At 500 KiB, `append` had a 0.143 ms p99 chunk versus 6.813 ms before. In a separate 500,400 UTF-16 unit retention probe, the old callable kept 96.774 MiB live versus 2.017 MiB for `push` (V8, after forced GC). Dropping three batches of 1,000 sessions changed the live heap by 43,904, 28,800 and 11,280 bytes. These samples are not peak allocation measurements or memory guarantees.
 
 ### Implementation notes
 
-- **Cache mutation isolation & performance:** `createAnswerMarkdownStream` returns deep-cloned settled blocks and stores deep-cloned copies of newly settled blocks so mutating any returned block (including on the settling call or cache hits) never corrupts subsequent parses. A typed exhaustive `cloneAnswerBlock` (with `structuredClone` fallback for legacy non-string `chart.kind` arrays) is used instead of cloning the entire settled array with `structuredClone`, because benchmarking on 100 KiB showed `structuredClone(settledBlocks)` took ~5.5 ms/chunk (~2.5x slower than full re-parse at ~2.2 ms), whereas typed deep cloning takes ~0.31 ms/chunk while providing identical mutation isolation.
-- **Settling boundaries:** `parseAnswerLines` settles at complete blank lines, closed code/special fences, dividers, and non-pipe headings (headings containing `|` are intentionally not settled early because a subsequent `| --- |` separator converts them into a table header).
+- `stream(text)` remains mutable. `push(text)` shares deeply frozen blocks. `diff`/`patch` and `append`/`pushDelta` expose lazy snapshots and changed positions. Only actual deltas skip exact settled-prefix comparison. The active suffix may itself be large. See [architecture](ARCHITECTURE.md) for ownership and retention constraints.
+- Source ranges and pure, synchronous host fence handlers are TypeScript options. Ranges are intentionally local/non-enumerable. Custom handlers cannot override `tools`, `context`, `chart`, `options` or `insights`; render returned blocks as untrusted v1 data. No tools are executed.
+- Complete blank lines, closed fences, dividers and non-pipe headings may settle. A pipe-containing heading may turn into a table header. Both parsers scan inline delimiters directly, tracking failed link endpoints. Swift's compiled block patterns were already static; it now skips unrelated regexes, uses a plain-text fast path and splits table cells using UTF-8 delimiters.
 
-### Unverified cases (requires macOS / other environments)
+### Not verified locally
 
-- **Swift not compiled locally:** Swift toolchain and Xcode are not installed on this Linux host, so `swift test` was NOT run here. `Sources/AnswerMarkdown/AnswerMarkdownParser.swift` (whole-line-bold heading regex fix `^\*\*([^*]+)\*\*(:?)$`) and `Tests/AnswerMarkdownTests/ParserTests.swift` (exact 122 fixture count check `>= 117`, streaming + settled reference policy tests, multi-bold paragraph test, and invalid chart / incomplete fence tests including `["pie"]` array coercion) were checked manually against Swift 6 syntax and existing `AnswerBlock` / `AnswerMarkdownParser` APIs, and must be verified on macOS (`swift test` / GitHub Actions `macos-15`).
-- **Node 22 runtime, remote CI, and real-device rendering:** Verified locally on Node 24 (`v24.23.0`) on Linux x64; Node 22 execution, GitHub Actions runner execution, and on-device web/iOS rendering remain unverified locally.
+No Swift toolchain or Xcode was installed. Run `swift test` on Swift 6 / macOS CI to verify compilation, the 122 shared fixtures and the new stress test. Node 22, remote CI, device UI rendering and native performance were not measured.
 
 ## Next change
 

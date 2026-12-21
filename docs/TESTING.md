@@ -23,6 +23,21 @@ A report starts with a heading and arrives in pieces. Its table and chart must h
 
 Compare every code-point and grapheme prefix of a mixed Unicode fixture with a full streaming parse (default and custom `acceptReference`). Replace an earlier line and assert the cached prefix is invalidated with zero stale blocks.
 
+## Streaming regression and benchmark checks
+
+`npm test` includes 122 unchanged shared cases, a 250-case deterministic corpus, patch replay at every code point of all fixtures, CRLF and split-surrogate offsets, late reads of old snapshots, malformed custom handlers, 50,000 repeated delimiters, a 1 MiB+ / 10,000-block report, and 1,000 sequential streams. The stress test bounds **reparsed characters**, not CPU time; timing thresholds are noisy on shared runners. Swift tests cover the same fixtures plus long delimiters and Unicode tables.
+
+For a reproducible prior-build comparison without a sibling checkout, use the committed ESM build from the release under test:
+
+```sh
+npm run build
+BASE="$(mktemp -d)"
+git archive 1649b96 dist package.json | tar -x -C "$BASE"
+node --expose-gc bench.mjs "$BASE/dist/index.js"
+```
+
+Run `node bench.mjs` without a path for current-only results. The script checks the final AST for each run. Inputs are constructed once, split into 200 code-point-safe chunks, and reused across 3 warmups and 11 timed runs. `call` copies mutable snapshots, `push` shares frozen blocks, `diff` generates patches from full input, and `append` uses only deltas. Patch timings exclude patch application, rendering and lazy final snapshot access. Single-shot parsing uses the complete 500 KiB input without streaming healing. `--expose-gc` adds a separate live-parser retained-heap sample over 200 growing snapshots and three batches of 1,000 dropped sessions. GC deltas can be negative and are not peak RSS or proof of zero leaks.
+
 ## Distribution check
 
 Run `npm pack --dry-run`, inspect the file list (`dist/` and `schema/`), then install the actual packed archive into a clean `/tmp` directory outside this checkout:

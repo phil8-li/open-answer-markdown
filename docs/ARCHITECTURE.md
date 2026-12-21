@@ -15,3 +15,11 @@ Keep document lookup, link authorization, URL-scheme validation (`href` and `act
 [Open Resumable Chat Stream](https://github.com/phil8-li/open-resumable-chat-stream) — Use a decoder to assemble text before parsing it.
 
 Treat the exported TypeScript/Swift contracts and versioned block schema (`ANSWER_BLOCK_SCHEMA_VERSION = 1`, `schema/answer-blocks.v1.json`) as the integration boundary. Keep optional adapters separate from the core. A breaking change needs a new schema version, a migration example, and a way to read existing data.
+
+## Incremental parser ownership
+
+The TypeScript callable owns an append-only array of frozen settled blocks, a short array for the active suffix, and the raw prefix, offset and line checkpoint needed for future full snapshots. Settling requires a complete boundary; a heading containing a pipe could still become a table. A prefix mismatch switches to a new array. A lazy snapshot captures the old array and its visible length so later updates do not change the result. Legacy calls copy the tree for caller mutation. Patch consumers can skip snapshot construction entirely.
+
+Full snapshots use a boundary check followed by exact equality, not a probabilistic fingerprint. On V8 the parser detaches the active suffix from large growing strings before taking slices so a small paragraph does not retain a previous full snapshot. True deltas concatenate only with the active suffix for parsing. Time is proportional to that suffix plus new input and emitted changes, not just the delta if an open block is large. Storage scales with source and output, not a fixed budget; callers should discard obsolete snapshots and release streams after each answer.
+
+`includeRanges` indexes original raw lines before CRLF normalization. Non-enumerable `range` metadata is compared explicitly for patches but never written to the v1 JSON format. Trusted custom fence handlers return validated, detached v1 data, not arbitrary new block variants. Both these options and incremental update methods are TypeScript-only. Swift shares the default wire format and streaming-tail semantics, not a persistent stream cache.

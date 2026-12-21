@@ -44,7 +44,45 @@ const check = validateAnswerBlocks(finalBlocks)
 console.log(ANSWER_BLOCK_SCHEMA_VERSION, check.valid)
 ```
 
-Pass the full accumulated string on each `stream(text)` call. Settled blocks cached by `createAnswerMarkdownStream` are deep-cloned before returning, so mutating returned blocks never corrupts subsequent parses. If an earlier settled line changes or truncates (`!text.startsWith(settledText)`), the stream automatically invalidates its cache and re-parses cleanly from the start.
+`stream(text)` still takes the **full accumulated string** and returns independent, mutable blocks. Mutating them cannot corrupt the cache. For high-frequency updates, use one of the following APIs instead.
+
+### Render only changed blocks (TypeScript)
+
+```ts
+import {
+  applyAnswerBlockPatches, createAnswerMarkdownStream, type AnswerBlock,
+} from '@phil8-li/open-answer-markdown'
+
+const stream = createAnswerMarkdownStream({
+  streaming: true,
+  includeRanges: true,
+  customFences: {
+    thought: body => ({ type: 'quote', runs: [{ text: body }] }),
+  },
+})
+const visible: AnswerBlock[] = []
+for (const delta of ['# Plan\n\n', 'Check **lat', 'ency**.']) {
+  const { patches } = stream.append(delta)
+  applyAnswerBlockPatches(visible, patches) // mutates only changed positions
+}
+console.log(visible[1].range, stream.stats())
+
+// A server correction is a full snapshot, NOT another delta.
+const correction = stream.diff('# Plan\n\nCheck **memory**.')
+applyAnswerBlockPatches(visible, correction.patches)
+```
+
+| Method | Input | Result |
+| --- | --- | --- |
+| `stream(text)` | Full text | Independent mutable `AnswerBlock[]` (legacy) |
+| `stream.push(text)` | Full text | Frozen array sharing deeply frozen blocks |
+| `stream.diff(text)` / `stream.patch(text)` | Full text | `AnswerMarkdownUpdate` |
+| `stream.append(delta)` / `stream.pushDelta(delta)` | Only new characters | `AnswerMarkdownUpdate` |
+| `stream.stats()` | None | Fresh metrics for this stream |
+
+Each update contains `settledCount`, `patches` and a lazy, stable, immutable `blocks` snapshot. Skip `blocks` for patch-only work. Indices are zero-based relative to the previous call on **the same stream**, including any calls to `push` or the legacy callable. Apply every update in order: `append` adds a block at the end, `replace` changes one at its index, and `truncate` drops all blocks from its index onward. Unchanged positions emit nothing. `applyAnswerBlockPatches` returns the same mutable array, copies changed blocks and throws `RangeError` on an invalid position. For a missed update, rebuild from a fresh full parse or snapshot rather than replaying out of order.
+
+Full text calls reject boundary mismatches quickly but must still compare the settled prefix exactly before reuse; arbitrary edits cannot safely be detected by sampling. Delta calls skip that comparison and reparse only the active suffix plus new text. Long unterminated paragraphs, tables or fences may still require reparsing a large tail. Materializing a snapshot copies an array of references; only the legacy API deep-copies the entire tree. `stats()` returns `chunks` (all text calls), `settledBlocks` (current), `invalidations` (settled-prefix resets), `reparsedChars` (cumulative input to the suffix parser), and `totalChars` (current document length). Counts use UTF-16 code units.
 
 ## Try Swift
 
@@ -72,10 +110,12 @@ The shared cases live in [cases.json](Tests/AnswerMarkdownTests/cases.json). Add
 - `parseAnswerMarkdown(text: string, options?: AnswerMarkdownOptions): AnswerBlock[]`
   - `options.streaming?: boolean` (default `false`): heals incomplete trailing inline bold/italic/code marks and pending links in the active tail only (last paragraph, last list item, active quote, or unfinished last table cell).
   - `options.acceptReference?: (id: string) => boolean`: predicate filtering entries in `context` fences. Defaults to `/^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/`. Supply the same predicate for incremental and settled parses.
-- `createAnswerMarkdownStream(options?: AnswerMarkdownOptions): (text: string) => AnswerBlock[]`
-  - Incrementally caches settled blocks at complete blank lines, closed code/special fences, dividers, and non-pipe headings.
-  - Returns deep-cloned settled blocks concatenated with freshly parsed tail blocks.
-  - Automatically resets its internal cache when `text` no longer starts with the previously settled prefix (e.g. mid-stream edits or truncation).
+  - `options.includeRanges?: boolean`: attach `block.range` with zero-based UTF-16 `startOffset` (inclusive) / `endOffset` (exclusive) and one-based inclusive `startLine` / `endLine`. Ranges cover complete raw source lines, including indentation and internal CRLF but excluding the final line terminator. They are non-enumerable metadata: JSON and schema v1 are unchanged. Save metadata separately if needed across processes.
+  - `options.customFences?: Record<string, AnswerFenceParser>`: trusted synchronous host callbacks `(body, tag) => AnswerBlock | null | undefined` for **closed** fences only. Exact, case-sensitive own keys match the first info token; built-ins always win. The body uses LF and excludes delimiters. Return a valid v1 block. Missing, throwing, malformed or declining callbacks and open custom fences fall back to ordinary code. Callbacks may run repeatedly: use pure functions and keep options fixed per stream. No callback is sandboxed. Never execute instructions from the input.
+- `createAnswerMarkdownStream(options?: AnswerMarkdownOptions): IncrementalAnswerMarkdownStream`
+  - See [streaming methods](#render-only-changed-blocks-typescript). Settles complete blank lines, closed fences, dividers and non-pipe headings. Use a new instance per answer.
+- `applyAnswerBlockPatches(target: AnswerBlock[], patches: readonly AnswerBlockPatch[]): AnswerBlock[]`
+  - Applies `append`, `replace` and `truncate` in place to a mutable consumer array, not a frozen snapshot.
 - `parseAnswerChart(source: string): AnswerChart | null`
   - Validates JSON chart payloads: non-blank `title` (`<= 240` UTF-16 units), canonical `String(kind)` in `bar | line | area | pie`, `1..200` non-blank `labels` (`<= 240` UTF-16 units each), `1..12` `series` with non-blank `label` (`<= 240` UTF-16 units) and finite numeric `values` matching `labels.length`; canonical `"pie"` charts (including legacy single-element array form `["pie"]`) must have exactly 1 series with non-negative values.
   - **Legacy v1 array-kind compatibility & normalization:** To stay backward compatible with v1 fixtures (`chart-kind-array-coercion` and Swift `answerBlocksJSON`), `parseAnswerChart` and `schema/answer-blocks.v1.json` accept single-element arrays wrapping a canonical kind (e.g. `["bar"]`, `["pie"]`) and preserve the input value on the emitted block in TypeScript (`chart.kind`). Consumers reading raw JSON or TypeScript `AnswerChart` blocks should normalize with `String(block.kind)` before switching on the kind; Swift `AnswerChart.kind` is already normalized to a `String` while `answerBlocksJSON` preserves the original wire shape.
@@ -111,7 +151,7 @@ The parser is designed for untrusted or partially streamed LLM output and never 
 - **Invalid or incomplete `chart` fence**: `parseAnswerChart` returns `null`, and `parseAnswerMarkdown` emits `{ type: "code", lang: "chart", text }` so callers can either render raw code or wait for the closing fence during streaming.
 - **Invalid/empty `options`, `insights`, `tools`, or `context` fence**: malformed entries are dropped; if no valid items remain, no block is emitted.
 - **Unclosed fences**: parsed to end of input (plain fences emit `code`, partial `chart` falls back to `code` with `lang: "chart"`, special fences emit any valid lines already received).
-- **Mid-stream rewrite or truncation**: `createAnswerMarkdownStream` detects prefix divergence (`!text.startsWith(settledText)`), clears its cache, and re-parses from line 0 with zero stale blocks.
+- **Mid-stream rewrite or truncation**: `createAnswerMarkdownStream` detects settled-prefix divergence on full text calls, clears its cache, and re-parses from line 0 with zero stale blocks.
 - **Schema validation**: call `validateAnswerBlocks(blocks)` before persisting or crossing process boundaries; inspect `result.errors` (`path`, `message`) to recover or reject invalid payloads.
 
 ### Security & Host Responsibility
@@ -124,10 +164,15 @@ Treat all parsed output as untrusted data:
 
 ## Benchmarks & Differential Corpus
 
-Run `npm run bench` (or `node bench.mjs`) to measure incremental streaming of a 100 KiB document after warmup (Node v24.23.0 on Linux x64, 200 chunks, 25 measured runs after 5 warmups):
+`npm run bench` measures the current build. See [verification](docs/TESTING.md) to compare a previous build and sample retained heap. Example medians in ms on Linux x64, Node 24.23.0, 200 chunks, 3 warmups and 11 measured runs. Baseline `1649b96` has only the mutable callable. `diff` and `append` measure generating patches without materializing intermediate snapshots; the final AST is checked outside the timer. No UI rendering is included.
 
-- **Mixed Unicode 100.4 KiB report (1,566 blocks)**: incremental per-chunk **p50 0.235 ms / p95 0.552 ms**, full stream **p50 56.324 ms / p95 79.930 ms** (~4.0x faster than naive full re-parse per chunk at p50 226.020 ms).
-- **Back-to-back closed code fences 100.0 KiB (425 blocks, no blank lines)**: incremental per-chunk **p50 0.047 ms / p95 0.092 ms**, full stream **p50 9.574 ms / p95 14.158 ms** (~4.3x faster than naive full re-parse at p50 40.714 ms).
+| Workload | Previous callable | Current callable | `push` | `diff` | `append` | Delta vs previous |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mixed 100 KiB · 1,566 blocks | 58.160 | 47.614 | 6.930 | 6.529 | 4.542 | 12.80× |
+| Mixed 500 KiB · 7,740 blocks | 285.978 | 228.442 | 27.297 | 23.294 | 15.891 | 18.00× |
+| Closed fences 100 KiB · 425 blocks | 9.484 | 2.527 | 1.318 | 1.132 | 0.727 | 13.04× |
+
+The 500 KiB single-shot parse measured 12.824 → 10.181 ms (1.26×). These are workload-specific TypeScript measurements, not guarantees for Swift or every Markdown shape.
 
 Generate a deterministic JSON differential corpus with `node scripts/generate-corpus.mjs --count 250 --out /tmp/corpus.json` (also exercised automatically inside `npm test`).
 
