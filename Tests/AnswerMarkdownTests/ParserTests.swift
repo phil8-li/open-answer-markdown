@@ -18,3 +18,20 @@ final class ParserTests: XCTestCase {
     }
   }
 }
+
+extension ParserTests {
+  func testHostReferencePolicy() {
+    let blocks = parseAnswerMarkdown("```context\nallowed\nother\n```", acceptReference: { $0 == "allowed" })
+    XCTAssertEqual(blocks, [.context(refs: ["allowed"])])
+  }
+
+    func testNumericKindCoercionNeverTrapsAtTheInt64Boundary() {
+        let boundary = Double(Int.max)
+        XCTAssertNil(Int(exactly: boundary))
+        XCTAssertFalse(jsString(.number(boundary)).isEmpty)
+        XCTAssertFalse(jsString(.array([.number(boundary)])).isEmpty)
+        XCTAssertEqual(jsString(.number(42)), "42")
+        XCTAssertEqual(jsString(.number(-42)), "-42")
+        XCTAssertEqual(jsString(.number(Double(Int.min))), String(Int.min))
+    }
+}

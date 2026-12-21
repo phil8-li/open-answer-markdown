@@ -10,7 +10,15 @@ public struct AnswerMarkdownOptions: Equatable, Sendable {
 public func parseAnswerMarkdown(
   _ text: String, options: AnswerMarkdownOptions = AnswerMarkdownOptions()
 ) -> [AnswerBlock] {
-  AnswerMarkdownParser(streaming: options.streaming).parse(text)
+  parseAnswerMarkdown(text, options: options, acceptReference: isAnswerContextReference)
+}
+
+/// Supply a host-specific allowlist for context fences.
+public func parseAnswerMarkdown(
+  _ text: String, options: AnswerMarkdownOptions = AnswerMarkdownOptions(),
+  acceptReference: @escaping (String) -> Bool
+) -> [AnswerBlock] {
+  AnswerMarkdownParser(streaming: options.streaming, acceptReference: acceptReference).parse(text)
 }
 
 public func parseAnswerChart(_ source: String) -> AnswerChart? {
@@ -116,7 +124,10 @@ private final class AnswerMarkdownParser {
   var paragraph: [String] = []
   var list: ListState?
 
-  init(streaming: Bool) {
+  let acceptReference: (String) -> Bool
+
+  init(streaming: Bool, acceptReference: @escaping (String) -> Bool) {
+    self.acceptReference = acceptReference
     self.streaming = streaming
   }
 
@@ -265,7 +276,7 @@ private final class AnswerMarkdownParser {
       let items = body.map(jsTrim).filter { !$0.isEmpty }.compactMap(parseToolLine)
       if !items.isEmpty { blocks.append(.tools(items)) }
     } else if asciiCaseInsensitiveEquals(infoToken, "context") {
-      let refs = body.map { jsTrim(stripBullet($0)) }.filter(isAnswerContextReference)
+      let refs = body.map { jsTrim(stripBullet($0)) }.filter(acceptReference)
       if !refs.isEmpty { blocks.append(.context(refs: refs)) }
     } else {
       blocks.append(

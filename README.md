@@ -49,3 +49,7 @@ Released under the [MIT License](LICENSE).
 The TypeScript parser now accepts an optional reference predicate for context fences. Supply the same predicate for incremental and settled parsing. The Swift parser currently uses the default policy.
 
 Read the [handoff](docs/HANDOFF.md), [requirements](docs/REQUIREMENTS.md) and [test guide](docs/TESTING.md).
+
+### Swift integration
+
+Swift callers can use parseAnswerMarkdown(_:options:acceptReference:) to enforce local reference rules. Keep the default parser and answerBlocksJSON fixture output stable.

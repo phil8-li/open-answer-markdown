@@ -17,3 +17,7 @@ See [the roadmap](ROADMAP.md) and [verification steps](TESTING.md). Record the c
 ## Related library
 
 [Open Resumable Chat Stream](https://github.com/phil8-li/open-resumable-chat-stream) — Use a decoder to assemble text before parsing it.
+
+### Swift integration
+
+Swift callers can use parseAnswerMarkdown(_:options:acceptReference:) to enforce local reference rules. Keep the default parser and answerBlocksJSON fixture output stable.

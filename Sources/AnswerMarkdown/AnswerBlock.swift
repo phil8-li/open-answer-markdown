@@ -218,7 +218,7 @@ public func answerBlockIsObject(_ block: AnswerBlock) -> Bool {
   }
 }
 
-func answerBlocksJSON(_ blocks: [AnswerBlock]) -> [Any] {
+public func answerBlocksJSON(_ blocks: [AnswerBlock]) -> [Any] {
   blocks.map(answerBlockJSON)
 }
 
