@@ -1,0 +1,2851 @@
+[
+  {
+    "name": "heading-atx-levels",
+    "markdown": "# One\n## Two\n### Three\n#### Four",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "One"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "Two"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+          {
+            "text": "Three"
+          }
+        ]
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "#### Four"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "heading-whole-line-bold",
+    "markdown": "**Goals:**\n**Goals**:\n**not** bold",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+          {
+            "text": "Goals:",
+            "bold": true
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+          {
+            "text": "Goals:",
+            "bold": true
+          }
+        ]
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "not",
+            "bold": true
+          },
+          {
+            "text": " bold"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "heading-inline",
+    "markdown": "## See `code` and [docs](https://example.com)",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 2,
+        "runs": [
+          {
+            "text": "See "
+          },
+          {
+            "text": "code",
+            "code": true
+          },
+          {
+            "text": " and "
+          },
+          {
+            "text": "docs",
+            "link": true,
+            "href": "https://example.com"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "heading-joined-bold-lines",
+    "markdown": "**Hello\nworld**",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+          {
+            "text": "Hello world",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "list-unordered",
+    "markdown": "- alpha\n* beta\n• **gamma** item",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "alpha"
+            }
+          ],
+          [
+            {
+              "text": "beta"
+            }
+          ],
+          [
+            {
+              "text": "gamma",
+              "bold": true
+            },
+            {
+              "text": " item"
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "list-ordered",
+    "markdown": "1. first\n2) second\n10. [A](ref:doc-demo)",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "list",
+        "ordered": true,
+        "items": [
+          [
+            {
+              "text": "first"
+            }
+          ],
+          [
+            {
+              "text": "second"
+            }
+          ],
+          [
+            {
+              "text": "A",
+              "ref": "doc-demo"
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "list-switch-and-blank-line",
+    "markdown": "- a\n- b\n\n- c\n1. d\n2) e",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "a"
+            }
+          ],
+          [
+            {
+              "text": "b"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "c"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "list",
+        "ordered": true,
+        "items": [
+          [
+            {
+              "text": "d"
+            }
+          ],
+          [
+            {
+              "text": "e"
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "code-fenced",
+    "markdown": "```js\nconst x = 1\n```\n\n```\nplain\n```\n\n```JS\nlet y = 2\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "const x = 1",
+        "lang": "js"
+      },
+      {
+        "type": "code",
+        "text": "plain"
+      },
+      {
+        "type": "code",
+        "text": "let y = 2",
+        "lang": "JS"
+      }
+    ]
+  },
+  {
+    "name": "code-preserves-indentation",
+    "markdown": "```js\n  const x = 1\n    return x\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "  const x = 1\n    return x",
+        "lang": "js"
+      }
+    ]
+  },
+  {
+    "name": "code-trailing-blank-lines",
+    "markdown": "```js\nconst a = 1\n\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "const a = 1",
+        "lang": "js"
+      }
+    ]
+  },
+  {
+    "name": "code-unclosed",
+    "markdown": "Para\n```js\nconst x = 1",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Para"
+          }
+        ]
+      },
+      {
+        "type": "code",
+        "text": "const x = 1",
+        "lang": "js"
+      }
+    ]
+  },
+  {
+    "name": "code-language-keeps-symbols",
+    "markdown": "```c++\nint x;\n```\n\n```ts-node\nconst x = 1\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "int x;",
+        "lang": "c++"
+      },
+      {
+        "type": "code",
+        "text": "const x = 1",
+        "lang": "ts-node"
+      }
+    ]
+  },
+  {
+    "name": "code-language-symbol-labels",
+    "markdown": "```c#\nvar a = 1;\n```\n\n```C#\nvar b = 2;\n```\n\n```F#\nlet c = 3\n```\n\n```objective-c\n@end\n```\n\n```js {1,3}\nlet d\n```\n\n```ts:title\nlet e\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "var a = 1;",
+        "lang": "c#"
+      },
+      {
+        "type": "code",
+        "text": "var b = 2;",
+        "lang": "C#"
+      },
+      {
+        "type": "code",
+        "text": "let c = 3",
+        "lang": "F#"
+      },
+      {
+        "type": "code",
+        "text": "@end",
+        "lang": "objective-c"
+      },
+      {
+        "type": "code",
+        "text": "let d",
+        "lang": "js"
+      },
+      {
+        "type": "code",
+        "text": "let e",
+        "lang": "ts"
+      }
+    ]
+  },
+  {
+    "name": "special-fence-word-exact",
+    "markdown": "```options-extra\nA :: B\n```\n\n```tools.v2\nread file\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "A :: B",
+        "lang": "options-extra"
+      },
+      {
+        "type": "code",
+        "text": "read file",
+        "lang": "tools.v2"
+      }
+    ]
+  },
+  {
+    "name": "colon-suffixed-fences-stay-code",
+    "markdown": "```options:example\nA :: B\n```\n\n```ts:title\nconst value: number = 1\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "A :: B",
+        "lang": "options"
+      },
+      {
+        "type": "code",
+        "text": "const value: number = 1",
+        "lang": "ts"
+      }
+    ]
+  },
+  {
+    "name": "code-language-inherited-names",
+    "markdown": "```constructor\nx\n```\n\n```__proto__\ny\n```\n\n```toString\nz\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "constructor"
+      },
+      {
+        "type": "code",
+        "text": "y",
+        "lang": "__proto__"
+      },
+      {
+        "type": "code",
+        "text": "z",
+        "lang": "toString"
+      }
+    ]
+  },
+  {
+    "name": "table-basic",
+    "markdown": "| Left | Right | Center |\n| :--- | ---: | :--: |\n| a | b | c |\n| 1 | 2 | 3 |",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "table",
+        "header": [
+          [
+            {
+              "text": "Left"
+            }
+          ],
+          [
+            {
+              "text": "Right"
+            }
+          ],
+          [
+            {
+              "text": "Center"
+            }
+          ]
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "a"
+              }
+            ],
+            [
+              {
+                "text": "b"
+              }
+            ],
+            [
+              {
+                "text": "c"
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "text": "1"
+              }
+            ],
+            [
+              {
+                "text": "2"
+              }
+            ],
+            [
+              {
+                "text": "3"
+              }
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "table-inline-cells",
+    "markdown": "| Name | Note |\n| --- | --- |\n| **Ada** | `code` |\n| [Site](https://example.com) | plain |",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "table",
+        "header": [
+          [
+            {
+              "text": "Name"
+            }
+          ],
+          [
+            {
+              "text": "Note"
+            }
+          ]
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "Ada",
+                "bold": true
+              }
+            ],
+            [
+              {
+                "text": "code",
+                "code": true
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "text": "Site",
+                "link": true,
+                "href": "https://example.com"
+              }
+            ],
+            [
+              {
+                "text": "plain"
+              }
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "table-without-separator",
+    "markdown": "| a | b |\n| c | d |",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "| a | b | | c | d |"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "table-one-column-separator",
+    "markdown": "| A |\n| --- |\n| x |",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "| A | | --- | | x |"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "quote-lines",
+    "markdown": "> Hello\n> world\n>\nnext",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "quote",
+        "runs": [
+          {
+            "text": "Hello world"
+          }
+        ]
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "next"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "quote-inline",
+    "markdown": "> Keep **this** and `that`",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "quote",
+        "runs": [
+          {
+            "text": "Keep "
+          },
+          {
+            "text": "this",
+            "bold": true
+          },
+          {
+            "text": " and "
+          },
+          {
+            "text": "that",
+            "code": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "quote-empty",
+    "markdown": ">",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "quote",
+        "runs": [
+          {
+            "text": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-bar",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\",\"Feb\"],\"series\":[{\"label\":\"Revenue\",\"values\":[12,18]},{\"label\":\"Costs\",\"values\":[-2,9]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": "bar",
+        "labels": [
+          "Jan",
+          "Feb"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              12,
+              18
+            ]
+          },
+          {
+            "label": "Costs",
+            "values": [
+              -2,
+              9
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-line",
+    "markdown": "```chart\n{\"title\":\"Trend\",\"kind\":\"line\",\"labels\":[\"Mon\"],\"series\":[{\"label\":\"Visits\",\"values\":[3]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Trend",
+        "kind": "line",
+        "labels": [
+          "Mon"
+        ],
+        "series": [
+          {
+            "label": "Visits",
+            "values": [
+              3
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-area",
+    "markdown": "```chart\n{\"title\":\"Area\",\"kind\":\"area\",\"labels\":[\"Q1\",\"Q2\"],\"series\":[{\"label\":\"Use\",\"values\":[1,0.5]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Area",
+        "kind": "area",
+        "labels": [
+          "Q1",
+          "Q2"
+        ],
+        "series": [
+          {
+            "label": "Use",
+            "values": [
+              1,
+              0.5
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-pie",
+    "markdown": "```chart\n{\"title\":\"Share\",\"kind\":\"pie\",\"labels\":[\"A\",\"B\"],\"series\":[{\"label\":\"Share\",\"values\":[2,0]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Share",
+        "kind": "pie",
+        "labels": [
+          "A",
+          "B"
+        ],
+        "series": [
+          {
+            "label": "Share",
+            "values": [
+              2,
+              0
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-ignores-extra-fields",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1],\"color\":\"red\"}],\"unit\":\"USD\"}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": "bar",
+        "labels": [
+          "Jan"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-keeps-untrimmed-text",
+    "markdown": "```chart\n{\"title\":\" Revenue \",\"kind\":\"bar\",\"labels\":[\" Jan \"],\"series\":[{\"label\":\" S \",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": " Revenue ",
+        "kind": "bar",
+        "labels": [
+          " Jan "
+        ],
+        "series": [
+          {
+            "label": " S ",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-kind-array-coercion",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":[\"bar\"],\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": [
+          "bar"
+        ],
+        "labels": [
+          "Jan"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-pretty-json",
+    "markdown": "```chart\n{\n  \"title\": \"Revenue\",\n  \"kind\": \"bar\",\n  \"labels\": [\"Jan\"],\n  \"series\": [{ \"label\": \"Revenue\", \"values\": [4] }]\n}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": "bar",
+        "labels": [
+          "Jan"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              4
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-uppercase-fence-valid",
+    "markdown": "```CHART\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": "bar",
+        "labels": [
+          "Jan"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-title-at-length-limit",
+    "markdown": "```chart\n{\"title\":\"Taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "bar",
+        "labels": [
+          "Jan"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-json",
+    "markdown": "```chart\n{bad\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{bad"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-empty-title",
+    "markdown": "```chart\n{\"title\":\"   \",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"   \",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-title-length",
+    "markdown": "```chart\n{\"title\":\"Taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-emoji-title-length",
+    "markdown": "```chart\n{\"title\":\"TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT👋\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT👋\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-unknown-kind",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"scatter\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"scatter\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-null-kind",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":null,\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":null,\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-blank-label",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"  \"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"  \"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-label-length",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Lbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Lbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-series-mismatch",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\",\"Feb\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\",\"Feb\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-non-finite",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1e999]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1e999]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-string-value",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[\"1\"]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[\"1\"]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-pie-negative",
+    "markdown": "```chart\n{\"title\":\"Share\",\"kind\":\"pie\",\"labels\":[\"A\"],\"series\":[{\"label\":\"Share\",\"values\":[-1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Share\",\"kind\":\"pie\",\"labels\":[\"A\"],\"series\":[{\"label\":\"Share\",\"values\":[-1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-pie-two-series",
+    "markdown": "```chart\n{\"title\":\"Share\",\"kind\":\"pie\",\"labels\":[\"A\"],\"series\":[{\"label\":\"One\",\"values\":[1]},{\"label\":\"Two\",\"values\":[2]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Share\",\"kind\":\"pie\",\"labels\":[\"A\"],\"series\":[{\"label\":\"One\",\"values\":[1]},{\"label\":\"Two\",\"values\":[2]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-series-at-count-limit",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"S0\",\"values\":[0]},{\"label\":\"S1\",\"values\":[1]},{\"label\":\"S2\",\"values\":[2]},{\"label\":\"S3\",\"values\":[3]},{\"label\":\"S4\",\"values\":[4]},{\"label\":\"S5\",\"values\":[5]},{\"label\":\"S6\",\"values\":[6]},{\"label\":\"S7\",\"values\":[7]},{\"label\":\"S8\",\"values\":[8]},{\"label\":\"S9\",\"values\":[9]},{\"label\":\"S10\",\"values\":[10]},{\"label\":\"S11\",\"values\":[11]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": "bar",
+        "labels": [
+          "Jan"
+        ],
+        "series": [
+          {
+            "label": "S0",
+            "values": [
+              0
+            ]
+          },
+          {
+            "label": "S1",
+            "values": [
+              1
+            ]
+          },
+          {
+            "label": "S2",
+            "values": [
+              2
+            ]
+          },
+          {
+            "label": "S3",
+            "values": [
+              3
+            ]
+          },
+          {
+            "label": "S4",
+            "values": [
+              4
+            ]
+          },
+          {
+            "label": "S5",
+            "values": [
+              5
+            ]
+          },
+          {
+            "label": "S6",
+            "values": [
+              6
+            ]
+          },
+          {
+            "label": "S7",
+            "values": [
+              7
+            ]
+          },
+          {
+            "label": "S8",
+            "values": [
+              8
+            ]
+          },
+          {
+            "label": "S9",
+            "values": [
+              9
+            ]
+          },
+          {
+            "label": "S10",
+            "values": [
+              10
+            ]
+          },
+          {
+            "label": "S11",
+            "values": [
+              11
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-too-many-series",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"S0\",\"values\":[0]},{\"label\":\"S1\",\"values\":[1]},{\"label\":\"S2\",\"values\":[2]},{\"label\":\"S3\",\"values\":[3]},{\"label\":\"S4\",\"values\":[4]},{\"label\":\"S5\",\"values\":[5]},{\"label\":\"S6\",\"values\":[6]},{\"label\":\"S7\",\"values\":[7]},{\"label\":\"S8\",\"values\":[8]},{\"label\":\"S9\",\"values\":[9]},{\"label\":\"S10\",\"values\":[10]},{\"label\":\"S11\",\"values\":[11]},{\"label\":\"S12\",\"values\":[12]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"S0\",\"values\":[0]},{\"label\":\"S1\",\"values\":[1]},{\"label\":\"S2\",\"values\":[2]},{\"label\":\"S3\",\"values\":[3]},{\"label\":\"S4\",\"values\":[4]},{\"label\":\"S5\",\"values\":[5]},{\"label\":\"S6\",\"values\":[6]},{\"label\":\"S7\",\"values\":[7]},{\"label\":\"S8\",\"values\":[8]},{\"label\":\"S9\",\"values\":[9]},{\"label\":\"S10\",\"values\":[10]},{\"label\":\"S11\",\"values\":[11]},{\"label\":\"S12\",\"values\":[12]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-labels-at-count-limit",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"L0\",\"L1\",\"L2\",\"L3\",\"L4\",\"L5\",\"L6\",\"L7\",\"L8\",\"L9\",\"L10\",\"L11\",\"L12\",\"L13\",\"L14\",\"L15\",\"L16\",\"L17\",\"L18\",\"L19\",\"L20\",\"L21\",\"L22\",\"L23\",\"L24\",\"L25\",\"L26\",\"L27\",\"L28\",\"L29\",\"L30\",\"L31\",\"L32\",\"L33\",\"L34\",\"L35\",\"L36\",\"L37\",\"L38\",\"L39\",\"L40\",\"L41\",\"L42\",\"L43\",\"L44\",\"L45\",\"L46\",\"L47\",\"L48\",\"L49\",\"L50\",\"L51\",\"L52\",\"L53\",\"L54\",\"L55\",\"L56\",\"L57\",\"L58\",\"L59\",\"L60\",\"L61\",\"L62\",\"L63\",\"L64\",\"L65\",\"L66\",\"L67\",\"L68\",\"L69\",\"L70\",\"L71\",\"L72\",\"L73\",\"L74\",\"L75\",\"L76\",\"L77\",\"L78\",\"L79\",\"L80\",\"L81\",\"L82\",\"L83\",\"L84\",\"L85\",\"L86\",\"L87\",\"L88\",\"L89\",\"L90\",\"L91\",\"L92\",\"L93\",\"L94\",\"L95\",\"L96\",\"L97\",\"L98\",\"L99\",\"L100\",\"L101\",\"L102\",\"L103\",\"L104\",\"L105\",\"L106\",\"L107\",\"L108\",\"L109\",\"L110\",\"L111\",\"L112\",\"L113\",\"L114\",\"L115\",\"L116\",\"L117\",\"L118\",\"L119\",\"L120\",\"L121\",\"L122\",\"L123\",\"L124\",\"L125\",\"L126\",\"L127\",\"L128\",\"L129\",\"L130\",\"L131\",\"L132\",\"L133\",\"L134\",\"L135\",\"L136\",\"L137\",\"L138\",\"L139\",\"L140\",\"L141\",\"L142\",\"L143\",\"L144\",\"L145\",\"L146\",\"L147\",\"L148\",\"L149\",\"L150\",\"L151\",\"L152\",\"L153\",\"L154\",\"L155\",\"L156\",\"L157\",\"L158\",\"L159\",\"L160\",\"L161\",\"L162\",\"L163\",\"L164\",\"L165\",\"L166\",\"L167\",\"L168\",\"L169\",\"L170\",\"L171\",\"L172\",\"L173\",\"L174\",\"L175\",\"L176\",\"L177\",\"L178\",\"L179\",\"L180\",\"L181\",\"L182\",\"L183\",\"L184\",\"L185\",\"L186\",\"L187\",\"L188\",\"L189\",\"L190\",\"L191\",\"L192\",\"L193\",\"L194\",\"L195\",\"L196\",\"L197\",\"L198\",\"L199\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": "bar",
+        "labels": [
+          "L0",
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L6",
+          "L7",
+          "L8",
+          "L9",
+          "L10",
+          "L11",
+          "L12",
+          "L13",
+          "L14",
+          "L15",
+          "L16",
+          "L17",
+          "L18",
+          "L19",
+          "L20",
+          "L21",
+          "L22",
+          "L23",
+          "L24",
+          "L25",
+          "L26",
+          "L27",
+          "L28",
+          "L29",
+          "L30",
+          "L31",
+          "L32",
+          "L33",
+          "L34",
+          "L35",
+          "L36",
+          "L37",
+          "L38",
+          "L39",
+          "L40",
+          "L41",
+          "L42",
+          "L43",
+          "L44",
+          "L45",
+          "L46",
+          "L47",
+          "L48",
+          "L49",
+          "L50",
+          "L51",
+          "L52",
+          "L53",
+          "L54",
+          "L55",
+          "L56",
+          "L57",
+          "L58",
+          "L59",
+          "L60",
+          "L61",
+          "L62",
+          "L63",
+          "L64",
+          "L65",
+          "L66",
+          "L67",
+          "L68",
+          "L69",
+          "L70",
+          "L71",
+          "L72",
+          "L73",
+          "L74",
+          "L75",
+          "L76",
+          "L77",
+          "L78",
+          "L79",
+          "L80",
+          "L81",
+          "L82",
+          "L83",
+          "L84",
+          "L85",
+          "L86",
+          "L87",
+          "L88",
+          "L89",
+          "L90",
+          "L91",
+          "L92",
+          "L93",
+          "L94",
+          "L95",
+          "L96",
+          "L97",
+          "L98",
+          "L99",
+          "L100",
+          "L101",
+          "L102",
+          "L103",
+          "L104",
+          "L105",
+          "L106",
+          "L107",
+          "L108",
+          "L109",
+          "L110",
+          "L111",
+          "L112",
+          "L113",
+          "L114",
+          "L115",
+          "L116",
+          "L117",
+          "L118",
+          "L119",
+          "L120",
+          "L121",
+          "L122",
+          "L123",
+          "L124",
+          "L125",
+          "L126",
+          "L127",
+          "L128",
+          "L129",
+          "L130",
+          "L131",
+          "L132",
+          "L133",
+          "L134",
+          "L135",
+          "L136",
+          "L137",
+          "L138",
+          "L139",
+          "L140",
+          "L141",
+          "L142",
+          "L143",
+          "L144",
+          "L145",
+          "L146",
+          "L147",
+          "L148",
+          "L149",
+          "L150",
+          "L151",
+          "L152",
+          "L153",
+          "L154",
+          "L155",
+          "L156",
+          "L157",
+          "L158",
+          "L159",
+          "L160",
+          "L161",
+          "L162",
+          "L163",
+          "L164",
+          "L165",
+          "L166",
+          "L167",
+          "L168",
+          "L169",
+          "L170",
+          "L171",
+          "L172",
+          "L173",
+          "L174",
+          "L175",
+          "L176",
+          "L177",
+          "L178",
+          "L179",
+          "L180",
+          "L181",
+          "L182",
+          "L183",
+          "L184",
+          "L185",
+          "L186",
+          "L187",
+          "L188",
+          "L189",
+          "L190",
+          "L191",
+          "L192",
+          "L193",
+          "L194",
+          "L195",
+          "L196",
+          "L197",
+          "L198",
+          "L199"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-too-many-labels",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"L0\",\"L1\",\"L2\",\"L3\",\"L4\",\"L5\",\"L6\",\"L7\",\"L8\",\"L9\",\"L10\",\"L11\",\"L12\",\"L13\",\"L14\",\"L15\",\"L16\",\"L17\",\"L18\",\"L19\",\"L20\",\"L21\",\"L22\",\"L23\",\"L24\",\"L25\",\"L26\",\"L27\",\"L28\",\"L29\",\"L30\",\"L31\",\"L32\",\"L33\",\"L34\",\"L35\",\"L36\",\"L37\",\"L38\",\"L39\",\"L40\",\"L41\",\"L42\",\"L43\",\"L44\",\"L45\",\"L46\",\"L47\",\"L48\",\"L49\",\"L50\",\"L51\",\"L52\",\"L53\",\"L54\",\"L55\",\"L56\",\"L57\",\"L58\",\"L59\",\"L60\",\"L61\",\"L62\",\"L63\",\"L64\",\"L65\",\"L66\",\"L67\",\"L68\",\"L69\",\"L70\",\"L71\",\"L72\",\"L73\",\"L74\",\"L75\",\"L76\",\"L77\",\"L78\",\"L79\",\"L80\",\"L81\",\"L82\",\"L83\",\"L84\",\"L85\",\"L86\",\"L87\",\"L88\",\"L89\",\"L90\",\"L91\",\"L92\",\"L93\",\"L94\",\"L95\",\"L96\",\"L97\",\"L98\",\"L99\",\"L100\",\"L101\",\"L102\",\"L103\",\"L104\",\"L105\",\"L106\",\"L107\",\"L108\",\"L109\",\"L110\",\"L111\",\"L112\",\"L113\",\"L114\",\"L115\",\"L116\",\"L117\",\"L118\",\"L119\",\"L120\",\"L121\",\"L122\",\"L123\",\"L124\",\"L125\",\"L126\",\"L127\",\"L128\",\"L129\",\"L130\",\"L131\",\"L132\",\"L133\",\"L134\",\"L135\",\"L136\",\"L137\",\"L138\",\"L139\",\"L140\",\"L141\",\"L142\",\"L143\",\"L144\",\"L145\",\"L146\",\"L147\",\"L148\",\"L149\",\"L150\",\"L151\",\"L152\",\"L153\",\"L154\",\"L155\",\"L156\",\"L157\",\"L158\",\"L159\",\"L160\",\"L161\",\"L162\",\"L163\",\"L164\",\"L165\",\"L166\",\"L167\",\"L168\",\"L169\",\"L170\",\"L171\",\"L172\",\"L173\",\"L174\",\"L175\",\"L176\",\"L177\",\"L178\",\"L179\",\"L180\",\"L181\",\"L182\",\"L183\",\"L184\",\"L185\",\"L186\",\"L187\",\"L188\",\"L189\",\"L190\",\"L191\",\"L192\",\"L193\",\"L194\",\"L195\",\"L196\",\"L197\",\"L198\",\"L199\",\"L200\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"L0\",\"L1\",\"L2\",\"L3\",\"L4\",\"L5\",\"L6\",\"L7\",\"L8\",\"L9\",\"L10\",\"L11\",\"L12\",\"L13\",\"L14\",\"L15\",\"L16\",\"L17\",\"L18\",\"L19\",\"L20\",\"L21\",\"L22\",\"L23\",\"L24\",\"L25\",\"L26\",\"L27\",\"L28\",\"L29\",\"L30\",\"L31\",\"L32\",\"L33\",\"L34\",\"L35\",\"L36\",\"L37\",\"L38\",\"L39\",\"L40\",\"L41\",\"L42\",\"L43\",\"L44\",\"L45\",\"L46\",\"L47\",\"L48\",\"L49\",\"L50\",\"L51\",\"L52\",\"L53\",\"L54\",\"L55\",\"L56\",\"L57\",\"L58\",\"L59\",\"L60\",\"L61\",\"L62\",\"L63\",\"L64\",\"L65\",\"L66\",\"L67\",\"L68\",\"L69\",\"L70\",\"L71\",\"L72\",\"L73\",\"L74\",\"L75\",\"L76\",\"L77\",\"L78\",\"L79\",\"L80\",\"L81\",\"L82\",\"L83\",\"L84\",\"L85\",\"L86\",\"L87\",\"L88\",\"L89\",\"L90\",\"L91\",\"L92\",\"L93\",\"L94\",\"L95\",\"L96\",\"L97\",\"L98\",\"L99\",\"L100\",\"L101\",\"L102\",\"L103\",\"L104\",\"L105\",\"L106\",\"L107\",\"L108\",\"L109\",\"L110\",\"L111\",\"L112\",\"L113\",\"L114\",\"L115\",\"L116\",\"L117\",\"L118\",\"L119\",\"L120\",\"L121\",\"L122\",\"L123\",\"L124\",\"L125\",\"L126\",\"L127\",\"L128\",\"L129\",\"L130\",\"L131\",\"L132\",\"L133\",\"L134\",\"L135\",\"L136\",\"L137\",\"L138\",\"L139\",\"L140\",\"L141\",\"L142\",\"L143\",\"L144\",\"L145\",\"L146\",\"L147\",\"L148\",\"L149\",\"L150\",\"L151\",\"L152\",\"L153\",\"L154\",\"L155\",\"L156\",\"L157\",\"L158\",\"L159\",\"L160\",\"L161\",\"L162\",\"L163\",\"L164\",\"L165\",\"L166\",\"L167\",\"L168\",\"L169\",\"L170\",\"L171\",\"L172\",\"L173\",\"L174\",\"L175\",\"L176\",\"L177\",\"L178\",\"L179\",\"L180\",\"L181\",\"L182\",\"L183\",\"L184\",\"L185\",\"L186\",\"L187\",\"L188\",\"L189\",\"L190\",\"L191\",\"L192\",\"L193\",\"L194\",\"L195\",\"L196\",\"L197\",\"L198\",\"L199\",\"L200\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-empty-labels",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[],\"series\":[{\"label\":\"Revenue\",\"values\":[]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[],\"series\":[{\"label\":\"Revenue\",\"values\":[]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-empty-series",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-malformed-keeps-trailing-newline",
+    "markdown": "```chart\n{bad}\n\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{bad}\n"
+      }
+    ]
+  },
+  {
+    "name": "chart-uppercase-fence-invalid-is-code",
+    "markdown": "```CHART\n{bad\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{bad"
+      }
+    ]
+  },
+  {
+    "name": "chart-incomplete-fence",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\"",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\""
+      }
+    ]
+  },
+  {
+    "name": "streaming-incomplete-link",
+    "markdown": "Read [full report](https://exam",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read full report"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-settled-incomplete-link",
+    "markdown": "Read [full report](https://exam",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read [full report](https://exam"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-complete-link",
+    "markdown": "Read [full report](https://example.com/report)",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read "
+          },
+          {
+            "text": "full report",
+            "link": true,
+            "href": "https://example.com/report"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-pending-destination-italic",
+    "markdown": "Read [report](https://example.test/search?q=*draft",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read report"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-complete-destination-italic",
+    "markdown": "Read [report](https://example.test/search?q=*draft)",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read "
+          },
+          {
+            "text": "report",
+            "link": true,
+            "href": "https://example.test/search?q=*draft"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-pending-destination-bold",
+    "markdown": "See **[report](https://example.test/search?q=**draft**",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "See "
+          },
+          {
+            "text": "report",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-pending-destination-backtick",
+    "markdown": "Use `curl` and [report](https://example.test/search?q=`draft",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Use "
+          },
+          {
+            "text": "curl",
+            "code": true
+          },
+          {
+            "text": " and report"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-pending-destination-in-code",
+    "markdown": "Use `curl [report](https://example.test/search?q=*draft",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Use "
+          },
+          {
+            "text": "curl [report](https://example.test/search?q=*draft",
+            "code": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-pending-destination-closed-literal-code",
+    "markdown": "Show `**x** [r](url` now",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Show "
+          },
+          {
+            "text": "**x** [r](url",
+            "code": true
+          },
+          {
+            "text": " now"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-pending-destination-url-code-token",
+    "markdown": "Read [report](https://example.test/search?q=`draft`",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read report"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-even-backticks-strip-link",
+    "markdown": "Use `code` and [link",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Use "
+          },
+          {
+            "text": "code",
+            "code": true
+          },
+          {
+            "text": " and link"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-odd-backticks-keep-link",
+    "markdown": "Use `code and [link",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Use "
+          },
+          {
+            "text": "code and [link",
+            "code": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-unclosed-code",
+    "markdown": "Here is code\n```js\nconst x = 1",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Here is code"
+          }
+        ]
+      },
+      {
+        "type": "code",
+        "text": "const x = 1",
+        "lang": "js"
+      }
+    ]
+  },
+  {
+    "name": "streaming-partial-chart",
+    "markdown": "```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[1]}"
+      }
+    ]
+  },
+  {
+    "name": "streaming-heading-line-keeps-link",
+    "markdown": "# Read [full",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Read [full"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-joined-heading-strips-link",
+    "markdown": "#\nRead [report](https://exam",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Read report"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-incomplete-table",
+    "markdown": "| A | B |\n| ---",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "| A | B | | ---"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-list-item-link",
+    "markdown": "- Read [report](https://exam",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "Read report"
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-open-bold",
+    "markdown": "Read the **Impor",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read the "
+          },
+          {
+            "text": "Impor",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-half-closed-bold",
+    "markdown": "Read the **Important*",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read the "
+          },
+          {
+            "text": "Important",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-open-code",
+    "markdown": "Run `npm run te",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Run "
+          },
+          {
+            "text": "npm run te",
+            "code": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-open-italic",
+    "markdown": "Read the *note",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read the "
+          },
+          {
+            "text": "note",
+            "italic": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-lone-marks-hidden",
+    "markdown": "Read the **",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read the "
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-digit-star-literal",
+    "markdown": "Compute 2*3",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Compute 2*3"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-spaced-star-literal",
+    "markdown": "Compute a * b",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Compute a * b"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-earliest-opener",
+    "markdown": "Say **Bo and `x",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Say "
+          },
+          {
+            "text": "Bo and `x",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-bold-pending-link",
+    "markdown": "See **[report](https://exam",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "See "
+          },
+          {
+            "text": "report",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-heal-list-item-bold",
+    "markdown": "- **Fast",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "Fast",
+              "bold": true
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-settled-open-bold",
+    "markdown": "Read the **Impor",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Read the **Impor"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "empty-input",
+    "markdown": "",
+    "streaming": false,
+    "blocks": []
+  },
+  {
+    "name": "whitespace-only",
+    "markdown": "   \n\n",
+    "streaming": false,
+    "blocks": []
+  },
+  {
+    "name": "crlf",
+    "markdown": "Hello\r\nworld\r\n",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Hello world"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "paragraph-join",
+    "markdown": "Hello\nworld",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Hello world"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "trailing-spaces-join",
+    "markdown": "Hello  \nworld",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Hello world"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "dividers",
+    "markdown": "Before\n\n---\n***\n* * *\n___\n\n--\nAfter",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Before"
+          }
+        ]
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "-- After"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "inline-marks",
+    "markdown": "See **bold**, *italic*, `a*b`, [site](https://example.com), and [Notes](ref: doc-example).",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "See "
+          },
+          {
+            "text": "bold",
+            "bold": true
+          },
+          {
+            "text": ", "
+          },
+          {
+            "text": "italic",
+            "italic": true
+          },
+          {
+            "text": ", "
+          },
+          {
+            "text": "a*b",
+            "code": true
+          },
+          {
+            "text": ", "
+          },
+          {
+            "text": "site",
+            "link": true,
+            "href": "https://example.com"
+          },
+          {
+            "text": ", and "
+          },
+          {
+            "text": "Notes",
+            "ref": "doc-example"
+          },
+          {
+            "text": "."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bold-line-hides-link",
+    "markdown": "**[x](http://y)**",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 3,
+        "runs": [
+          {
+            "text": "[x](http://y)",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "link-keeps-literal-bold",
+    "markdown": "[**b**](http://y)",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "**b**",
+            "link": true,
+            "href": "http://y"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "href-spaces-kept",
+    "markdown": "[A]( https://x.com )",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "A",
+            "link": true,
+            "href": " https://x.com "
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ref-empty-is-link",
+    "markdown": "See [Notes](ref:).",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "See "
+          },
+          {
+            "text": "Notes",
+            "link": true,
+            "href": "ref:"
+          },
+          {
+            "text": "."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "not-italic",
+    "markdown": "A * b* d",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "A * b* d"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "emoji-bold",
+    "markdown": "See **👋** end",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "See "
+          },
+          {
+            "text": "👋",
+            "bold": true
+          },
+          {
+            "text": " end"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "partial-fence-marker",
+    "markdown": "``\ncode",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "`` code"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "options-recommendation",
+    "markdown": "```OPTIONS\n- Just this\n- Label :: prompt\n- Empty ::\nLock :: Do it :: because\nWait :: Hold :: later\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "options",
+        "options": [
+          {
+            "label": "Just this",
+            "prompt": "Just this"
+          },
+          {
+            "label": "Label",
+            "prompt": "prompt"
+          },
+          {
+            "label": "Empty",
+            "prompt": "Empty"
+          },
+          {
+            "label": "Lock",
+            "prompt": "Do it",
+            "recommended": true,
+            "rationale": "because"
+          },
+          {
+            "label": "Wait",
+            "prompt": "Hold",
+            "rationale": "later"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "option-rationale-keeps-delimiter",
+    "markdown": "```options\nLabel :: prompt :: why :: more\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "options",
+        "options": [
+          {
+            "label": "Label",
+            "prompt": "prompt",
+            "recommended": true,
+            "rationale": "why :: more"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "insights-authored-lines",
+    "markdown": "```insights\nCoverage :: 72% :: The only guardrail :: [Open](/dashboard)\nMissing value ::\nLabel :: Value :: left :: right\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "insights",
+        "items": [
+          {
+            "label": "Coverage",
+            "value": "72%",
+            "description": "The only guardrail",
+            "action": {
+              "label": "Open",
+              "href": "/dashboard"
+            }
+          },
+          {
+            "label": "Label",
+            "value": "Value",
+            "description": "left :: right"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "insights-json",
+    "markdown": "```insights\n[{\"label\":\" \",\"value\":\"1\"},{\"label\":\"Coverage\",\"value\":\"72%\",\"description\":\"Held\",\"action\":{\"label\":\"Open\",\"href\":\"/go\"},\"extra\":true},{\"label\":\"Empty note\",\"value\":\"1\",\"description\":\"\"}]\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "insights",
+        "items": [
+          {
+            "label": "Coverage",
+            "value": "72%",
+            "description": "Held",
+            "action": {
+              "label": "Open",
+              "href": "/go"
+            }
+          },
+          {
+            "label": "Empty note",
+            "value": "1",
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "insights-malformed-json",
+    "markdown": "```insights\n[not json\n```",
+    "streaming": false,
+    "blocks": []
+  },
+  {
+    "name": "tools",
+    "markdown": "```tools\nRead :: example.ts\nGrep\n- Shell :: npm test\n :: missing\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "tools",
+        "items": [
+          {
+            "tool": "Read",
+            "target": "example.ts"
+          },
+          {
+            "tool": "Grep"
+          },
+          {
+            "tool": "Shell",
+            "target": "npm test"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "empty-special-fences",
+    "markdown": "```options\n\n```\n```insights\n\n```\n```tools\n\n```\n```context\nnope\n```",
+    "streaming": false,
+    "blocks": []
+  },
+  {
+    "name": "empty-code-fence",
+    "markdown": "```\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": ""
+      }
+    ]
+  },
+  {
+    "name": "mixed-answer",
+    "markdown": "# Weekly update\n\nRevenue is **up** and the [notes](ref:doc-example) are ready.\n\n- Ship the chart\n- Hold the copy\n\n> Keep the table readable.\n\n| Month | Revenue |\n| --- | --- |\n| Jan | 12 |\n\n---\n\n```chart\n{\"title\":\"Revenue\",\"kind\":\"bar\",\"labels\":[\"Jan\"],\"series\":[{\"label\":\"Revenue\",\"values\":[12]}]}\n```\n\n```options\nShip it :: Ship the chart\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Weekly update"
+          }
+        ]
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Revenue is "
+          },
+          {
+            "text": "up",
+            "bold": true
+          },
+          {
+            "text": " and the "
+          },
+          {
+            "text": "notes",
+            "ref": "doc-example"
+          },
+          {
+            "text": " are ready."
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "Ship the chart"
+            }
+          ],
+          [
+            {
+              "text": "Hold the copy"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "quote",
+        "runs": [
+          {
+            "text": "Keep the table readable."
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "header": [
+          [
+            {
+              "text": "Month"
+            }
+          ],
+          [
+            {
+              "text": "Revenue"
+            }
+          ]
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "Jan"
+              }
+            ],
+            [
+              {
+                "text": "12"
+              }
+            ]
+          ]
+        ]
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "chart",
+        "title": "Revenue",
+        "kind": "bar",
+        "labels": [
+          "Jan"
+        ],
+        "series": [
+          {
+            "label": "Revenue",
+            "values": [
+              12
+            ]
+          }
+        ]
+      },
+      {
+        "type": "options",
+        "options": [
+          {
+            "label": "Ship it",
+            "prompt": "Ship the chart"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "review-fence-is-code",
+    "markdown": "```review\nnot a report\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "not a report",
+        "lang": "review"
+      }
+    ]
+  },
+  {
+    "name": "chart-kind-int64-upper-bound",
+    "markdown": "```chart\n{\"title\":\"x\",\"kind\":9223372036854775808,\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"x\",\"kind\":9223372036854775808,\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-kind-rounded-int64-max",
+    "markdown": "```chart\n{\"title\":\"x\",\"kind\":9223372036854775807,\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"x\",\"kind\":9223372036854775807,\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "chart-kind-array-int64-upper-bound",
+    "markdown": "```chart\n{\"title\":\"x\",\"kind\":[9223372036854775808],\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "lang": "chart",
+        "text": "{\"title\":\"x\",\"kind\":[9223372036854775808],\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}"
+      }
+    ]
+  },
+  {
+    "name": "streaming-closed-paragraph-keeps-escaped-marks",
+    "markdown": "Keep \\*literal\n\nStart **next",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Keep \\*literal"
+          }
+        ]
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Start "
+          },
+          {
+            "text": "next",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-active-tail-keeps-escaped-openers",
+    "markdown": "Keep \\*literal and \\`label",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Keep \\*literal and \\`label"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-only-heals-the-last-list-item",
+    "markdown": "- Keep *literal\n- **active",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "Keep *literal"
+            }
+          ],
+          [
+            {
+              "text": "active",
+              "bold": true
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-only-heals-the-last-table-cell",
+    "markdown": "| A | B |\n| --- | --- |\n| *literal | **active",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "table",
+        "header": [
+          [
+            {
+              "text": "A"
+            }
+          ],
+          [
+            {
+              "text": "B"
+            }
+          ]
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "*literal"
+              }
+            ],
+            [
+              {
+                "text": "active",
+                "bold": true
+              }
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "streaming-does-not-heal-a-closed-quote",
+    "markdown": "> Keep *literal\n\n> **active",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "quote",
+        "runs": [
+          {
+            "text": "Keep *literal"
+          }
+        ]
+      },
+      {
+        "type": "quote",
+        "runs": [
+          {
+            "text": "active",
+            "bold": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "context",
+    "markdown": "```context\ndoc-example\ninvalid\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "context",
+        "refs": [
+          "doc-example"
+        ]
+      }
+    ]
+  }
+]
