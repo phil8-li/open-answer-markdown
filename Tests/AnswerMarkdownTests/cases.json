@@ -2847,5 +2847,351 @@
         ]
       }
     ]
+  },
+  {
+    "name": "bold-multiple-spans-not-heading",
+    "markdown": "**a** and **b**\n\n**First** and **Second**:",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "a",
+            "bold": true
+          },
+          {
+            "text": " and "
+          },
+          {
+            "text": "b",
+            "bold": true
+          }
+        ]
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "First",
+            "bold": true
+          },
+          {
+            "text": " and "
+          },
+          {
+            "text": "Second",
+            "bold": true
+          },
+          {
+            "text": ":"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "unicode-report-settled",
+    "markdown": "# Résumé Q3 🚀 — 季度报告\n\nLe résumé **café** et *東京* utilise `parseAnswerMarkdown` avec [Détails](https://example.com/q3) et [Note](ref:doc-q3-2026).\n\n- Vérifier **日本語** et 👩‍💻\n- Valider `chart` 📊\n\n1. Première étape\n2. 第二步\n\n> Synthèse naïve: **stable** en 日本.\n\n| Région | Q2 | Q3 |\n| --- | --- | --- |\n| France 🇫🇷 | 42 | **48** |\n| 東京 | 35 | *39* |\n\n---\n\n```ts\nconst label = \"café 日本 🚀\"\n```\n\n```chart\n{\"title\":\"Ventes Q3 — 売上 🚀\",\"kind\":\"bar\",\"labels\":[\"France\",\"東京\",\"Global\"],\"series\":[{\"label\":\"Q2\",\"values\":[42,35,77]},{\"label\":\"Q3\",\"values\":[48,39,87]}]}\n```\n\n```options\nPartager :: Envoyer le résumé Q3 :: Prêt pour revue\nArchiver :: Conserver en brouillon\n```\n\n```insights\nCroissance :: +14% :: Hausse trimestrielle :: [Ouvrir](https://example.com/q3)\n```\n\n```tools\nreport_lookup :: q3-2026\n```\n\n```context\ndoc-q3-2026\nreport:q3-fr\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Résumé Q3 🚀 — 季度报告"
+          }
+        ]
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "Le résumé "
+          },
+          {
+            "text": "café",
+            "bold": true
+          },
+          {
+            "text": " et "
+          },
+          {
+            "text": "東京",
+            "italic": true
+          },
+          {
+            "text": " utilise "
+          },
+          {
+            "text": "parseAnswerMarkdown",
+            "code": true
+          },
+          {
+            "text": " avec "
+          },
+          {
+            "text": "Détails",
+            "link": true,
+            "href": "https://example.com/q3"
+          },
+          {
+            "text": " et "
+          },
+          {
+            "text": "Note",
+            "ref": "doc-q3-2026"
+          },
+          {
+            "text": "."
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "items": [
+          [
+            {
+              "text": "Vérifier "
+            },
+            {
+              "text": "日本語",
+              "bold": true
+            },
+            {
+              "text": " et 👩‍💻"
+            }
+          ],
+          [
+            {
+              "text": "Valider "
+            },
+            {
+              "text": "chart",
+              "code": true
+            },
+            {
+              "text": " 📊"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "list",
+        "ordered": true,
+        "items": [
+          [
+            {
+              "text": "Première étape"
+            }
+          ],
+          [
+            {
+              "text": "第二步"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "quote",
+        "runs": [
+          {
+            "text": "Synthèse naïve: "
+          },
+          {
+            "text": "stable",
+            "bold": true
+          },
+          {
+            "text": " en 日本."
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "header": [
+          [
+            {
+              "text": "Région"
+            }
+          ],
+          [
+            {
+              "text": "Q2"
+            }
+          ],
+          [
+            {
+              "text": "Q3"
+            }
+          ]
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "France 🇫🇷"
+              }
+            ],
+            [
+              {
+                "text": "42"
+              }
+            ],
+            [
+              {
+                "text": "48",
+                "bold": true
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "text": "東京"
+              }
+            ],
+            [
+              {
+                "text": "35"
+              }
+            ],
+            [
+              {
+                "text": "39",
+                "italic": true
+              }
+            ]
+          ]
+        ]
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "code",
+        "text": "const label = \"café 日本 🚀\"",
+        "lang": "ts"
+      },
+      {
+        "type": "chart",
+        "title": "Ventes Q3 — 売上 🚀",
+        "kind": "bar",
+        "labels": [
+          "France",
+          "東京",
+          "Global"
+        ],
+        "series": [
+          {
+            "label": "Q2",
+            "values": [
+              42,
+              35,
+              77
+            ]
+          },
+          {
+            "label": "Q3",
+            "values": [
+              48,
+              39,
+              87
+            ]
+          }
+        ]
+      },
+      {
+        "type": "options",
+        "options": [
+          {
+            "label": "Partager",
+            "prompt": "Envoyer le résumé Q3",
+            "recommended": true,
+            "rationale": "Prêt pour revue"
+          },
+          {
+            "label": "Archiver",
+            "prompt": "Conserver en brouillon"
+          }
+        ]
+      },
+      {
+        "type": "insights",
+        "items": [
+          {
+            "label": "Croissance",
+            "value": "+14%",
+            "description": "Hausse trimestrielle",
+            "action": {
+              "label": "Ouvrir",
+              "href": "https://example.com/q3"
+            }
+          }
+        ]
+      },
+      {
+        "type": "tools",
+        "items": [
+          {
+            "tool": "report_lookup",
+            "target": "q3-2026"
+          }
+        ]
+      },
+      {
+        "type": "context",
+        "refs": [
+          "doc-q3-2026"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "unicode-report-streaming-mid",
+    "markdown": "# Résumé Q3 🚀\n\n| Région | Notes |\n| --- | --- |\n| 東京 | **En cours [voir](https://example",
+    "streaming": true,
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 1,
+        "runs": [
+          {
+            "text": "Résumé Q3 🚀"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "header": [
+          [
+            {
+              "text": "Région"
+            }
+          ],
+          [
+            {
+              "text": "Notes"
+            }
+          ]
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "東京"
+              }
+            ],
+            [
+              {
+                "text": "En cours voir",
+                "bold": true
+              }
+            ]
+          ]
+        ]
+      }
+    ]
   }
 ]

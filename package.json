@@ -3,26 +3,32 @@
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "files": [
-    "dist"
+    "dist",
+    "schema"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
-    }
+    },
+    "./schema/v1": "./schema/answer-blocks.v1.json"
   },
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node --test test.mjs",
+    "bench": "node bench.mjs",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "typescript": "5.9.3"
   },
-  "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Includes tables, charts, and 117 shared test cases.",
+  "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Includes tables, charts, versioned schema, and 120 shared test cases.",
   "keywords": [
     "markdown",
     "typescript",

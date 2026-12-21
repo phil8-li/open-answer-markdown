@@ -1,5 +1,5 @@
-const isAnswerContextReference = (id) => /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id);
 import { parseAnswerChart } from "./answer-chart.js";
+const isAnswerContextReference = (id) => /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id);
 const INLINE_RE = /(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)/g;
 const isHealSpace = (char) => char !== undefined && " \t\n\r\f\v".includes(char);
 const isHealWord = (char) => char !== undefined && /^[A-Za-z0-9*]$/.test(char);
@@ -151,7 +151,7 @@ function asHeading(line, streaming = false) {
             runs: parseInlineRuns(atx[2], streaming),
         };
     }
-    const wholeBold = line.match(/^\*\*(.+?)\*\*(:?)$/);
+    const wholeBold = line.match(/^\*\*([^*]+)\*\*(:?)$/);
     if (wholeBold) {
         return { type: "heading", level: 3, runs: [{ text: wholeBold[1] + wholeBold[2], bold: true }] };
     }
@@ -257,6 +257,85 @@ function parseInsights(body) {
 }
 const TABLE_SEP_RE = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/;
 const DIVIDER_RE = /^ {0,3}([-*_])( *\1){2,}$/;
+function isFenceDelimiter(line) {
+    let start = 0;
+    while (start < line.length) {
+        const code = line.charCodeAt(start);
+        if (code === 0x20 || code === 0x09) {
+            start++;
+            continue;
+        }
+        if (code === 0x60) {
+            return line.charCodeAt(start + 1) === 0x60 && line.charCodeAt(start + 2) === 0x60;
+        }
+        if (code <= 0x20 || code >= 0x80) {
+            return line.trimStart().startsWith("```");
+        }
+        return false;
+    }
+    return false;
+}
+function cloneRun(run) {
+    return { ...run };
+}
+function cloneRuns(runs) {
+    return runs.map(cloneRun);
+}
+function cloneAnswerBlock(block) {
+    switch (block.type) {
+        case "p":
+            return { type: "p", runs: cloneRuns(block.runs) };
+        case "heading":
+            return { type: "heading", level: block.level, runs: cloneRuns(block.runs) };
+        case "list":
+            return { type: "list", ordered: block.ordered, items: block.items.map(cloneRuns) };
+        case "quote":
+            return { type: "quote", runs: cloneRuns(block.runs) };
+        case "code":
+            return { type: "code", text: block.text, lang: block.lang };
+        case "table":
+            return {
+                type: "table",
+                header: block.header.map(cloneRuns),
+                rows: block.rows.map((row) => row.map(cloneRuns)),
+            };
+        case "divider":
+            return { type: "divider" };
+        case "options":
+            return {
+                type: "options",
+                ...(block.prompt !== undefined ? { prompt: block.prompt } : {}),
+                options: block.options.map((option) => ({ ...option })),
+            };
+        case "insights":
+            return {
+                type: "insights",
+                items: block.items.map((item) => ({
+                    ...item,
+                    ...(item.action ? { action: { ...item.action } } : {}),
+                })),
+            };
+        case "tools":
+            return { type: "tools", items: block.items.map((item) => ({ ...item })) };
+        case "context":
+            return { type: "context", refs: [...block.refs] };
+        case "chart":
+            return {
+                type: "chart",
+                title: block.title,
+                kind: typeof block.kind === "string" ? block.kind : structuredClone(block.kind),
+                labels: [...block.labels],
+                series: block.series.map((entry) => ({
+                    label: entry.label,
+                    values: [...entry.values],
+                })),
+            };
+        default: {
+            const _exhaustive = block;
+            return structuredClone(_exhaustive);
+        }
+    }
+}
 function splitTableCells(line) {
     let s = line.trim();
     if (s.startsWith("|"))
@@ -266,7 +345,8 @@ function splitTableCells(line) {
     return s.split("|").map((c) => c.trim());
 }
 export function parseAnswerMarkdown(text, options = {}) {
-    return parseAnswerLines(text.replace(/\r\n/g, "\n").split("\n"), options);
+    const normalized = text.includes("\r") ? text.replace(/\r\n/g, "\n") : text;
+    return parseAnswerLines(normalized.split("\n"), options);
 }
 function parseAnswerLines(lines, options, onSettled) {
     const tailLine = options.streaming ? lines.length - (lines.at(-1)?.trim() ? 1 : 2) : -1;
@@ -307,12 +387,13 @@ function parseAnswerLines(lines, options, onSettled) {
             const isTools = /^tools$/i.test(infoToken);
             const isContext = /^context$/i.test(infoToken);
             const isChart = /^chart$/i.test(infoToken);
-            const body = [];
-            i++;
-            while (i < lines.length && !/^```/.test(lines[i].trim())) {
-                body.push(lines[i]);
+            const bodyStart = i + 1;
+            i = bodyStart;
+            while (i < lines.length && !isFenceDelimiter(lines[i])) {
                 i++;
             }
+            const closed = i < lines.length;
+            const body = lines.slice(bodyStart, i);
             if (isChart) {
                 const chart = parseAnswerChart(body.join("\n"));
                 if (chart)
@@ -369,6 +450,8 @@ function parseAnswerLines(lines, options, onSettled) {
                     lang: fence[1] || undefined,
                 });
             }
+            if (closed && i < lines.length - 1)
+                onSettled?.(i, blocks.length);
             continue;
         }
         if (line.includes("|") && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1].trim())) {
@@ -396,6 +479,8 @@ function parseAnswerLines(lines, options, onSettled) {
         if (DIVIDER_RE.test(line)) {
             flushBlock();
             blocks.push({ type: "divider" });
+            if (i < lines.length - 1)
+                onSettled?.(i, blocks.length);
             continue;
         }
         const quote = line.match(/^>\s?(.*)$/);
@@ -432,6 +517,8 @@ function parseAnswerLines(lines, options, onSettled) {
         if (heading) {
             flushParagraph();
             blocks.push(heading);
+            if (!line.includes("|") && i < lines.length - 1)
+                onSettled?.(i, blocks.length);
             continue;
         }
         paragraph.push(line);
@@ -449,14 +536,16 @@ export function createAnswerMarkdownStream(options = {}) {
         }
         const rawLines = text.slice(settledText.length).split("\n");
         let cut = null;
-        const tail = parseAnswerLines(rawLines.map((line, i) => (i < rawLines.length - 1 ? line.replace(/\r$/, "") : line)), options, (line, blocks) => {
+        const tail = parseAnswerLines(rawLines.map((line, i) => i < rawLines.length - 1 && line.endsWith("\r") ? line.slice(0, -1) : line), options, (line, blocks) => {
             cut = { line, blocks };
         });
-        const blocks = settledBlocks.concat(tail);
+        const blocks = settledBlocks.length ? settledBlocks.map(cloneAnswerBlock).concat(tail) : tail;
         if (cut) {
             const { line, blocks: count } = cut;
             settledText += rawLines.slice(0, line + 1).join("\n") + "\n";
-            settledBlocks = blocks.slice(0, settledBlocks.length + count);
+            for (let idx = 0; idx < count; idx++) {
+                settledBlocks.push(cloneAnswerBlock(tail[idx]));
+            }
         }
         return blocks;
     };

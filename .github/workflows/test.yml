@@ -15,6 +15,52 @@ jobs:
       - run: npm test
       - run: node example.mjs
       - run: npm pack --dry-run
+      - name: Verify packed tarball installs and works in a clean directory
+        run: |
+          PACK_DIR="$(mktemp -d)"
+          TEST_DIR="$(mktemp -d)"
+          trap 'rm -rf "$PACK_DIR" "$TEST_DIR"' EXIT
+          TARBALL="$(npm pack --silent --pack-destination "$PACK_DIR" | tail -n 1)"
+          (cd "$TEST_DIR" && npm init -y >/dev/null)
+          npm install --prefix "$TEST_DIR" --no-audit --no-fund "$PACK_DIR/$TARBALL"
+          (cd "$TEST_DIR" && node --input-type=module -e '
+            import assert from "node:assert/strict"
+            import {
+              ANSWER_BLOCK_SCHEMA_VERSION,
+              answerBlockIsObject,
+              createAnswerMarkdownStream,
+              parseAnswerChart,
+              parseAnswerMarkdown,
+              validateAnswerBlocks,
+            } from "@phil8-li/open-answer-markdown"
+            import schemaV1 from "@phil8-li/open-answer-markdown/schema/v1" with { type: "json" }
+
+            assert.equal(ANSWER_BLOCK_SCHEMA_VERSION, 1)
+            assert.equal(schemaV1["x-schema-version"], 1)
+
+            const stream = createAnswerMarkdownStream({
+              streaming: true,
+              acceptReference: (id) => id.startsWith("custom:"),
+            })
+            stream("# Report\n\n**In progress")
+            const blocks = stream("# Report\n\n**Done**\n\n```context\ncustom:1\ndoc-1\n```")
+            assert.deepEqual(blocks, [
+              { type: "heading", level: 1, runs: [{ text: "Report" }] },
+              { type: "heading", level: 3, runs: [{ text: "Done", bold: true }] },
+              { type: "context", refs: ["custom:1"] },
+            ])
+            assert.equal(validateAnswerBlocks(blocks).valid, true)
+
+            const chart = parseAnswerChart(JSON.stringify({
+              title: "Revenue",
+              kind: "bar",
+              labels: ["Q1"],
+              series: [{ label: "Total", values: [12] }],
+            }))
+            assert.ok(chart)
+            assert.equal(answerBlockIsObject(chart), true)
+            assert.equal(parseAnswerMarkdown("# Hi").length, 1)
+          ')
       - name: Check the compiled files shipped in Git archives
         run: test -z "$(git status --porcelain -- dist)"
   swift:

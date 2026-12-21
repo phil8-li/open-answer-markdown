@@ -1,7 +1,8 @@
 import type { AnswerBlock, AnswerRun, AnswerOption, AnswerInsight, AnswerToolRun } from "./types.ts"
+import { parseAnswerChart } from "./answer-chart.ts"
+
 const isAnswerContextReference = (id: string) =>
   /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id)
-import { parseAnswerChart } from "./answer-chart.ts"
 
 const INLINE_RE = /(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)/g
 
@@ -151,7 +152,7 @@ function asHeading(
     }
   }
 
-  const wholeBold = line.match(/^\*\*(.+?)\*\*(:?)$/)
+  const wholeBold = line.match(/^\*\*([^*]+)\*\*(:?)$/)
   if (wholeBold) {
     return { type: "heading", level: 3, runs: [{ text: wholeBold[1] + wholeBold[2], bold: true }] }
   }
@@ -252,6 +253,89 @@ const TABLE_SEP_RE = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/
 
 const DIVIDER_RE = /^ {0,3}([-*_])( *\1){2,}$/
 
+function isFenceDelimiter(line: string): boolean {
+  let start = 0
+  while (start < line.length) {
+    const code = line.charCodeAt(start)
+    if (code === 0x20 || code === 0x09) {
+      start++
+      continue
+    }
+    if (code === 0x60) {
+      return line.charCodeAt(start + 1) === 0x60 && line.charCodeAt(start + 2) === 0x60
+    }
+    if (code <= 0x20 || code >= 0x80) {
+      return line.trimStart().startsWith("```")
+    }
+    return false
+  }
+  return false
+}
+
+function cloneRun(run: AnswerRun): AnswerRun {
+  return { ...run }
+}
+
+function cloneRuns(runs: AnswerRun[]): AnswerRun[] {
+  return runs.map(cloneRun)
+}
+
+function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
+  switch (block.type) {
+    case "p":
+      return { type: "p", runs: cloneRuns(block.runs) }
+    case "heading":
+      return { type: "heading", level: block.level, runs: cloneRuns(block.runs) }
+    case "list":
+      return { type: "list", ordered: block.ordered, items: block.items.map(cloneRuns) }
+    case "quote":
+      return { type: "quote", runs: cloneRuns(block.runs) }
+    case "code":
+      return { type: "code", text: block.text, lang: block.lang }
+    case "table":
+      return {
+        type: "table",
+        header: block.header.map(cloneRuns),
+        rows: block.rows.map((row) => row.map(cloneRuns)),
+      }
+    case "divider":
+      return { type: "divider" }
+    case "options":
+      return {
+        type: "options",
+        ...(block.prompt !== undefined ? { prompt: block.prompt } : {}),
+        options: block.options.map((option) => ({ ...option })),
+      }
+    case "insights":
+      return {
+        type: "insights",
+        items: block.items.map((item) => ({
+          ...item,
+          ...(item.action ? { action: { ...item.action } } : {}),
+        })) as [AnswerInsight, ...AnswerInsight[]],
+      }
+    case "tools":
+      return { type: "tools", items: block.items.map((item) => ({ ...item })) }
+    case "context":
+      return { type: "context", refs: [...block.refs] }
+    case "chart":
+      return {
+        type: "chart",
+        title: block.title,
+        kind: typeof block.kind === "string" ? block.kind : structuredClone(block.kind),
+        labels: [...block.labels],
+        series: block.series.map((entry) => ({
+          label: entry.label,
+          values: [...entry.values],
+        })),
+      }
+    default: {
+      const _exhaustive: never = block
+      return structuredClone(_exhaustive)
+    }
+  }
+}
+
 function splitTableCells(line: string): string[] {
   let s = line.trim()
   if (s.startsWith("|")) s = s.slice(1)
@@ -269,7 +353,8 @@ export function parseAnswerMarkdown(
   text: string,
   options: AnswerMarkdownOptions = {},
 ): AnswerBlock[] {
-  return parseAnswerLines(text.replace(/\r\n/g, "\n").split("\n"), options)
+  const normalized = text.includes("\r") ? text.replace(/\r\n/g, "\n") : text
+  return parseAnswerLines(normalized.split("\n"), options)
 }
 
 function parseAnswerLines(
@@ -316,12 +401,13 @@ function parseAnswerLines(
       const isTools = /^tools$/i.test(infoToken)
       const isContext = /^context$/i.test(infoToken)
       const isChart = /^chart$/i.test(infoToken)
-      const body: string[] = []
-      i++
-      while (i < lines.length && !/^```/.test(lines[i].trim())) {
-        body.push(lines[i])
+      const bodyStart = i + 1
+      i = bodyStart
+      while (i < lines.length && !isFenceDelimiter(lines[i])) {
         i++
       }
+      const closed = i < lines.length
+      const body = lines.slice(bodyStart, i)
       if (isChart) {
         const chart = parseAnswerChart(body.join("\n"))
 
@@ -368,6 +454,7 @@ function parseAnswerLines(
           lang: fence[1] || undefined,
         })
       }
+      if (closed && i < lines.length - 1) onSettled?.(i, blocks.length)
       continue
     }
 
@@ -400,6 +487,7 @@ function parseAnswerLines(
     if (DIVIDER_RE.test(line)) {
       flushBlock()
       blocks.push({ type: "divider" })
+      if (i < lines.length - 1) onSettled?.(i, blocks.length)
       continue
     }
     const quote = line.match(/^>\s?(.*)$/)
@@ -435,6 +523,7 @@ function parseAnswerLines(
     if (heading) {
       flushParagraph()
       blocks.push(heading)
+      if (!line.includes("|") && i < lines.length - 1) onSettled?.(i, blocks.length)
       continue
     }
     paragraph.push(line)
@@ -458,17 +547,21 @@ export function createAnswerMarkdownStream(
     const rawLines = text.slice(settledText.length).split("\n")
     let cut = null as { line: number; blocks: number } | null
     const tail = parseAnswerLines(
-      rawLines.map((line, i) => (i < rawLines.length - 1 ? line.replace(/\r$/, "") : line)),
+      rawLines.map((line, i) =>
+        i < rawLines.length - 1 && line.endsWith("\r") ? line.slice(0, -1) : line,
+      ),
       options,
       (line, blocks) => {
         cut = { line, blocks }
       },
     )
-    const blocks = settledBlocks.concat(tail)
+    const blocks = settledBlocks.length ? settledBlocks.map(cloneAnswerBlock).concat(tail) : tail
     if (cut) {
       const { line, blocks: count } = cut
       settledText += rawLines.slice(0, line + 1).join("\n") + "\n"
-      settledBlocks = blocks.slice(0, settledBlocks.length + count)
+      for (let idx = 0; idx < count; idx++) {
+        settledBlocks.push(cloneAnswerBlock(tail[idx]))
+      }
     }
     return blocks
   }

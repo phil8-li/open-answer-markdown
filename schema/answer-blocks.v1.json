@@ -1,0 +1,287 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json",
+  "title": "AnswerBlock Array (v1)",
+  "description": "Version 1 JSON Schema for typed block arrays produced by @phil8-li/open-answer-markdown and AnswerMarkdown (Swift).",
+  "x-schema-version": 1,
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/AnswerBlock"
+  },
+  "$defs": {
+    "AnswerRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "link": { "type": "boolean" },
+        "href": { "type": "string" },
+        "bold": { "type": "boolean" },
+        "italic": { "type": "boolean" },
+        "code": { "type": "boolean" },
+        "ref": { "type": "string" }
+      }
+    },
+    "AnswerRuns": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/AnswerRun" }
+    },
+    "AnswerOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "prompt"],
+      "properties": {
+        "label": { "type": "string" },
+        "description": { "type": "string" },
+        "icon": { "type": "string" },
+        "prompt": { "type": "string" },
+        "accent": { "type": "string" },
+        "recommended": { "type": "boolean" },
+        "rationale": { "type": "string" }
+      }
+    },
+    "AnswerInsightAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "href"],
+      "properties": {
+        "label": { "type": "string" },
+        "href": { "type": "string" }
+      }
+    },
+    "AnswerInsight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "value"],
+      "properties": {
+        "label": { "type": "string" },
+        "value": { "type": "string" },
+        "description": { "type": "string" },
+        "action": { "$ref": "#/$defs/AnswerInsightAction" }
+      }
+    },
+    "AnswerToolRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool"],
+      "properties": {
+        "tool": { "type": "string" },
+        "target": { "type": "string" }
+      }
+    },
+    "ChartKind": {
+      "description": "Canonical chart kind string, or a legacy single-element array wrapping a canonical kind (preserved in v1 for String(kind) coercion compatibility).",
+      "oneOf": [
+        { "enum": ["bar", "line", "area", "pie"] },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": { "$ref": "#/$defs/ChartKind" }
+        }
+      ]
+    },
+    "ChartSeries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "values"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "\\S"
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": { "type": "number" }
+        }
+      }
+    },
+    "ParagraphBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "runs"],
+      "properties": {
+        "type": { "const": "p" },
+        "runs": { "$ref": "#/$defs/AnswerRuns" }
+      }
+    },
+    "HeadingBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "level", "runs"],
+      "properties": {
+        "type": { "const": "heading" },
+        "level": { "type": "integer", "enum": [1, 2, 3] },
+        "runs": { "$ref": "#/$defs/AnswerRuns" }
+      }
+    },
+    "ListBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "items"],
+      "properties": {
+        "type": { "const": "list" },
+        "ordered": { "type": "boolean" },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/AnswerRuns" }
+        }
+      }
+    },
+    "QuoteBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "runs"],
+      "properties": {
+        "type": { "const": "quote" },
+        "runs": { "$ref": "#/$defs/AnswerRuns" }
+      }
+    },
+    "CodeBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "code" },
+        "text": { "type": "string" },
+        "lang": { "type": "string" }
+      }
+    },
+    "TableBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "header", "rows"],
+      "properties": {
+        "type": { "const": "table" },
+        "header": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/AnswerRuns" }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/AnswerRuns" }
+          }
+        }
+      }
+    },
+    "DividerBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "divider" }
+      }
+    },
+    "OptionsBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "options"],
+      "properties": {
+        "type": { "const": "options" },
+        "prompt": { "type": "string" },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/AnswerOption" }
+        }
+      }
+    },
+    "InsightsBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "items"],
+      "properties": {
+        "type": { "const": "insights" },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/AnswerInsight" }
+        }
+      }
+    },
+    "ChartBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title", "kind", "labels", "series"],
+      "properties": {
+        "type": { "const": "chart" },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "\\S"
+        },
+        "kind": { "$ref": "#/$defs/ChartKind" },
+        "labels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "\\S"
+          }
+        },
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/ChartSeries" }
+        }
+      }
+    },
+    "ToolsBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "items"],
+      "properties": {
+        "type": { "const": "tools" },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/AnswerToolRun" }
+        }
+      }
+    },
+    "ContextBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "refs"],
+      "properties": {
+        "type": { "const": "context" },
+        "refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "AnswerBlock": {
+      "oneOf": [
+        { "$ref": "#/$defs/ParagraphBlock" },
+        { "$ref": "#/$defs/HeadingBlock" },
+        { "$ref": "#/$defs/ListBlock" },
+        { "$ref": "#/$defs/QuoteBlock" },
+        { "$ref": "#/$defs/CodeBlock" },
+        { "$ref": "#/$defs/TableBlock" },
+        { "$ref": "#/$defs/DividerBlock" },
+        { "$ref": "#/$defs/OptionsBlock" },
+        { "$ref": "#/$defs/InsightsBlock" },
+        { "$ref": "#/$defs/ChartBlock" },
+        { "$ref": "#/$defs/ToolsBlock" },
+        { "$ref": "#/$defs/ContextBlock" }
+      ]
+    }
+  }
+}

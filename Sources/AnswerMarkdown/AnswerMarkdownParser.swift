@@ -101,7 +101,7 @@ private enum AnswerPatterns {
   static let link = AnswerRegex(#"^\[([^\]]+)\]\(([^)]+)\)$"#)
   static let pending = AnswerRegex(#"\[([^\[\]\n]*)(?:\](\()[^)\n]*|\])?$"#)
   static let heading = AnswerRegex(#"^(#{1,3})\s+(.*)$"#)
-  static let wholeBold = AnswerRegex(#"^\*\*(.+?)\*\*(:?)$"#)
+  static let wholeBold = AnswerRegex(#"^\*\*([^*]+)\*\*(:?)$"#)
   static let fence = AnswerRegex(#"^```\s*([A-Za-z0-9_+#.\-]+)?"#)
   static let tableSeparator = AnswerRegex(#"^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$"#)
   static let divider = AnswerRegex(#"^ {0,3}([-*_])( *\1){2,}$"#)

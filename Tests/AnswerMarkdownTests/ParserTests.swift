@@ -7,7 +7,8 @@ final class ParserTests: XCTestCase {
     let url = try XCTUnwrap(Bundle.module.url(forResource: "cases", withExtension: "json"))
     let cases = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
-    XCTAssertGreaterThan(cases.count, 100)
+    XCTAssertGreaterThanOrEqual(cases.count, 117)
+    XCTAssertEqual(cases.count, 120)
     for row in cases {
       let text = try XCTUnwrap(row["markdown"] as? String)
       let streaming = try XCTUnwrap(row["streaming"] as? Bool)
@@ -20,18 +21,86 @@ final class ParserTests: XCTestCase {
 }
 
 extension ParserTests {
-  func testHostReferencePolicy() {
-    let blocks = parseAnswerMarkdown("```context\nallowed\nother\n```", acceptReference: { $0 == "allowed" })
-    XCTAssertEqual(blocks, [.context(refs: ["allowed"])])
+  func testHostReferencePolicyInSettledAndStreamingModes() {
+    let input = "```context\nallowed\ndoc-x\n```"
+    let streamingInput = "```context\nallowed\ndoc-x\n```\n\n**Next"
+    let unclosedStreaming = "```context\nallowed\ndoc-x"
+
+    // Custom host policy in settled mode
+    let settledCustom = parseAnswerMarkdown(
+      input, options: .init(streaming: false), acceptReference: { $0 == "allowed" })
+    XCTAssertEqual(settledCustom, [.context(refs: ["allowed"])])
+
+    // Custom host policy in streaming mode (closed and unclosed fences)
+    let streamingCustom = parseAnswerMarkdown(
+      streamingInput, options: .init(streaming: true), acceptReference: { $0 == "allowed" })
+    XCTAssertEqual(
+      streamingCustom,
+      [.context(refs: ["allowed"]), .paragraph(runs: [AnswerRun(text: "Next", bold: true)])])
+
+    let unclosedCustom = parseAnswerMarkdown(
+      unclosedStreaming, options: .init(streaming: true), acceptReference: { $0 == "allowed" })
+    XCTAssertEqual(unclosedCustom, [.context(refs: ["allowed"])])
+
+    // Default policy remains unchanged in both settled and streaming modes
+    XCTAssertEqual(
+      parseAnswerMarkdown(input, options: .init(streaming: false)),
+      [.context(refs: ["doc-x"])])
+    XCTAssertEqual(
+      parseAnswerMarkdown(streamingInput, options: .init(streaming: true)),
+      [.context(refs: ["doc-x"]), .paragraph(runs: [AnswerRun(text: "Next", bold: true)])])
   }
 
-    func testNumericKindCoercionNeverTrapsAtTheInt64Boundary() {
-        let boundary = Double(Int.max)
-        XCTAssertNil(Int(exactly: boundary))
-        XCTAssertFalse(jsString(.number(boundary)).isEmpty)
-        XCTAssertFalse(jsString(.array([.number(boundary)])).isEmpty)
-        XCTAssertEqual(jsString(.number(42)), "42")
-        XCTAssertEqual(jsString(.number(-42)), "-42")
-        XCTAssertEqual(jsString(.number(Double(Int.min))), String(Int.min))
-    }
+  func testMultipleBoldSpansOnOneLineAreNotHeading() {
+    let blocks = parseAnswerMarkdown("**a** and **b**")
+    XCTAssertEqual(
+      blocks,
+      [
+        .paragraph(runs: [
+          AnswerRun(text: "a", bold: true),
+          AnswerRun(text: " and "),
+          AnswerRun(text: "b", bold: true),
+        ])
+      ])
+    XCTAssertEqual(
+      parseAnswerMarkdown("**Goals:**"),
+      [.heading(level: 3, runs: [AnswerRun(text: "Goals:", bold: true)])])
+  }
+
+  func testInvalidChartDimensionsAndIncompleteFences() {
+    XCTAssertNil(
+      parseAnswerChart(
+        #"{"title":"Empty","kind":"bar","labels":[],"series":[{"label":"A","values":[]}]}"#))
+    let tooManyLabels = (1...201).map { "\"L\($0)\"" }.joined(separator: ",")
+    let tooManyValues = (1...201).map { "\($0)" }.joined(separator: ",")
+    XCTAssertNil(
+      parseAnswerChart(
+        #"{"title":"Wide","kind":"bar","labels":[\#(tooManyLabels)],"series":[{"label":"A","values":[\#(tooManyValues)]}]}"#
+      ))
+    let tooManySeries = (1...13).map { #"{"label":"S\#($0)","values":[1]}"# }.joined(separator: ",")
+    XCTAssertNil(
+      parseAnswerChart(
+        #"{"title":"Tall","kind":"bar","labels":["Q1"],"series":[\#(tooManySeries)]}"#))
+    XCTAssertNil(
+      parseAnswerChart(
+        #"{"title":"Mismatch","kind":"line","labels":["Q1","Q2"],"series":[{"label":"A","values":[1]}]}"#
+      ))
+    XCTAssertNil(
+      parseAnswerChart(
+        #"{"title":"NegPie","kind":"pie","labels":["A","B"],"series":[{"label":"Share","values":[5,-1]}]}"#
+      ))
+    XCTAssertEqual(
+      parseAnswerMarkdown("```chart\n{\"title\":\"Partial\"", options: .init(streaming: true)),
+      [.code(text: "{\"title\":\"Partial\"", lang: "chart")])
+  }
+
+  func testNumericKindCoercionNeverTrapsAtTheInt64Boundary() {
+    let boundary = Double(Int.max)
+    XCTAssertNil(Int(exactly: boundary))
+    XCTAssertFalse(jsString(.number(boundary)).isEmpty)
+    XCTAssertFalse(jsString(.array([.number(boundary)])).isEmpty)
+    XCTAssertEqual(jsString(.number(42)), "42")
+    XCTAssertEqual(jsString(.number(-42)), "-42")
+    XCTAssertEqual(jsString(.number(Double(Int.min))), String(Int.min))
+  }
 }
