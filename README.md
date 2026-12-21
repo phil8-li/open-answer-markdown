@@ -1,10 +1,24 @@
 # Open Answer Markdown
 
-Parse Markdown into structured data for a streaming chat UI, a report reader or a native document view. Both parsers share 117 JSON examples. The supported subset includes inline marks, lists, tables, quotes, code and bounded chart data. It does not implement nested CommonMark.
+Parse streaming Markdown into typed blocks in TypeScript and Swift. Includes tables, charts, and 117 shared test cases.
+
+[![Tests](https://github.com/phil8-li/open-answer-markdown/actions/workflows/test.yml/badge.svg)](https://github.com/phil8-li/open-answer-markdown/actions/workflows/test.yml) · [MIT License](LICENSE)
+
+## Quickstart
+
+Use Node.js 22 or newer and npm.
+
+```sh
+git clone https://github.com/phil8-li/open-answer-markdown.git
+cd open-answer-markdown
+npm ci
+npm test
+node example.mjs
+```
 
 ## Try TypeScript
 
-With Node 22+ and npm, run `npm ci && npm test` from this checkout. Then run `node example.mjs`. Import the built package locally with `npm install /path/to/open-answer-markdown`.
+The parser handles inline marks, lists, quotes, code fences and structured data. It supports a subset of Markdown. To use the built package in another project, run `npm install /path/to/open-answer-markdown` there.
 
 ```ts
 import { createAnswerMarkdownStream } from '@phil8-li/open-answer-markdown'
@@ -24,4 +38,8 @@ import AnswerMarkdown
 let blocks = parseAnswerMarkdown("# Forecast\n\n- Rain")
 ```
 
-The shared cases live in Tests/AnswerMarkdownTests. Add a case with expected blocks before changing either parser.
+The shared cases live in [cases.json](Tests/AnswerMarkdownTests/cases.json). Add a case with expected blocks before changing either parser.
+
+## License
+
+Released under the [MIT License](LICENSE).

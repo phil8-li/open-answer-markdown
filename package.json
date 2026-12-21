@@ -20,5 +20,21 @@
   },
   "devDependencies": {
     "typescript": "5.9.3"
+  },
+  "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Includes tables, charts, and 117 shared test cases.",
+  "keywords": [
+    "markdown",
+    "typescript",
+    "swift",
+    "parser",
+    "streaming"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/phil8-li/open-answer-markdown.git"
+  },
+  "homepage": "https://github.com/phil8-li/open-answer-markdown#readme",
+  "bugs": {
+    "url": "https://github.com/phil8-li/open-answer-markdown/issues"
   }
 }
