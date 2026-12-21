@@ -259,7 +259,11 @@ function splitTableCells(line: string): string[] {
   return s.split("|").map((c) => c.trim())
 }
 
-export type AnswerMarkdownOptions = { streaming?: boolean }
+export type AnswerMarkdownOptions = {
+  streaming?: boolean
+  /** Accept opaque context IDs using the caller's own catalog. */
+  acceptReference?: (id: string) => boolean
+}
 
 export function parseAnswerMarkdown(
   text: string,
@@ -355,7 +359,7 @@ function parseAnswerLines(
       } else if (isContext) {
         const refs = body
           .map((l) => l.replace(/^[-*•]\s+/, "").trim())
-          .filter((id) => isAnswerContextReference(id))
+          .filter((id) => (options.acceptReference ?? isAnswerContextReference)(id))
         if (refs.length) blocks.push({ type: "context", refs })
       } else {
         blocks.push({

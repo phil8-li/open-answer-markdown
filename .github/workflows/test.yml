@@ -15,6 +15,8 @@ jobs:
       - run: npm test
       - run: node example.mjs
       - run: npm pack --dry-run
+      - name: Check the compiled files shipped in Git archives
+        run: test -z "$(git status --porcelain -- dist)"
   swift:
     runs-on: macos-15
     steps:

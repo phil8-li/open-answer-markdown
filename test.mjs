@@ -13,3 +13,15 @@ for (const { name, markdown, streaming, blocks } of JSON.parse(
     }
   })
 }
+
+test("the host can replace the context policy in both parsing modes", () => {
+  const options = { acceptReference: (id) => id === "custom" }
+  const input = "```context\ncustom\ndoc-x\n```"
+  for (const parse of [
+    (s) => parseAnswerMarkdown(s, options),
+    createAnswerMarkdownStream(options),
+  ]) {
+    assert.deepEqual(parse(input), [{ type: "context", refs: ["custom"] }])
+  }
+  assert.deepEqual(parseAnswerMarkdown(input), [{ type: "context", refs: ["doc-x"] }])
+})

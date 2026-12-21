@@ -43,3 +43,9 @@ The shared cases live in [cases.json](Tests/AnswerMarkdownTests/cases.json). Add
 ## License
 
 Released under the [MIT License](LICENSE).
+
+## Maintainer handoff
+
+The TypeScript parser now accepts an optional reference predicate for context fences. Supply the same predicate for incremental and settled parsing. The Swift parser currently uses the default policy.
+
+Read the [handoff](docs/HANDOFF.md), [requirements](docs/REQUIREMENTS.md) and [test guide](docs/TESTING.md).
