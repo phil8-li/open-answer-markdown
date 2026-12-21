@@ -63,7 +63,7 @@ public func parseAnswerChart(_ source: String) -> AnswerChart? {
     title: title, kind: kind, labels: labels, series: series, encodedKind: kindValue)
 }
 
-private struct AnswerRegex {
+private struct AnswerRegex: Sendable {
   let expression: NSRegularExpression
 
   init(_ pattern: String) {
@@ -86,28 +86,20 @@ private struct AnswerRegex {
   }
 
   func matches(_ text: String) -> Bool {
-    groups(in: text) != nil
-  }
-
-  func matches(in text: String) -> [NSTextCheckingResult] {
-    let ns = text as NSString
-    return expression.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length))
+    expression.firstMatch(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count)) != nil
   }
 }
 
+// Compile immutable patterns once. Per-document state belongs to the parser.
 private enum AnswerPatterns {
-  static let inline = AnswerRegex(
-    #"(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)"#)
-  static let link = AnswerRegex(#"^\[([^\]]+)\]\(([^)]+)\)$"#)
-  static let pending = AnswerRegex(#"\[([^\[\]\n]*)(?:\](\()[^)\n]*|\])?$"#)
-  static let heading = AnswerRegex(#"^(#{1,3})\s+(.*)$"#)
+  static let heading = AnswerRegex(#"^(#{1,3})\s++(.*)$"#)
   static let wholeBold = AnswerRegex(#"^\*\*([^*]+)\*\*(:?)$"#)
   static let fence = AnswerRegex(#"^```\s*([A-Za-z0-9_+#.\-]+)?"#)
   static let tableSeparator = AnswerRegex(#"^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$"#)
   static let divider = AnswerRegex(#"^ {0,3}([-*_])( *\1){2,}$"#)
   static let quote = AnswerRegex(#"^>\s?(.*)$"#)
-  static let bullet = AnswerRegex(#"^[-*•]\s+(.*)$"#)
-  static let numbered = AnswerRegex(#"^[0-9]+[.)]\s+(.*)$"#)
+  static let bullet = AnswerRegex(#"^[-*•]\s++(.*)$"#)
+  static let numbered = AnswerRegex(#"^[0-9]+[.)]\s++(.*)$"#)
   static let bulletPrefix = AnswerRegex(#"^[-*•]\s+"#)
   static let insightAction = AnswerRegex(#"^\[([^\]]+)\]\(([^)]+)\)$"#)
   static let person = AnswerRegex(#"^(?:person|doc|plugin)-[A-Za-z0-9._:-]{1,128}$"#)
@@ -132,7 +124,8 @@ private final class AnswerMarkdownParser {
   }
 
   func parse(_ text: String) -> [AnswerBlock] {
-    let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+    let normalized = text.utf8.contains(13) ? text.replacingOccurrences(of: "\r\n", with: "\n") : text
+    let lines = normalized.components(separatedBy: "\n")
     let tailLine = streaming ? lines.count - (jsTrim(lines.last ?? "").isEmpty ? 2 : 1) : -1
     var index = 0
     while index < lines.count {
@@ -174,13 +167,14 @@ private final class AnswerMarkdownParser {
         index += 1
         continue
       }
-      if AnswerPatterns.divider.matches(line) {
+      let first = line.utf8.first
+      if (first == 45 || first == 42 || first == 95) && AnswerPatterns.divider.matches(line) {
         flushBlock()
         blocks.append(.divider)
         index += 1
         continue
       }
-      if let quote = AnswerPatterns.quote.groups(in: line) {
+      if first == 62, let quote = AnswerPatterns.quote.groups(in: line) {
         flushBlock()
         var quoteLines = [quote.count > 1 ? (quote[1] ?? "") : ""]
         while index + 1 < lines.count {
@@ -195,8 +189,8 @@ private final class AnswerMarkdownParser {
         index += 1
         continue
       }
-      let bullet = AnswerPatterns.bullet.groups(in: line)
-      let numbered = AnswerPatterns.numbered.groups(in: line)
+      let bullet = (first == 45 || first == 42 || first == 0xE2) ? AnswerPatterns.bullet.groups(in: line) : nil
+      let numbered = (48...57).contains(Int(first ?? 0)) ? AnswerPatterns.numbered.groups(in: line) : nil
       if bullet != nil || numbered != nil {
         flushParagraph()
         let ordered = numbered != nil
@@ -287,13 +281,13 @@ private final class AnswerMarkdownParser {
   }
 
   func asHeading(_ line: String, headingStreaming: Bool) -> AnswerBlock? {
-    if let groups = AnswerPatterns.heading.groups(in: line), groups.count > 2 {
+    if line.utf8.first == 35, let groups = AnswerPatterns.heading.groups(in: line), groups.count > 2 {
       let marks = groups[1] ?? ""
       let body = groups[2] ?? ""
       return .heading(
         level: (marks as NSString).length, runs: parseInlineRuns(body, streaming: headingStreaming))
     }
-    if let groups = AnswerPatterns.wholeBold.groups(in: line), groups.count > 2 {
+    if line.utf8.first == 42, let groups = AnswerPatterns.wholeBold.groups(in: line), groups.count > 2 {
       let text = (groups[1] ?? "") + (groups[2] ?? "")
       return .heading(level: 3, runs: [AnswerRun(text: text, bold: true)])
     }
@@ -301,28 +295,33 @@ private final class AnswerMarkdownParser {
   }
 
   func parseInlineRuns(_ source: String, streaming: Bool) -> [AnswerRun] {
+    // Delimiters are ASCII even in a Unicode document. Plain cells need no
+    // bridging, UTF-16 buffer, regex, or stream-healing pass.
+    guard source.utf8.contains(where: { $0 == 42 || $0 == 91 || $0 == 96 }) else {
+      return [AnswerRun(text: source)]
+    }
     let text = streaming ? beforePendingDestination(source) : source
     let ns = text as NSString
     var runs: [AnswerRun] = []
     var last = 0
     var italicAt = -1
-    for match in AnswerPatterns.inline.matches(in: text) {
-      if match.range.location > last {
-        runs.append(
-          AnswerRun(
-            text: ns.substring(with: NSRange(location: last, length: match.range.location - last))))
+    scanInline(text) { start, end, kind, labelEnd in
+      if start > last {
+        runs.append(AnswerRun(text: ns.substring(with: NSRange(location: last, length: start - last))))
       }
-      italicAt = groupText(ns, match, 4) != nil ? match.range.location : -1
-      if let code = groupText(ns, match, 1) {
-        runs.append(AnswerRun(text: sliceInner(code, drop: 1), code: true))
-      } else if let link = groupText(ns, match, 2) {
-        runs.append(parseLink(link))
-      } else if let bold = groupText(ns, match, 3) {
-        runs.append(AnswerRun(text: sliceInner(bold, drop: 2), bold: true))
-      } else if let italic = groupText(ns, match, 4) {
-        runs.append(AnswerRun(text: sliceInner(italic, drop: 1), italic: true))
+      italicAt = kind == .italic ? start : -1
+      let width = kind == .bold ? 2 : 1
+      let inner = NSRange(location: start + width, length: end - start - 2 * width)
+      switch kind {
+      case .link:
+        let label = ns.substring(with: NSRange(location: start + 1, length: labelEnd - start - 1))
+        let href = ns.substring(with: NSRange(location: labelEnd + 2, length: end - labelEnd - 3))
+        runs.append(parseLink(label: label, href: href))
+      case .bold: runs.append(AnswerRun(text: ns.substring(with: inner), bold: true))
+      case .italic: runs.append(AnswerRun(text: ns.substring(with: inner), italic: true))
+      case .code: runs.append(AnswerRun(text: ns.substring(with: inner), code: true))
       }
-      last = match.range.location + match.range.length
+      last = end
     }
     if !streaming {
       if last < ns.length { runs.append(AnswerRun(text: ns.substring(from: last))) }
@@ -378,10 +377,7 @@ private final class AnswerMarkdownParser {
     return runs.isEmpty ? [AnswerRun(text: "")] : runs
   }
 
-  func parseLink(_ link: String) -> AnswerRun {
-    let groups = AnswerPatterns.link.groups(in: link) ?? []
-    let label = groups.count > 1 ? (groups[1] ?? "") : ""
-    let href = groups.count > 2 ? (groups[2] ?? "") : ""
+  func parseLink(label: String, href: String) -> AnswerRun {
     if href.hasPrefix("ref:") {
       let ref = jsTrim(String((href as NSString).substring(from: 4)))
       if !ref.isEmpty { return AnswerRun(text: label, ref: ref) }
@@ -390,45 +386,94 @@ private final class AnswerMarkdownParser {
   }
 
   private func beforePendingDestination(_ text: String) -> String {
-    let ns = text as NSString
-    let range = NSRange(location: 0, length: ns.length)
-    guard
-      let pending = AnswerPatterns.pending.expression.firstMatch(
-        in: text, options: [], range: range),
-      pending.range(at: 2).location != NSNotFound
-    else { return text }
-
-    let opener = pending.range.location
-    let inCompleteCode = AnswerPatterns.inline.matches(in: text).contains {
-      let code = $0.range(at: 1)
-      return code.location != NSNotFound && code.location < opener && opener < NSMaxRange(code)
+    guard text.utf8.contains(91), let pending = pendingLink(text), pending.destination else {
+      return text
     }
-    if inCompleteCode { return text }
-
-    let prefix = ns.substring(to: opener)
-    let last = AnswerPatterns.inline.matches(in: prefix).last.map { NSMaxRange($0.range) } ?? 0
-    guard backtickCount((prefix as NSString).substring(from: last)) % 2 == 0 else { return text }
-    return ns.substring(to: pending.range(at: 2).location)
+    let ns = text as NSString
+    let prefix = ns.substring(to: pending.start)
+    if prefix.utf8.contains(96) {
+      var inCode = false
+      scanInline(text) { start, end, kind, _ in
+        if kind == .code && start < pending.start && pending.start < end { inCode = true }
+      }
+      if inCode { return text }
+      var last = 0
+      scanInline(prefix) { _, end, _, _ in last = end }
+      if backtickCount((prefix as NSString).substring(from: last)) % 2 != 0 { return text }
+    }
+    return ns.substring(to: pending.end + 1)
   }
 
   func pendingLabel(_ tail: String, streaming: Bool) -> String {
-    guard streaming, backtickCount(tail) % 2 == 0 else { return tail }
+    guard streaming, tail.utf8.contains(91), backtickCount(tail) % 2 == 0,
+      let pending = pendingLink(tail) else { return tail }
     let ns = tail as NSString
-    let range = NSRange(location: 0, length: ns.length)
-    guard
-      let match = AnswerPatterns.pending.expression.firstMatch(in: tail, options: [], range: range)
-    else { return tail }
-    let labelRange = match.range(at: 1)
-    let label = labelRange.location == NSNotFound ? "" : ns.substring(with: labelRange)
-    let prefix =
-      match.range.location == 0
-      ? "" : ns.substring(with: NSRange(location: 0, length: match.range.location))
-    return prefix + label
+    let label = NSRange(location: pending.start + 1, length: pending.end - pending.start - 1)
+    return ns.substring(to: pending.start) + ns.substring(with: label)
   }
 }
 
+// Keep match offsets in NSString's UTF-16 units. The next closing bracket and
+// parenthesis are shared across failed openers, so even 50k '[' is linear.
+private enum InlineKind { case code, link, bold, italic }
+
+private func scanInline(_ text: String, emit: (Int, Int, InlineKind, Int) -> Void) {
+  let units = Array(text.utf16)
+  let count = units.count
+  var bracket = -1
+  var paren = -1
+  var i = 0
+  while i + 1 < count {
+    let start = i
+    let delimiter = units[i]
+    i += 1
+    switch delimiter {
+    case 91:
+      if bracket < i {
+        bracket = i
+        while bracket < count && units[bracket] != 93 { bracket += 1 }
+      }
+      guard bracket > i, bracket + 1 < count, units[bracket + 1] == 40 else { continue }
+      if paren < bracket + 2 {
+        paren = bracket + 2
+        while paren < count && units[paren] != 41 { paren += 1 }
+      }
+      guard paren > bracket + 2, paren < count else { continue }
+      i = paren + 1
+      emit(start, i, .link, bracket)
+    case 42, 96:
+      let bold = delimiter == 42 && units[i] == 42
+      if delimiter == 42 && !bold && isJSTrimWhitespace(units[i]) { continue }
+      let body = i + (bold ? 1 : 0)
+      var end = body
+      while end < count && units[end] != delimiter { end += 1 }
+      guard end > body, end < count else { continue }
+      if bold && (end + 1 >= count || units[end + 1] != 42) { continue }
+      i = end + (bold ? 2 : 1)
+      emit(start, i, delimiter == 96 ? .code : (bold ? .bold : .italic), -1)
+    default: continue
+    }
+  }
+}
+
+private func pendingLink(_ text: String) -> (start: Int, end: Int, destination: Bool)? {
+  let units = Array(text.utf16)
+  let lastClose = units.lastIndex(of: 41) ?? -1
+  var start = -1
+  for i in units.indices {
+    if units[i] == 91 { start = i }
+    if units[i] == 93 && start >= 0 {
+      if i + 1 == units.count { return (start, i, false) }
+      if i > lastClose && units[i + 1] == 40 { return (start, i, true) }
+      start = -1
+    }
+  }
+  if start >= 0 { return (start, units.count, false) }
+  return nil
+}
+
 private func fenceLanguage(_ line: String) -> String? {
-  guard let groups = AnswerPatterns.fence.groups(in: line) else { return nil }
+  guard line.utf8.first == 96, let groups = AnswerPatterns.fence.groups(in: line) else { return nil }
   return groups.count > 1 ? (groups[1] ?? "") : ""
 }
 
@@ -442,10 +487,15 @@ private func fenceInfoToken(_ line: String) -> String {
 }
 
 private func splitTableCells(_ line: String) -> [String] {
-  var cells = jsTrim(line)
-  if cells.hasPrefix("|") { cells = String(cells.dropFirst()) }
-  if cells.hasSuffix("|") { cells = String(cells.dropLast()) }
-  return cells.components(separatedBy: "|").map(jsTrim)
+  // Both callers trim the row. ASCII pipes cannot occur inside another UTF-8
+  // scalar, so slices also preserve combining marks and empty interior cells.
+  let bytes = line.utf8
+  var row = bytes[...]
+  if row.first == 124 { row = row.dropFirst() }
+  if row.last == 124 { row = row.dropLast() }
+  return row.split(separator: 124, omittingEmptySubsequences: false).map {
+    jsTrim(String(decoding: $0, as: UTF8.self))
+  }
 }
 
 private func stripBullet(_ line: String) -> String {
@@ -599,18 +649,6 @@ private func healOpener(_ tail: String) -> (at: Int, kind: HealKind)? {
     if first == nil || candidate.0 < first!.at { first = (candidate.0, candidate.1) }
   }
   return first
-}
-
-private func groupText(_ ns: NSString, _ match: NSTextCheckingResult, _ index: Int) -> String? {
-  let range = match.range(at: index)
-  guard range.location != NSNotFound else { return nil }
-  return ns.substring(with: range)
-}
-
-private func sliceInner(_ text: String, drop: Int) -> String {
-  let ns = text as NSString
-  guard ns.length >= drop * 2 else { return "" }
-  return ns.substring(with: NSRange(location: drop, length: ns.length - drop * 2))
 }
 
 private func backtickCount(_ text: String) -> Int {

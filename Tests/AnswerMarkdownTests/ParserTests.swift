@@ -112,3 +112,22 @@ extension ParserTests {
     XCTAssertEqual(jsString(.number(Double(Int.min))), String(Int.min))
   }
 }
+
+extension ParserTests {
+  func testAdversarialDelimitersAndUnicodeSlices() {
+    let nested = String(repeating: "[", count: 50_000)
+    let options = AnswerMarkdownOptions(streaming: true)
+    XCTAssertEqual(
+      parseAnswerMarkdown(nested + "🚀](ref:doc-one)", options: options),
+      [.paragraph(runs: [AnswerRun(text: String(nested.dropFirst()) + "🚀", ref: "doc-one")])])
+    for unit in ["[", "*", "`", "|", "[x]("] {
+      let text = "prefix " + String(repeating: unit, count: 50_000) + "!"
+      XCTAssertEqual(parseAnswerMarkdown(text, options: options).count, 1)
+    }
+    XCTAssertEqual(
+      parseAnswerMarkdown("| 🚀 | **東京** |\n| -- | -- |\n|a||"),
+      [.table(
+        header: [[AnswerRun(text: "🚀")], [AnswerRun(text: "東京", bold: true)]],
+        rows: [[[AnswerRun(text: "a")], [AnswerRun(text: "")]]])])
+  }
+}

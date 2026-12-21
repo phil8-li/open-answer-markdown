@@ -1,29 +1,21 @@
+import assert from "node:assert/strict"
 import { performance } from "node:perf_hooks"
-import { createAnswerMarkdownStream, parseAnswerMarkdown } from "./dist/index.js"
+import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import * as current from "./dist/index.js"
 
-function percentile(sorted, p) {
-  if (!sorted.length) return 0
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
-  return sorted[idx]
-}
+// Optional external build, not a dependency of this checkout. Use the same
+// pre-generated input chunks and check the final AST outside each timed run.
+const baseline = process.argv[2] ? await import(pathToFileURL(resolve(process.argv[2]))) : null
+const warmups = 3
+const samples = 11
+const chunks = 200
 
-function summarize(samples) {
-  const sorted = [...samples].sort((a, b) => a - b)
-  const sum = sorted.reduce((acc, v) => acc + v, 0)
-  return {
-    count: sorted.length,
-    meanMs: sum / sorted.length,
-    p50Ms: percentile(sorted, 50),
-    p95Ms: percentile(sorted, 95),
-    maxMs: sorted[sorted.length - 1] ?? 0,
-  }
-}
-
-function buildMixed100KiB() {
+function buildMixed(kib) {
   const parts = []
   let bytes = 0
   let i = 0
-  while (bytes < 100 * 1024) {
+  while (bytes < kib * 1024) {
     const section = [
       `# Section ${i}: Résumé Q3 🚀 — 季度报告`,
       "",
@@ -82,145 +74,109 @@ function buildClosedFences100KiB() {
   return parts.join("")
 }
 
-function buildPrefixes(text, chunkTarget = 200) {
-  const codePoints = Array.from(text)
-  const step = Math.max(1, Math.ceil(codePoints.length / chunkTarget))
-  const prefixes = []
-  let acc = ""
-  for (let i = 0; i < codePoints.length; i += step) {
-    acc += codePoints.slice(i, i + step).join("")
-    prefixes.push(acc)
-  }
-  if (prefixes[prefixes.length - 1] !== text) prefixes.push(text)
-  return prefixes
+function percentile(values, p) {
+  const sorted = values.toSorted((a, b) => a - b)
+  return sorted[Math.ceil(sorted.length * p) - 1]
 }
 
-function runIncrementalBench(text, { warmupRuns = 5, measuredRuns = 25, chunkTarget = 200 } = {}) {
-  const prefixes = buildPrefixes(text, chunkTarget)
-
-  for (let w = 0; w < warmupRuns; w++) {
-    const stream = createAnswerMarkdownStream({ streaming: true })
-    for (const prefix of prefixes) stream(prefix)
-  }
-
-  const runTotals = []
-  const chunkLatencies = []
-  let finalBlocks = 0
-  for (let r = 0; r < measuredRuns; r++) {
-    const stream = createAnswerMarkdownStream({ streaming: true })
-    const runStart = performance.now()
-    let blocks = []
-    for (const prefix of prefixes) {
-      const c0 = performance.now()
-      blocks = stream(prefix)
-      chunkLatencies.push(performance.now() - c0)
+function benchmark(name, api, mode, text, inputs, expected, before) {
+  const totals = []
+  const latencies = []
+  for (let run = -warmups; run < samples; run++) {
+    const stream = api.createAnswerMarkdownStream({ streaming: true })
+    const times = []
+    let result
+    const start = performance.now()
+    if (mode === "parse") {
+      result = api.parseAnswerMarkdown(text)
+    } else {
+      for (const { prefix, delta } of inputs) {
+        const t = performance.now()
+        if (mode === "call") result = stream(prefix)
+        if (mode === "push") result = stream.push(prefix)
+        if (mode === "diff") result = stream.diff(prefix)
+        if (mode === "append") result = stream.append(delta)
+        times.push(performance.now() - t)
+      }
     }
-    runTotals.push(performance.now() - runStart)
-    finalBlocks = blocks.length
-  }
-
-  return {
-    bytes: Buffer.byteLength(text, "utf8"),
-    chunks: prefixes.length,
-    blocks: finalBlocks,
-    perChunk: summarize(chunkLatencies),
-    fullStream: summarize(runTotals),
-  }
-}
-
-function runNaiveFullReparseBench(text, { warmupRuns = 2, measuredRuns = 5, chunkTarget = 200 } = {}) {
-  const prefixes = buildPrefixes(text, chunkTarget)
-
-  for (let w = 0; w < warmupRuns; w++) {
-    for (const prefix of prefixes) parseAnswerMarkdown(prefix, { streaming: true })
-  }
-
-  const runTotals = []
-  const chunkLatencies = []
-  for (let r = 0; r < measuredRuns; r++) {
-    const runStart = performance.now()
-    for (const prefix of prefixes) {
-      const c0 = performance.now()
-      parseAnswerMarkdown(prefix, { streaming: true })
-      chunkLatencies.push(performance.now() - c0)
+    const total = performance.now() - start
+    assert.deepEqual(result.blocks ?? result, expected)
+    if (run >= 0) {
+      totals.push(total)
+      latencies.push(...times)
     }
-    runTotals.push(performance.now() - runStart)
   }
+  const median = percentile(totals, 0.5)
+  const stats = {
+    case: name, mode, p50Ms: +median.toFixed(3), p95Ms: +percentile(totals, 0.95).toFixed(3),
+    chunkP99Ms: latencies.length ? +percentile(latencies, 0.99).toFixed(3) : undefined,
+    speedup: before ? +(before / median).toFixed(2) : undefined,
+  }
+  console.log(JSON.stringify(stats))
+  return median
+}
 
-  return {
-    perChunk: summarize(chunkLatencies),
-    fullStream: summarize(runTotals),
+console.log({ node: process.version, warmups, samples, chunks, baseline: process.argv[2] ?? "none" })
+for (const [name, text] of [
+  ["mixed-100", buildMixed(100)], ["mixed-500", buildMixed(500)],
+  ["fences-100", buildClosedFences100KiB()],
+]) {
+  const expected = current.parseAnswerMarkdown(text, { streaming: true })
+  const chars = Array.from(text)
+  const inputs = []
+  let start = 0
+  let prefix = ""
+  for (let i = 1; i <= chunks; i++) {
+    const end = Math.floor((i * chars.length) / chunks)
+    const delta = chars.slice(start, end).join("")
+    prefix += delta
+    inputs.push({ prefix, delta })
+    start = end
+  }
+  console.log({ name, bytes: Buffer.byteLength(text), blocks: expected.length })
+  const before = baseline && benchmark("before-" + name, baseline, "call", text, inputs, expected)
+  for (const mode of ["call", "push", "diff", "append"]) {
+    benchmark(name, current, mode, text, inputs, expected, before)
+  }
+  if (name === "mixed-500") {
+    const final = current.parseAnswerMarkdown(text)
+    const prior = baseline && benchmark("before-" + name, baseline, "parse", text, inputs, final)
+    benchmark(name, current, "parse", text, inputs, final, prior)
   }
 }
 
-function runSingleShotBench(text, { warmupRuns = 5, measuredRuns = 25 } = {}) {
-  for (let w = 0; w < warmupRuns; w++) parseAnswerMarkdown(text)
-  const samples = []
-  for (let r = 0; r < measuredRuns; r++) {
-    const t0 = performance.now()
-    parseAnswerMarkdown(text)
-    samples.push(performance.now() - t0)
+// Optional retained-heap check. Generate each growing snapshot in the loop;
+// prebuilt prefixes would themselves keep all historical strings alive.
+if (global.gc) {
+  function heap() {
+    global.gc()
+    return process.memoryUsage().heapUsed
   }
-  return summarize(samples)
-}
-
-const mixedDoc = buildMixed100KiB()
-const fencesDoc = buildClosedFences100KiB()
-
-const results = {
-  node: process.version,
-  platform: `${process.platform} ${process.arch}`,
-  mixed100KiB: {
-    incremental: runIncrementalBench(mixedDoc),
-    naiveFullReparse: runNaiveFullReparseBench(mixedDoc),
-    singleShot: runSingleShotBench(mixedDoc),
-  },
-  closedFences100KiB: {
-    incremental: runIncrementalBench(fencesDoc),
-    naiveFullReparse: runNaiveFullReparseBench(fencesDoc),
-  },
-}
-
-if (process.argv.includes("--json")) {
-  console.log(JSON.stringify(results, null, 2))
-} else {
-  const fmt = (n) => n.toFixed(3)
-  const m = results.mixed100KiB
-  const f = results.closedFences100KiB
-  console.log(`open-answer-markdown 100 KiB benchmark (Node ${results.node}, ${results.platform})`)
-  console.log("")
-  console.log(
-    `1. Mixed Unicode report (${(m.incremental.bytes / 1024).toFixed(1)} KiB, ${m.incremental.chunks} chunks, ${m.incremental.blocks} final blocks):`,
-  )
-  console.log(
-    `   incremental stream per-chunk : p50=${fmt(m.incremental.perChunk.p50Ms)} ms, p95=${fmt(m.incremental.perChunk.p95Ms)} ms`,
-  )
-  console.log(
-    `   incremental stream total     : p50=${fmt(m.incremental.fullStream.p50Ms)} ms, p95=${fmt(m.incremental.fullStream.p95Ms)} ms`,
-  )
-  console.log(
-    `   naive full re-parse per-chunk: p50=${fmt(m.naiveFullReparse.perChunk.p50Ms)} ms, p95=${fmt(m.naiveFullReparse.perChunk.p95Ms)} ms`,
-  )
-  console.log(
-    `   naive full re-parse total    : p50=${fmt(m.naiveFullReparse.fullStream.p50Ms)} ms, p95=${fmt(m.naiveFullReparse.fullStream.p95Ms)} ms`,
-  )
-  console.log(
-    `   single-shot final parse      : p50=${fmt(m.singleShot.p50Ms)} ms, p95=${fmt(m.singleShot.p95Ms)} ms`,
-  )
-  console.log("")
-  console.log(
-    `2. Back-to-back closed code fences (${(f.incremental.bytes / 1024).toFixed(1)} KiB, ${f.incremental.chunks} chunks, ${f.incremental.blocks} final blocks):`,
-  )
-  console.log(
-    `   incremental stream per-chunk : p50=${fmt(f.incremental.perChunk.p50Ms)} ms, p95=${fmt(f.incremental.perChunk.p95Ms)} ms`,
-  )
-  console.log(
-    `   incremental stream total     : p50=${fmt(f.incremental.fullStream.p50Ms)} ms, p95=${fmt(f.incremental.fullStream.p95Ms)} ms`,
-  )
-  console.log(
-    `   naive full re-parse per-chunk: p50=${fmt(f.naiveFullReparse.perChunk.p50Ms)} ms, p95=${fmt(f.naiveFullReparse.perChunk.p95Ms)} ms`,
-  )
-  console.log(
-    `   naive full re-parse total    : p50=${fmt(f.naiveFullReparse.fullStream.p50Ms)} ms, p95=${fmt(f.naiveFullReparse.fullStream.p95Ms)} ms`,
-  )
+  function retained(name, api, mode) {
+    const part = "héllo 🚀 world long text ".repeat(100) + "\n\n"
+    const start = heap()
+    const stream = api.createAnswerMarkdownStream({ streaming: true })
+    let text = ""
+    for (let i = 0; i < chunks; i++) {
+      text += part
+      if (mode === "call") stream(text)
+      if (mode === "push") stream.push(text)
+      if (mode === "append") stream.append(part)
+    }
+    const retainedMiB = (heap() - start) / (1024 * 1024)
+    assert.equal(stream(text).length, chunks) // keep the parser alive across GC
+    console.log({ name, mode, chars: text.length, retainedMiB: +retainedMiB.toFixed(3) })
+  }
+  if (baseline) retained("before", baseline, "call")
+  retained("after", current, "push")
+  retained("after", current, "append")
+  for (let batch = 1; batch <= 3; batch++) {
+    const start = heap()
+    for (let i = 0; i < 1000; i++) {
+      const stream = current.createAnswerMarkdownStream()
+      stream.append(`# ${i}\n\n${"test ".repeat(2000)}\n\n`)
+      stream.append("tail")
+    }
+    console.log({ batch, sessions: 1000, retainedBytes: heap() - start })
+  }
 }

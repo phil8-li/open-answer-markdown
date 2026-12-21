@@ -1,4 +1,15 @@
-export type AnswerBlock =
+/** Half-open UTF-16 offsets; one-based, inclusive line numbers. */
+export type AnswerSourceRange = {
+  startOffset: number
+  endOffset: number
+  startLine: number
+  endLine: number
+}
+
+/** Non-enumerable source metadata is never part of the v1 wire format. */
+export type AnswerBlock = AnswerBlockValue & { range?: AnswerSourceRange }
+
+type AnswerBlockValue =
   | import("./answer-chart.ts").AnswerChart
   | { type: "p"; runs: AnswerRun[] }
   | { type: "heading"; level: 1 | 2 | 3; runs: AnswerRun[] }

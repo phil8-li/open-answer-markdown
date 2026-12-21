@@ -1,10 +1,9 @@
 import type { AnswerBlock, AnswerRun, AnswerOption, AnswerInsight, AnswerToolRun } from "./types.ts"
+import { validateAnswerBlocks } from "./schema.ts"
 import { parseAnswerChart } from "./answer-chart.ts"
 
 const isAnswerContextReference = (id: string) =>
   /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id)
-
-const INLINE_RE = /(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)/g
 
 const isHealSpace = (char: string | undefined) => char !== undefined && " \t\n\r\f\v".includes(char)
 const isHealWord = (char: string | undefined) => char !== undefined && /^[A-Za-z0-9*]$/.test(char)
@@ -39,50 +38,110 @@ function healOpener(tail: string): { at: number; kind: "code" | "bold" | "italic
   return found.reduce((first, opener) => (opener.at < first.at ? opener : first))
 }
 
-const PENDING_LINK_RE = /\[([^\[\]\n]*)(?:\](\()[^)\n]*|\])?$/
-const hasUnpairedBacktick = (text: string) => (text.match(/`/g)?.length ?? 0) % 2 !== 0
+// A pending destination can itself contain arbitrary '[' and '](' pairs. Find
+// the earliest possible opener without retrying the suffix at every bracket.
+function pendingLink(text: string): { start: number; end: number } | undefined {
+  let start = -1
+  const lastClose = text.lastIndexOf(")")
+  for (let i = text.indexOf("["); i >= 0 && i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    if (ch === 91) start = i
+    if (ch === 93 && start >= 0) {
+      if (i === text.length - 1 || (i > lastClose && text[i + 1] === "(")) return { start, end: i }
+      start = -1
+    }
+  }
+  if (start >= 0) return { start, end: text.length }
+}
+
+function oddBackticks(text: string, start = 0): boolean {
+  let odd = false
+  for (let i = text.indexOf("`", start); i >= 0; i = text.indexOf("`", i + 1)) odd = !odd
+  return odd
+}
+
+// Match the first complete span, without nesting. In particular, each '[' in
+// a run of failed link openers shares the same next ']' and ')' search.
+function scanInline(text: string, runs?: AnswerRun[], pendingAt = -1) {
+  let last = 0
+  let italicAt = -1
+  let bracket = -1
+  let paren = -1
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    let end: number
+    let width = 1
+    if (ch === 96) {
+      end = text.indexOf("`", i + 1)
+      if (end <= i + 1) continue
+      if (i < pendingAt && end >= pendingAt) return { last, italicAt, inCode: true }
+    } else if (ch === 91) {
+      if (bracket < i) {
+        bracket = text.indexOf("]", i + 1)
+        if (bracket < 0) bracket = text.length
+      }
+      if (bracket <= i + 1 || text[bracket + 1] !== "(") continue
+      if (paren < bracket + 2) {
+        paren = text.indexOf(")", bracket + 2)
+        if (paren < 0) paren = text.length
+      }
+      if (paren <= bracket + 2 || paren === text.length) continue
+      end = paren
+    } else if (ch === 42) {
+      if (text[i + 1] === "*") {
+        width = 2
+        end = text.indexOf("*", i + 2)
+        if (end <= i + 2 || text[end + 1] !== "*") continue
+      } else {
+        if (/\s/.test(text[i + 1])) continue
+        end = text.indexOf("*", i + 1)
+        if (end < 0) continue
+      }
+    } else continue
+    if (runs) {
+      if (i > last) runs.push({ text: text.slice(last, i) })
+      if (ch === 91) {
+        const label = text.slice(i + 1, bracket)
+        const href = text.slice(bracket + 2, end)
+        const ref = href.startsWith("ref:") ? href.slice(4).trim() : ""
+        runs.push(ref ? { text: label, ref } : { text: label, link: true, href })
+      } else {
+        const body = text.slice(i + width, end)
+        if (ch === 96) runs.push({ text: body, code: true })
+        else if (width === 2) runs.push({ text: body, bold: true })
+        else runs.push({ text: body, italic: true })
+      }
+    }
+    italicAt = ch === 42 && width === 1 ? i : -1
+    last = end + width
+    i = last - 1
+  }
+  return { last, italicAt, inCode: false }
+}
 
 function beforePendingDestination(text: string): string {
-  const pending = PENDING_LINK_RE.exec(text)
-  if (!pending?.[2]) return text
-
-  INLINE_RE.lastIndex = 0
-  for (const match of text.matchAll(INLINE_RE)) {
-    if (match.index >= pending.index) break
-    if (match[1] && match.index + match[0].length > pending.index) return text
+  if (!text.includes("](")) return text
+  const pending = pendingLink(text)
+  if (!pending || text[pending.end + 1] !== "(") return text
+  const prefix = text.slice(0, pending.start)
+  if (prefix.includes("`")) {
+    if (scanInline(text, undefined, pending.start).inCode) return text
+    if (oddBackticks(prefix, scanInline(prefix).last)) return text
   }
+  return text.slice(0, pending.end + 1)
+}
 
-  const prefix = text.slice(0, pending.index)
-  let last = 0
-  for (const match of prefix.matchAll(INLINE_RE)) last = match.index + match[0].length
-  if (hasUnpairedBacktick(prefix.slice(last))) return text
-  return text.slice(0, pending.index + pending[1].length + 2)
+function pendingLabel(tail: string): string {
+  if (!tail.includes("[") || oddBackticks(tail)) return tail
+  const pending = pendingLink(tail)
+  return pending ? tail.slice(0, pending.start) + tail.slice(pending.start + 1, pending.end) : tail
 }
 
 function parseInlineRuns(source: string, streaming = false): AnswerRun[] {
+  if (!/[`*\[]/.test(source)) return [{ text: source }]
   const text = streaming ? beforePendingDestination(source) : source
-  const pendingLabel = (tail: string) =>
-    streaming && !hasUnpairedBacktick(tail) ? tail.replace(PENDING_LINK_RE, "$1") : tail
   const runs: AnswerRun[] = []
-  let last = 0
-  let italicAt = -1
-  let match: RegExpExecArray | null
-  INLINE_RE.lastIndex = 0
-  while ((match = INLINE_RE.exec(text))) {
-    if (match.index > last) runs.push({ text: text.slice(last, match.index) })
-    const [full, code, link, bold, italic] = match
-    italicAt = italic ? match.index : -1
-    if (code) runs.push({ text: code.slice(1, -1), code: true })
-    else if (link) {
-      const parsed = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(link)!
-
-      const ref = parsed[2].startsWith("ref:") ? parsed[2].slice(4).trim() : ""
-      if (ref) runs.push({ text: parsed[1], ref })
-      else runs.push({ text: parsed[1], link: true, href: parsed[2] })
-    } else if (bold) runs.push({ text: bold.slice(2, -2), bold: true })
-    else runs.push({ text: italic.slice(1, -1), italic: true })
-    last = match.index + full.length
-  }
+  const { last, italicAt } = scanInline(text, runs)
   if (!streaming) {
     if (last < text.length) runs.push({ text: text.slice(last) })
     return runs.length ? runs : [{ text }]
@@ -143,12 +202,14 @@ function asHeading(
   line: string,
   streaming = false,
 ): Extract<AnswerBlock, { type: "heading" }> | null {
-  const atx = line.match(/^(#{1,3})\s+(.*)$/)
-  if (atx) {
+  if (!line.startsWith("#") && !line.startsWith("**")) return null
+  const atx = /^(#{1,3})\s+/.exec(line)
+  const body = atx && line.slice(atx[0].length)
+  if (atx && body && !/[\r\u2028\u2029]/.test(body)) {
     return {
       type: "heading",
       level: atx[1].length as 1 | 2 | 3,
-      runs: parseInlineRuns(atx[2], streaming),
+      runs: parseInlineRuns(body, streaming),
     }
   }
 
@@ -272,12 +333,10 @@ function isFenceDelimiter(line: string): boolean {
   return false
 }
 
-function cloneRun(run: AnswerRun): AnswerRun {
-  return { ...run }
-}
-
 function cloneRuns(runs: AnswerRun[]): AnswerRun[] {
-  return runs.map(cloneRun)
+  const copies: AnswerRun[] = []
+  for (let i = 0; i < runs.length; i++) copies.push({ ...runs[i] })
+  return copies
 }
 
 function cloneChartKind(kind: unknown): unknown {
@@ -337,9 +396,7 @@ function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
       return {
         type: "chart",
         title: block.title,
-        kind: cloneChartKind(block.kind) as AnswerBlock extends { type: "chart"; kind: infer K }
-          ? K
-          : never,
+        kind: cloneChartKind(block.kind) as typeof block.kind,
         labels: [...block.labels],
         series: block.series.map((entry) => ({
           label: entry.label,
@@ -353,52 +410,103 @@ function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
   }
 }
 
-function splitTableCells(line: string): string[] {
-  let s = line.trim()
-  if (s.startsWith("|")) s = s.slice(1)
-  if (s.endsWith("|")) s = s.slice(0, -1)
-  return s.split("|").map((c) => c.trim())
+// Callers supply a trimmed line. Materialize runs directly, not a second
+// temporary array of cells. Even a single pipe denotes one empty cell.
+function parseTableRow(line: string, streaming = false): AnswerRun[][] {
+  const row: AnswerRun[][] = []
+  let start = line[0] === "|" ? 1 : 0
+  const end = line.length - (line.endsWith("|") ? 1 : 0)
+  for (;;) {
+    const next = line.indexOf("|", start)
+    if (next < 0 || next >= end) {
+      row.push(parseInlineRuns(line.slice(start, end).trim(), streaming))
+      return row
+    }
+    row.push(parseInlineRuns(line.slice(start, next).trim()))
+    start = next + 1
+  }
 }
+
+export type AnswerFenceParser = (body: string, tag: string) => AnswerBlock | null | undefined
 
 export type AnswerMarkdownOptions = {
   streaming?: boolean
   /** Accept opaque context IDs using the caller's own catalog. */
   acceptReference?: (id: string) => boolean
+  /** Closed non-built-in fences only. Keys are exact, case-sensitive tags. */
+  customFences?: Readonly<Record<string, AnswerFenceParser>>
+  /** Attach local, non-enumerable source spans. */
+  includeRanges?: boolean
+}
+
+function customFence(options: AnswerMarkdownOptions, tag: string, body: string): AnswerBlock | null {
+  const handlers = options.customFences
+  if (!handlers || !tag || !Object.hasOwn(handlers, tag)) return null
+  try {
+    const block = structuredClone(handlers[tag](body, tag))
+    return block && validateAnswerBlocks([block]).valid ? cloneAnswerBlock(block) : null
+  } catch {
+    return null
+  }
 }
 
 export function parseAnswerMarkdown(
   text: string,
   options: AnswerMarkdownOptions = {},
 ): AnswerBlock[] {
-  const normalized = text.includes("\r") ? text.replace(/\r\n/g, "\n") : text
-  return parseAnswerLines(normalized.split("\n"), options)
+  return parseAnswerLines(text, options)
 }
 
 function parseAnswerLines(
-  lines: string[],
+  text: string,
   options: AnswerMarkdownOptions,
   onSettled?: (line: number, blocks: number) => void,
+  offset = 0,
+  firstLine = 1,
 ): AnswerBlock[] {
+  const lines = text.split("\n")
+  const starts: number[] | undefined = options.includeRanges ? [] : undefined
+  if (starts || text.includes("\r")) {
+    for (let i = 0; i < lines.length; i++) {
+      starts?.push(offset)
+      offset += lines[i].length + 1
+      if (i < lines.length - 1 && lines[i].endsWith("\r")) lines[i] = lines[i].slice(0, -1)
+    }
+  }
   const tailLine = options.streaming ? lines.length - (lines.at(-1)?.trim() ? 1 : 2) : -1
   const blocks: AnswerBlock[] = []
+  const emit = (block: AnswerBlock, start: number, end = start) => {
+    if (starts) {
+      Object.defineProperty(block, "range", {
+        value: {
+          startOffset: starts[start], endOffset: starts[end] + lines[end].length,
+          startLine: firstLine + start, endLine: firstLine + end,
+        },
+      })
+    }
+    blocks.push(block)
+  }
+  let i = 0
   let paragraph: string[] = []
   let list: { ordered: boolean; items: string[] } | null = null
 
   const flushParagraph = (streaming = false) => {
-    const joined = paragraph.join(" ").trim()
+    if (!paragraph.length) return
+    const start = i - paragraph.length
+    const joined = paragraph.length === 1 ? paragraph[0] : paragraph.join(" ")
     paragraph = []
     if (!joined) return
     const heading = asHeading(joined, streaming)
-    blocks.push(heading ?? { type: "p", runs: parseInlineRuns(joined, streaming) })
+    emit(heading ?? { type: "p", runs: parseInlineRuns(joined, streaming) }, start, i - 1)
   }
   const flushList = (streaming = false) => {
     if (!list) return
     const last = list.items.length - 1
-    blocks.push({
+    emit({
       type: "list",
       ordered: list.ordered || undefined,
       items: list.items.map((item, index) => parseInlineRuns(item, streaming && index === last)),
-    })
+    }, i - list.items.length, i - 1)
     list = null
   }
   const flushBlock = (streaming = false) => {
@@ -406,18 +514,16 @@ function parseAnswerLines(
     flushList(streaming)
   }
 
-  for (let i = 0; i < lines.length; i++) {
+  for (; i < lines.length; i++) {
     const line = lines[i].trim()
 
-    const fence = line.match(/^```\s*([\w+#.-]+)?/)
-    if (fence) {
+    if (line.startsWith("```")) {
+      const start = i
       flushBlock()
-      const infoToken = line.slice(3).trimStart().split(/\s/u, 1)[0] ?? ""
-      const isOptions = /^options$/i.test(infoToken)
-      const isInsights = /^insights$/i.test(infoToken)
-      const isTools = /^tools$/i.test(infoToken)
-      const isContext = /^context$/i.test(infoToken)
-      const isChart = /^chart$/i.test(infoToken)
+      const info = line.slice(3).trimStart()
+      const space = info.search(/\s/)
+      const infoToken = space < 0 ? info : info.slice(0, space)
+      const tag = infoToken.toLowerCase()
       const bodyStart = i + 1
       i = bodyStart
       while (i < lines.length && !isFenceDelimiter(lines[i])) {
@@ -425,12 +531,14 @@ function parseAnswerLines(
       }
       const closed = i < lines.length
       const body = lines.slice(bodyStart, i)
-      if (isChart) {
-        const chart = parseAnswerChart(body.join("\n"))
+      const end = closed ? i : lines.length - 1
+      if (tag === "chart") {
+        const source = body.join("\n")
+        const chart = parseAnswerChart(source)
 
-        if (chart) blocks.push(chart)
-        else blocks.push({ type: "code", lang: "chart", text: body.join("\n") })
-      } else if (isOptions) {
+        if (chart) emit(chart, start, end)
+        else emit({ type: "code", lang: "chart", text: source }, start, end)
+      } else if (tag === "options") {
         const parsed = body
           .map((l) => l.trim())
           .filter(Boolean)
@@ -444,32 +552,36 @@ function parseAnswerLines(
           taken = true
           return option
         })
-        if (options.length) blocks.push({ type: "options", options })
-      } else if (isInsights) {
+        if (options.length) emit({ type: "options", options }, start, end)
+      } else if (tag === "insights") {
         const items = parseInsights(body)
         if (items.length)
-          blocks.push({
+          emit({
             type: "insights",
             items: items as [AnswerInsight, ...AnswerInsight[]],
-          })
-      } else if (isTools) {
+          }, start, end)
+      } else if (tag === "tools") {
         const items = body
           .map((l) => l.trim())
           .filter(Boolean)
           .map(parseToolLine)
           .filter((t): t is AnswerToolRun => t !== null)
-        if (items.length) blocks.push({ type: "tools", items })
-      } else if (isContext) {
+        if (items.length) emit({ type: "tools", items }, start, end)
+      } else if (tag === "context") {
         const refs = body
           .map((l) => l.replace(/^[-*•]\s+/, "").trim())
           .filter((id) => (options.acceptReference ?? isAnswerContextReference)(id))
-        if (refs.length) blocks.push({ type: "context", refs })
+        if (refs.length) emit({ type: "context", refs }, start, end)
       } else {
-        blocks.push({
+        const source = body.join("\n")
+        const custom = closed && options.customFences ? customFence(options, infoToken, source) : null
+        let length = source.length
+        while (length && source.charCodeAt(length - 1) === 10) length--
+        emit(custom ?? {
           type: "code",
-          text: body.join("\n").replace(/\n+$/, ""),
-          lang: fence[1] || undefined,
-        })
+          text: source.slice(0, length),
+          lang: /^[\w+#.-]+/.exec(infoToken)?.[0],
+        }, start, end)
       }
       if (closed && i < lines.length - 1) onSettled?.(i, blocks.length)
       continue
@@ -477,22 +589,17 @@ function parseAnswerLines(
 
     if (line.includes("|") && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1].trim())) {
       flushBlock()
-      const header = splitTableCells(line).map((cell) => parseInlineRuns(cell))
+      const start = i
+      const header = parseTableRow(line)
       i += 2 // skip header + separator; collect body rows below
       const rows: AnswerRun[][][] = []
-      while (i < lines.length && lines[i].trim().includes("|")) {
+      while (i < lines.length && lines[i].includes("|")) {
         const row = lines[i].trim()
-        const cells = splitTableCells(row)
-        const healLastCell = i === tailLine && !row.endsWith("|")
-        rows.push(
-          cells.map((cell, index) =>
-            parseInlineRuns(cell, healLastCell && index === cells.length - 1),
-          ),
-        )
+        rows.push(parseTableRow(row, i === tailLine && !row.endsWith("|")))
         i++
       }
       i-- // step back so the for-loop's i++ lands on the next unread line
-      blocks.push({ type: "table", header, rows })
+      emit({ type: "table", header, rows }, start, i)
       continue
     }
 
@@ -501,15 +608,17 @@ function parseAnswerLines(
       if (i < lines.length - 1) onSettled?.(i, blocks.length)
       continue
     }
-    if (DIVIDER_RE.test(line)) {
+    const first = line.charCodeAt(0)
+    if ((first === 45 || first === 42 || first === 95) && DIVIDER_RE.test(line)) {
       flushBlock()
-      blocks.push({ type: "divider" })
+      emit({ type: "divider" }, i)
       if (i < lines.length - 1) onSettled?.(i, blocks.length)
       continue
     }
-    const quote = line.match(/^>\s?(.*)$/)
+    const quote = line[0] === ">" && line.match(/^>\s?(.*)$/)
     if (quote) {
       flushBlock()
+      const start = i
       const quoteLines = [quote[1]]
       while (i + 1 < lines.length) {
         const next = lines[i + 1].trim().match(/^>\s?(.*)$/)
@@ -517,29 +626,30 @@ function parseAnswerLines(
         quoteLines.push(next[1])
         i++
       }
-      blocks.push({
+      emit({
         type: "quote",
         runs: parseInlineRuns(quoteLines.join(" ").trim(), i === tailLine),
-      })
+      }, start, i)
       continue
     }
-    const bullet = line.match(/^[-*•]\s+(.*)$/)
-    const numbered = line.match(/^\d+[.)]\s+(.*)$/)
-    if (bullet || numbered) {
+    const ordered = first >= 48 && first <= 57
+    const marker = ordered ? /^\d+[.)]\s+/.exec(line)
+      : first === 45 || first === 42 || first === 8226 ? /^[-*•]\s+/.exec(line) : null
+    const item = marker && line.slice(marker[0].length)
+    if (item && !/[\r\u2028\u2029]/.test(item)) {
       flushParagraph()
-      const ordered = Boolean(numbered)
       if (!list || list.ordered !== ordered) {
         flushList()
         list = { ordered, items: [] }
       }
-      list.items.push((bullet ?? numbered)![1])
+      list.items.push(item)
       continue
     }
     flushList()
     const heading = asHeading(line)
     if (heading) {
       flushParagraph()
-      blocks.push(heading)
+      emit(heading, i)
       if (!line.includes("|") && i < lines.length - 1) onSettled?.(i, blocks.length)
       continue
     }
@@ -551,35 +661,200 @@ function parseAnswerLines(
 
 export type AnswerMarkdownStream = (text: string) => AnswerBlock[]
 
+type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> }
+export type ReadonlyAnswerBlock = DeepReadonly<AnswerBlock>
+
+export type AnswerBlockPatch =
+  | { op: "append" | "replace"; index: number; block: ReadonlyAnswerBlock }
+  | { op: "truncate"; index: number }
+
+export type AnswerMarkdownUpdate = {
+  /** Lazily materialized, stable snapshot. Skip this field for patch-only rendering. */
+  readonly blocks: readonly ReadonlyAnswerBlock[]
+  readonly settledCount: number
+  readonly patches: readonly AnswerBlockPatch[]
+}
+
+export type AnswerMarkdownStats = {
+  chunks: number
+  settledBlocks: number
+  invalidations: number
+  reparsedChars: number
+  totalChars: number
+}
+
+export type IncrementalAnswerMarkdownStream = AnswerMarkdownStream & {
+  /** Immutable snapshot from full accumulated input. */
+  push(text: string): readonly ReadonlyAnswerBlock[]
+  diff(text: string): AnswerMarkdownUpdate
+  patch(text: string): AnswerMarkdownUpdate
+  append(delta: string): AnswerMarkdownUpdate
+  pushDelta(delta: string): AnswerMarkdownUpdate
+  stats(): AnswerMarkdownStats
+}
+
+function mutableCopy(block: ReadonlyAnswerBlock): AnswerBlock {
+  const copy = cloneAnswerBlock(block as AnswerBlock)
+  if (block.range) Object.defineProperty(copy, "range", { value: { ...block.range } })
+  return copy
+}
+
+/** Apply ordered patches in place, cloning only changed blocks for mutable consumers. */
+export function applyAnswerBlockPatches(
+  target: AnswerBlock[], patches: readonly AnswerBlockPatch[],
+): AnswerBlock[] {
+  for (const patch of patches) {
+    const { index, op } = patch
+    if (!Number.isInteger(index) || index < 0 || index > target.length ||
+        (op === "append" && index !== target.length) ||
+        (op === "replace" && index === target.length)) {
+      throw new RangeError(`Cannot ${op} at block ${index} of ${target.length}`)
+    }
+    if (op === "truncate") target.length = index
+    else target[index] = mutableCopy(patch.block)
+  }
+  return target
+}
+
+// The v1 AST has bounded depth except for the legacy singleton chart.kind
+// arrays. Walk those iteratively, including during structural comparison.
+function freezeTree(value: unknown): void {
+  while (Array.isArray(value) && value.length === 1) {
+    Object.freeze(value)
+    value = value[0]
+  }
+  if (value === null || typeof value !== "object") return
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) freezeTree(value[i])
+  } else {
+    const record = value as Record<string, unknown>
+    for (const key in record) {
+      if (Object.hasOwn(record, key)) freezeTree(record[key])
+    }
+  }
+  Object.freeze(value)
+}
+
+function sameTree(a: unknown, b: unknown): boolean {
+  while (Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1) {
+    a = a[0]
+    b = b[0]
+  }
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  for (const key of keys) {
+    if (!Object.hasOwn(right, key) || !sameTree(left[key], right[key])) return false
+  }
+  return true
+}
+
+// The prefix only grows, never mutates; a rewrite switches to a fresh array.
+// Capture its length now, so even a first read many updates later is stable.
+function updateView(
+  prefix: AnswerBlock[], tail: AnswerBlock[], patches: AnswerBlockPatch[],
+): AnswerMarkdownUpdate {
+  const settledCount = prefix.length
+  let snapshot: readonly AnswerBlock[] | undefined
+  return {
+    settledCount,
+    patches,
+    get blocks() {
+      if (!snapshot) {
+        const blocks = prefix.slice(0, settledCount)
+        for (const block of tail) blocks.push(block)
+        snapshot = Object.freeze(blocks)
+      }
+      return snapshot
+    },
+  }
+}
+
 export function createAnswerMarkdownStream(
   options: AnswerMarkdownOptions = {},
-): AnswerMarkdownStream {
-  let settledText = ""
-  let settledBlocks: AnswerBlock[] = []
-  return (text) => {
-    if (!text.startsWith(settledText)) {
-      settledText = ""
-      settledBlocks = []
-    }
-    const rawLines = text.slice(settledText.length).split("\n")
-    let cut = null as { line: number; blocks: number } | null
-    const tail = parseAnswerLines(
-      rawLines.map((line, i) =>
-        i < rawLines.length - 1 && line.endsWith("\r") ? line.slice(0, -1) : line,
-      ),
-      options,
-      (line, blocks) => {
-        cut = { line, blocks }
-      },
+): IncrementalAnswerMarkdownStream {
+  let prefix = ""
+  let active = ""
+  let firstLine = 1
+  let settled: AnswerBlock[] = []
+  let tail: AnswerBlock[] = []
+  let chunks = 0
+  let invalidations = 0
+  let reparsedChars = 0
+
+  function update(input: string, delta: boolean): AnswerMarkdownUpdate {
+    const boundary = prefix.length
+    // A boundary mismatch rejects cheaply. Only exact equality can prove a hit
+    // for arbitrary full snapshots; true deltas never touch the prefix bytes.
+    const reset = !delta && boundary > 0 && (
+      input.length < boundary || input.charCodeAt(boundary - 1) !== 10 ||
+      input.slice(0, boundary) !== prefix
     )
-    const blocks = settledBlocks.length ? settledBlocks.map(cloneAnswerBlock).concat(tail) : tail
-    if (cut) {
-      const { line, blocks: count } = cut
-      settledText += rawLines.slice(0, line + 1).join("\n") + "\n"
-      for (let idx = 0; idx < count; idx++) {
-        settledBlocks.push(cloneAnswerBlock(tail[idx]))
+    const offset = reset ? 0 : boundary
+    const line = reset ? 1 : firstLine
+    // In V8 a tiny paragraph sliced from a full snapshot would pin that
+    // snapshot indefinitely. Slice a padded suffix instead so V8 flattens
+    // only the active text; no encoding/normalization of split surrogates.
+    const text = delta ? active + input : offset ? (" " + input.slice(offset)).slice(1) : input
+    let cutLines = 0
+    let cutBlocks = 0
+    const parsed = parseAnswerLines(text, options, (i, count) => {
+      cutLines = i + 1
+      cutBlocks = count
+    }, offset, line)
+
+    const start = reset ? 0 : settled.length
+    const previous = reset ? settled.concat(tail) : tail
+    const patches: AnswerBlockPatch[] = []
+    for (let i = 0; i < parsed.length; i++) {
+      const block = parsed[i]
+      const old = previous[i]
+      const same = old && sameTree(old, block) && sameTree(old.range, block.range)
+      // Don't retain slices into old documents after a full reset.
+      if (same && !reset) parsed[i] = old
+      else {
+        if (block.range) Object.freeze(block.range)
+        freezeTree(block)
       }
+      if (!same) patches.push({ op: old ? "replace" : "append", index: start + i, block })
     }
+    if (previous.length > parsed.length) patches.push({ op: "truncate", index: start + parsed.length })
+
+    if (reset) {
+      invalidations++
+      prefix = ""
+      settled = []
+    }
+    let cut = 0
+    for (let i = 0; i < cutLines; i++) cut = text.indexOf("\n", cut) + 1
+    firstLine = line + cutLines
+    if (cut) prefix = delta ? prefix + text.slice(0, cut) : input.slice(0, offset + cut)
+    active = text.slice(cut)
+    for (let i = 0; i < cutBlocks; i++) settled.push(parsed[i])
+    tail = parsed.slice(cutBlocks)
+    chunks++
+    reparsedChars += text.length
+    return updateView(settled, tail, patches)
+  }
+
+  const diff = (text: string) => update(text, false)
+  const append = (delta: string) => update(delta, true)
+  const push = (text: string) => diff(text).blocks
+  const stream: AnswerMarkdownStream = (text) => {
+    diff(text)
+    const blocks = settled.map(mutableCopy)
+    for (const block of tail) blocks.push(mutableCopy(block))
     return blocks
   }
+  return Object.assign(stream, {
+    push, diff, patch: diff, append, pushDelta: append,
+    stats: () => ({
+      chunks, settledBlocks: settled.length, invalidations, reparsedChars,
+      totalChars: prefix.length + active.length,
+    }),
+  })
 }

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import {
   ANSWER_BLOCK_SCHEMA_VERSION,
   answerBlockIsObject,
+  applyAnswerBlockPatches,
   createAnswerMarkdownStream,
   parseAnswerChart,
   parseAnswerMarkdown,
@@ -659,5 +660,176 @@ test("deterministic differential corpus (250 cases): streaming vs full parse and
     const settledFull = parseAnswerMarkdown(markdown, settledOptions)
     assert.deepEqual(settledFromStream, settledFull, `${name}: settled mismatch`)
     assert.equal(validateAnswerBlocks(settledFull).valid, true)
+  }
+})
+
+test("patches are minimal and old lazy snapshots survive edits, truncation and cache growth", () => {
+  const stream = createAnswerMarkdownStream({ streaming: true })
+  const blocks = []
+  const check = (update, expected, changes) => {
+    assert.deepEqual(update.patches.map(({ op, index }) => [op, index]), changes)
+    assert.equal(applyAnswerBlockPatches(blocks, update.patches), blocks)
+    assert.deepEqual(blocks, parseAnswerMarkdown(expected, { streaming: true }))
+  }
+  const first = stream.append("# One\n\nBody")
+  assert.equal(first.settledCount, 1)
+  check(first, "# One\n\nBody", [["append", 0], ["append", 1]])
+  const second = stream.pushDelta("!\n\n# Three\n")
+  check(second, "# One\n\nBody!\n\n# Three\n", [["replace", 1], ["append", 2]])
+  check(stream.append(""), "# One\n\nBody!\n\n# Three\n", [])
+  check(stream.diff("# One\n\nBady!\n\n# Three\n"), "# One\n\nBady!\n\n# Three\n", [["replace", 1]])
+  check(stream.patch("# One\n"), "# One\n", [["truncate", 1]])
+  check(stream.diff(""), "", [["truncate", 0]])
+  assert.equal(stream.stats().invalidations, 3)
+  assert.deepEqual(first.blocks, parseAnswerMarkdown("# One\n\nBody"))
+  assert.equal(first.blocks[0], second.blocks[0])
+  assert.equal(first.blocks, first.blocks)
+  assert.throws(() => applyAnswerBlockPatches([], [{ op: "truncate", index: 2 }]), RangeError)
+})
+
+test("immutable views share blocks but never alias mutable results, even across mixed APIs", () => {
+  const stream = createAnswerMarkdownStream({ includeRanges: true })
+  const text = '# Title\n\n```chart\n{"title":"A","kind":[["pie"]],"labels":["a"],"series":[{"label":"a","values":[1]}]}\n```\n'
+  const snapshot = stream.push(text)
+  assert.throws(() => snapshot.pop(), TypeError)
+  assert.throws(() => snapshot[1].kind[0].push("line"), TypeError)
+  assert.throws(() => { snapshot[0].range.startOffset = 3 }, TypeError)
+  assert.throws(() => { snapshot[0].runs[0].text = "mutated" }, TypeError)
+  const mutable = stream(text)
+  mutable[1].kind[0].push("line")
+  mutable[0].range.startOffset = 3
+  const update = stream.append("Tail")
+  assert.equal(snapshot[1], update.blocks[1])
+  assert.equal(update.blocks[0].range.startOffset, 0)
+  assert.deepEqual(update.blocks, parseAnswerMarkdown(text + "Tail"))
+  assert.deepEqual(stream.stats(), {
+    chunks: 3, settledBlocks: 2, invalidations: 0, reparsedChars: text.length + 4, totalChars: text.length + 4,
+  })
+})
+
+test("custom fences require own, exact tags, valid detached v1 data, and a closing delimiter", () => {
+  const out = { type: "quote", runs: [{ text: "safe" }] }
+  let calls = 0
+  const customFences = Object.assign(Object.create({ inherited: () => out }), {
+    thought(body, tag) {
+      calls++
+      assert.equal(body, "one\ntwo")
+      assert.equal(tag, "thought")
+      return out
+    },
+    tools() { throw new Error("built-ins always win") },
+    invalid: () => ({ type: "p", runs: [] }),
+    broken() { throw new Error("bad input") },
+    missing: () => null,
+  })
+  const options = { customFences, streaming: true, includeRanges: true }
+  const stream = createAnswerMarkdownStream(options)
+  const open = "```thought more\r\none\r\ntwo"
+  assert.equal(stream.append(open).blocks[0].type, "code")
+  assert.equal(calls, 0)
+  const result = stream.append("\r\n```\r\n")
+  assert.deepEqual(result.blocks, [out])
+  assert.equal(calls, 1)
+  out.runs[0].text = "mutated"
+  assert.equal(stream.append("Tail").blocks[0].runs[0].text, "safe")
+  assert.equal(calls, 1)
+  for (const tag of ["broken", "invalid", "inherited", "toString", "THOUGHT", "missing"]) {
+    const source = "```" + tag + "\nbody\n```"
+    assert.deepEqual(parseAnswerMarkdown(source, options), parseAnswerMarkdown(source))
+  }
+  assert.deepEqual(parseAnswerMarkdown("```TOOLS\nsearch\n```", options), [{ type: "tools", items: [{ tool: "search" }] }])
+})
+
+test("source ranges include raw lines and exclude line endings without changing schema v1", () => {
+  const parts = [" # 🚀  ", "a\r\nb", "- a\r\n- b", "1. one", "> a\r\n> b", "---", "A|B\r\n--|--\r\n1|2", "```ts\r\né\r\n```", "```open\r\n東京"]
+  const text = parts.join("\r\n\r\n")
+  const options = { includeRanges: true, streaming: true }
+  const stream = createAnswerMarkdownStream(options)
+  const full = parseAnswerMarkdown(text, options)
+  let offset = 0
+  let line = 1
+  for (const [i, part] of parts.entries()) {
+    const endLine = line + part.split("\n").length - 1
+    assert.deepEqual(full[i].range, { startOffset: offset, endOffset: offset + part.length, startLine: line, endLine })
+    offset += part.length + 4
+    line = endLine + 2
+  }
+  for (let i = 0; i < text.length; i++) {
+    const update = stream.append(text[i]) // also splits surrogate pairs and CRLF
+    const parsed = parseAnswerMarkdown(text.slice(0, i + 1), options)
+    assert.deepEqual(update.blocks.map(b => b.range), parsed.map(b => b.range))
+  }
+  const edited = stream.diff(" " + text)
+  assert.deepEqual(edited.blocks.map(b => b.range), parseAnswerMarkdown(" " + text, options).map(b => b.range))
+  assert.equal(edited.patches.length, parts.length)
+  assert.equal(validateAnswerBlocks(full).valid, true)
+  assert.equal(JSON.stringify(full), JSON.stringify(parseAnswerMarkdown(text)))
+  assert.equal("range" in parseAnswerMarkdown("text")[0], false)
+})
+
+test("every shared fixture supports delta replay with ranges across every code point", () => {
+  for (const { name, streaming, markdown } of CASES) {
+    const options = { streaming, includeRanges: true }
+    const stream = createAnswerMarkdownStream(options)
+    const blocks = []
+    let prefix = ""
+    for (const point of markdown) {
+      prefix += point
+      applyAnswerBlockPatches(blocks, stream.append(point).patches)
+      const expected = parseAnswerMarkdown(prefix, options)
+      assert.deepEqual(blocks, expected, name)
+      assert.deepEqual(blocks.map(b => b.range), expected.map(b => b.range), name)
+    }
+  }
+})
+
+test("1 MiB+ report: patch-only work stays proportional to bounded active sections", () => {
+  const stream = createAnswerMarkdownStream({ streaming: true })
+  const blocks = []
+  const section = `# Résumé 🚀\n\n${"data ".repeat(40)}**東京**\n\n`
+  const report = section.repeat(5000)
+  assert.ok(report.length >= 1024 * 1024)
+  for (let i = 0; i < report.length; i += 1024) {
+    applyAnswerBlockPatches(blocks, stream.append(report.slice(i, i + 1024)).patches)
+  }
+  assert.equal(blocks.length, 10000)
+  assert.deepEqual(blocks, parseAnswerMarkdown(report))
+  assert.equal(stream.stats().settledBlocks, 10000)
+  assert.ok(stream.stats().reparsedChars < report.length * 1.25)
+  const midpoint = report.indexOf("data", Math.floor(report.length / 2))
+  const edited = report.slice(0, midpoint) + "D" + report.slice(midpoint + 1)
+  const update = stream.diff(edited)
+  assert.equal(update.patches.length, 1)
+  assert.equal(stream.stats().invalidations, 1)
+  assert.deepEqual(applyAnswerBlockPatches(blocks, update.patches), parseAnswerMarkdown(edited))
+})
+
+test("long delimiter runs and nested link failures remain bounded", () => {
+  for (const char of ["*", "[", "`", "|", "[x](", "[[](", "\\"]) {
+    const text = "start " + char.repeat(50000) + "!"
+    for (const streaming of [true, false]) {
+      const parsed = parseAnswerMarkdown(text, { streaming })
+      assert.equal(parsed[0].type, "p")
+      assert.equal(parsed.length, 1)
+      assert.ok(validateAnswerBlocks(parsed).valid)
+    }
+  }
+  for (const opener of ["#", "-", "1."]) {
+    const malformed = opener + " ".repeat(50000) + "x\ry"
+    assert.equal(parseAnswerMarkdown(malformed)[0].type, "p")
+  }
+  const nested = "[".repeat(50000) + "label](ref:doc-one)"
+  assert.deepEqual(parseAnswerMarkdown(nested)[0].runs, [{ text: "[".repeat(49999) + "label", ref: "doc-one" }])
+})
+
+test("1,000 sequential streams start empty and discard their caches on reset", () => {
+  for (let i = 0; i < 1000; i++) {
+    const stream = createAnswerMarkdownStream()
+    assert.equal(stream.stats().chunks, 0)
+    const text = `# Session ${i}\n\n` + "unique ".repeat(100) + "\n\n"
+    assert.deepEqual(stream.append(text).blocks, parseAnswerMarkdown(text))
+    assert.deepEqual(stream.diff("").blocks, [])
+    assert.equal(stream.stats().totalChars, 0)
+    assert.equal(stream.stats().settledBlocks, 0)
   }
 })
