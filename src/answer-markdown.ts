@@ -785,8 +785,21 @@ export function createAnswerMarkdownStream(
   let chunks = 0
   let invalidations = 0
   let reparsedChars = 0
+  let updating = false
 
   function update(input: string, delta: boolean): AnswerMarkdownUpdate {
+    // A host callback must not advance the stream between reading a boundary
+    // and committing patches relative to that boundary.
+    if (updating) throw new Error("Cannot update the same Markdown stream recursively")
+    updating = true
+    try {
+      return parseUpdate(input, delta)
+    } finally {
+      updating = false
+    }
+  }
+
+  function parseUpdate(input: string, delta: boolean): AnswerMarkdownUpdate {
     const boundary = prefix.length
     // A boundary mismatch rejects cheaply. Only exact equality can prove a hit
     // for arbitrary full snapshots; true deltas never touch the prefix bytes.

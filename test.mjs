@@ -833,3 +833,35 @@ test("1,000 sequential streams start empty and discard their caches on reset", (
     assert.equal(stream.stats().settledBlocks, 0)
   }
 })
+
+test("recursive stream updates cannot corrupt custom fence patches or reference policy state", () => {
+  const fence = "```x\ntest\n```\n"
+  const stream = createAnswerMarkdownStream({
+    customFences: {
+      x: () => {
+        stream.append("inner\n\n")
+        return { type: "divider" }
+      },
+    },
+  })
+  const update = stream.diff(fence)
+  const fallback = parseAnswerMarkdown(fence)
+  assert.deepEqual(applyAnswerBlockPatches([], update.patches), fallback)
+  assert.equal(stream.stats().chunks, 1)
+  assert.deepEqual(stream.push(fence), fallback)
+
+  const other = createAnswerMarkdownStream()
+  const policy = createAnswerMarkdownStream({
+    acceptReference: () => {
+      other.append("ok\n\n") // Independent streams are allowed.
+      policy("inner\n\n")
+      return true
+    },
+  })
+  const first = policy.push("# Kept\n")
+  const before = policy.stats()
+  assert.throws(() => policy.patch("```context\ndoc-test\n```\n"), /recursively/)
+  assert.deepEqual(policy.stats(), before)
+  assert.equal(other.stats().chunks, 1)
+  assert.deepEqual(policy.pushDelta("after").blocks, [...first, ...parseAnswerMarkdown("after")])
+})
