@@ -1,26 +1,34 @@
 # Open Answer Markdown
 
-Parse streaming Markdown into typed blocks in TypeScript and Swift. Includes tables, charts, a versioned block schema, and 122 shared test cases (117 baseline fixtures plus Unicode report, bold-span, and pie array-kind regressions).
+Open Answer Markdown is an MIT-licensed streaming Markdown parser for TypeScript and Swift. It turns partial replies into typed blocks for your own UI, including tables and charts, with no runtime package dependencies.
+
+[Live demo](https://phil8-li.github.io/open-answer-markdown/) · [Setup guide](https://phil8-li.github.io/open-answer-markdown/setup.md) · [Compare approaches](https://phil8-li.github.io/open-answer-markdown/compare/) · [Markdown overview](https://phil8-li.github.io/open-answer-markdown/index.md) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)
 
 [![Tests](https://github.com/phil8-li/open-answer-markdown/actions/workflows/test.yml/badge.svg)](https://github.com/phil8-li/open-answer-markdown/actions/workflows/test.yml) · [MIT License](LICENSE)
 
+## Who is it for?
+
+Use it for chat or report views where a web app and a Swift app need the same data from a reply. Both parsers share a versioned block schema and 122 test fixtures. TypeScript can also emit patches as text arrives; Swift parses the accumulated text. Your app renders the blocks, checks links and authorizes document access.
+
+For ready-made HTML or full CommonMark coverage, choose a renderer or parser for that dialect instead.
+
 ## Quickstart
 
-Use Node.js 22 or newer (tested in CI on Node 24) and npm.
+For TypeScript, use Node.js 22 or newer (CI uses Node 24) and npm. Run these commands from a new checkout:
 
 ```sh
 git clone https://github.com/phil8-li/open-answer-markdown.git
-cd open-answer-markdown
-npm ci
-npm run typecheck
-npm test
+cd open-answer-markdown && npm ci
+npm run typecheck && npm test
 node example.mjs
 npm run bench
 ```
 
+For Swift, run `swift test` in the checkout with Swift 6. See [Try Swift](#try-swift) and [Contributing](CONTRIBUTING.md).
+
 ## Try TypeScript
 
-The parser handles inline marks, headings, lists, quotes, tables, dividers, code fences, and structured data fences (`chart`, `options`, `insights`, `tools`, `context`). It supports a deterministic subset of Markdown shared across TypeScript and Swift. To use the built package in another project, install it from npm or run `npm install /path/to/open-answer-markdown`.
+The parser handles inline marks, headings, lists, quotes, tables, dividers, code fences, and structured data fences (`chart`, `options`, `insights`, `tools`, `context`). It supports a deterministic subset of Markdown shared across TypeScript and Swift. To use the built package in a sibling npm project, run `npm install ../open-answer-markdown` from that project. See the [packed consumer check](docs/TESTING.md#distribution-check) to test the archive instead.
 
 ```ts
 import {
@@ -30,16 +38,14 @@ import {
   validateAnswerBlocks,
 } from '@phil8-li/open-answer-markdown'
 
-const stream = createAnswerMarkdownStream({
-  streaming: true,
-  acceptReference: (id) => id.startsWith('doc-'),
-})
+const acceptReference = (id: string) => id.startsWith('doc-')
+const stream = createAnswerMarkdownStream({ streaming: true, acceptReference })
 
 stream('A **part')
 stream('A **partial** result')
 
 // Call parseAnswerMarkdown without streaming once the response finishes.
-const finalBlocks = parseAnswerMarkdown('A **partial** result')
+const finalBlocks = parseAnswerMarkdown('A **partial** result', { acceptReference })
 const check = validateAnswerBlocks(finalBlocks)
 console.log(ANSWER_BLOCK_SCHEMA_VERSION, check.valid)
 ```

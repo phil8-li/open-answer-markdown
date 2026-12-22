@@ -1,0 +1,33 @@
+# Open Answer Markdown
+
+> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+
+122 shared fixtures, 141 Node tests, 250 generated cases and 0 runtime dependencies. Schema v1 describes the output. TypeScript accepts deltas and emits patches; Swift parses accumulated text. The host renders the blocks.
+
+## Start here
+
+- [Setup for coding agents](https://phil8-li.github.io/open-answer-markdown/setup.md): source install, TypeScript and Swift verification, error recovery.
+- [Homepage in Markdown](https://phil8-li.github.io/open-answer-markdown/index.md): streaming example, benchmark context and scope.
+- [Compare approaches and read FAQs](https://phil8-li.github.io/open-answer-markdown/compare/index.md): typed blocks, HTML or a general syntax tree.
+- [Interactive playground](https://phil8-li.github.io/open-answer-markdown/#demo): inspect edits, JSON and patches.
+
+## Source checkout
+
+```sh
+git clone https://github.com/phil8-li/open-answer-markdown.git
+cd open-answer-markdown
+npm ci
+npm run typecheck && npm test
+```
+
+Use Node.js 22+ and npm for TypeScript. For Swift 6 run `swift test` instead of the npm commands. Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.
+
+## Project references
+
+- [API, block shapes and error handling](https://github.com/phil8-li/open-answer-markdown#readme)
+- [Schema v1](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
+- [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
+- [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
+- [Testing and benchmark procedure](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
+- [Contributing](https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md)
+- [MIT license](https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE)

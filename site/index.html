@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Answer Markdown — Streaming parser for TypeScript and Swift</title>
+  <meta name="description" content="Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.">
+  <link rel="canonical" href="https://phil8-li.github.io/open-answer-markdown/">
+  <link rel="alternate" type="text/markdown" href="./index.md">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Open Answer Markdown — Streaming parser for TypeScript and Swift">
+  <meta property="og:description" content="Watch a Markdown stream turn into typed blocks. Scrub through partial links, charts and incremental patches.">
+  <meta property="og:url" content="https://phil8-li.github.io/open-answer-markdown/">
+  <meta property="og:image" content="https://phil8-li.github.io/open-answer-markdown/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A Markdown report beside its parsed chart in Open Answer Markdown">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Open Answer Markdown">
+  <meta name="twitter:description" content="Parse streaming Markdown into typed blocks in TypeScript and Swift.">
+  <meta name="twitter:image" content="https://phil8-li.github.io/open-answer-markdown/og.jpg">
+  <link rel="preload" href="./fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/InterVariable-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    document.documentElement.classList.add('js-ready');
+    setTimeout(() => document.documentElement.classList.add('ready'), 2500);
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    if (!location.hash) window.scrollTo(0, 0);
+    try { if (localStorage.getItem('answer-theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}
+  </script>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js" onerror="document.getElementById('failure').hidden=false"></script>
+  <!-- AEO:JSONLD:START -->
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Person",
+      "@id": "https://phil8-li.github.io/open-answer-markdown/#author",
+      "name": "Haoyang (Phil) Li",
+      "alternateName": "phil8-li",
+      "url": "https://github.com/phil8-li"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://phil8-li.github.io/open-answer-markdown/#site",
+      "name": "Open Answer Markdown",
+      "url": "https://phil8-li.github.io/open-answer-markdown/",
+      "publisher": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
+      },
+      "inLanguage": "en"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://phil8-li.github.io/open-answer-markdown/#parser",
+      "name": "Open Answer Markdown",
+      "url": "https://phil8-li.github.io/open-answer-markdown/",
+      "codeRepository": "https://github.com/phil8-li/open-answer-markdown",
+      "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.",
+      "author": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
+      },
+      "license": "https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE",
+      "programmingLanguage": [
+        "TypeScript",
+        "Swift"
+      ],
+      "version": "0.1.0",
+      "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg"
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://phil8-li.github.io/open-answer-markdown/#page",
+      "url": "https://phil8-li.github.io/open-answer-markdown/",
+      "name": "Open Answer Markdown — Streaming parser for TypeScript and Swift",
+      "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.",
+      "about": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#parser"
+      },
+      "isPartOf": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#site"
+      },
+      "inLanguage": "en",
+      "dateModified": "2026-12-22"
+    }
+  ]
+}
+  </script>
+  <!-- AEO:JSONLD:END -->
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="mark" viewBox="0 0 24 24"><path d="M2 5h19M2 12h13M2 19h8M20 10v11" stroke-width="3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="repo" viewBox="0 0 24 24"><path d="M6 3v12a5 5 0 0 0 5 5h4M6 12h7a5 5 0 0 0 5-5"/><circle cx="6" cy="4" r="2.5"/><circle cx="18" cy="4" r="2.5"/><circle cx="18" cy="20" r="2.5"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 13 5 5L20 6"/></symbol>
+</svg>
+<header class="nav" data-visible="false" inert>
+  <nav class="wrap" aria-label="Main">
+    <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mark"/></svg><span>Open Answer Markdown</span></a>
+    <a class="nav-link" href="#demo">Playground</a><a class="nav-link" href="#performance">Benchmark</a>
+    <button id="theme-toggle" aria-label="Dark theme" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg></button>
+    <a class="btn btn-secondary" href="https://github.com/phil8-li/open-answer-markdown">GitHub</a><a class="btn btn-primary" href="#start">Get started</a>
+  </nav>
+</header>
+<main id="main" tabindex="-1">
+  <section id="top" class="hero" aria-labelledby="hero-title">
+    <div class="shader-host hero-shader" data-shader-host aria-hidden="true"></div>
+    <div class="wrap wide">
+      <div data-act="1">
+        <p class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>Open Answer Markdown</p>
+        <h1 id="hero-title" tabindex="-1">Stream Markdown into typed blocks</h1>
+        <p class="subtitle">Parse partial answers in TypeScript and Swift, from the first unfinished link to the last table or chart.</p>
+        <p class="visually-hidden">Open Answer Markdown is an open-source MIT-licensed parser by Haoyang (Phil) Li (phil8-li).</p>
+        <div class="actions"><a class="btn btn-primary" href="#demo">Try the playground <svg aria-hidden="true"><use href="#arrow"/></svg></a><a class="btn btn-secondary" href="https://github.com/phil8-li/open-answer-markdown"><svg aria-hidden="true"><use href="#repo"/></svg>GitHub</a></div>
+      </div>
+      <div class="frame hero-frame" data-act="2">
+        <div class="sheet" id="preview">
+          <div class="duo">
+            <div class="raw"><div class="bar"><span><b aria-hidden="true">#</b> Markdown</span><span class="micro">report.md</span></div><pre class="source"># Library report
+
+Loans reached **860** in June.</pre></div>
+            <div><div class="bar"><span><b aria-hidden="true">¶</b> Answer</span><span class="badge">Example</span></div><div class="rendered"><strong>Library report</strong><p>Loans reached <strong>860</strong> in June.</p></div></div>
+          </div>
+          <div class="transport interactive"><button class="play">Stream</button><input type="range" aria-label="Preview chunk" min="0"><output></output><button id="flip">Source</button></div>
+        </div>
+      </div>
+      <noscript><p>Enable JavaScript to replay an answer, or <a href="./index.md">read the Markdown guide</a>.</p></noscript>
+    </div>
+  </section>
+  <section class="wrap section" id="demo" aria-labelledby="demo-title">
+    <div class="section-head"><h2 id="demo-title">Inspect an answer one chunk at a time</h2>
+      <p>Scrub through an unfinished mark or link. Edit the first line to see which blocks the TypeScript parser replaces.</p></div>
+    <div class="frame interactive"><div class="sheet" id="lab">
+      <div class="toolbar"><label>Preset <select id="preset">
+        <option>Mixed Unicode report + chart</option><option>Interactive options &amp; KPI insights</option><option>Tool runs &amp; host-gated context refs</option><option>Custom thought fence</option>
+      </select></label><button class="btn btn-secondary" id="edit">Edit earlier line</button></div>
+      <div class="duo">
+        <div class="raw"><div class="bar">Markdown <span class="micro" id="size"></span></div><pre class="source" tabindex="0"></pre></div>
+        <div><div class="bar"><div class="tabs" role="tablist" aria-labelledby="demo-title">
+          <button id="view" role="tab" aria-selected="true" aria-controls="panel">Rendered</button>
+          <button id="ast" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel">AST JSON</button>
+          <button id="diff" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel">Patch log</button>
+        </div><span class="badge"></span></div>
+        <div id="panel" tabindex="0" role="tabpanel" aria-labelledby="view"><label id="offsets" hidden><input id="ranges" type="checkbox"> Include UTF-16 ranges and UTF-8 byte offsets</label><div class="rendered"></div><pre hidden></pre></div></div>
+      </div>
+      <div class="transport"><button class="play">Stream</button><input type="range" aria-label="Playground chunk" min="0"><output></output></div>
+      <div class="readout"><span id="stats"></span><span id="event" role="status"></span></div>
+    </div></div>
+    <p class="note" id="hint">Streaming mode heals open bold, italic, code and link syntax in the active tail. The source stays intact.</p>
+    <noscript><p>See the <a href="./compare/">comparison</a> and <a href="./setup.md">setup instructions</a> for static examples.</p></noscript>
+  </section>
+  <section class="wrap section" id="performance" aria-labelledby="perf-title">
+    <div class="section-head"><h2 id="perf-title">What does a full reparse cost?</h2><p>Run the same 200 chunks through both paths in this browser. Compare total parse time without rendering.</p></div>
+    <div class="bench card"><div><h3>Local comparison</h3><p>200 sample paragraphs. The final blocks must match.</p><button class="btn btn-secondary interactive" id="run">Run comparison</button></div>
+      <div role="status" id="timings"><div>Incremental append <strong>—</strong></div><div>Full reparse <strong>—</strong></div></div></div>
+    <p class="note">Separate <a href="https://github.com/phil8-li/open-answer-markdown#benchmarks--differential-corpus">repository benchmark</a>: 15.891 ms median for append across 200 chunks of a 500 KiB report (7,740 blocks, Node 24.23.0, Linux x64, 11 runs). Results vary by input and device.</p>
+  </section>
+  <section class="wrap section" id="facts" aria-label="Verified parser coverage">
+    <dl class="facts"><div><dt>122</dt><dd>Shared fixtures</dd></div><div><dt>141</dt><dd>Node tests</dd></div><div><dt>250</dt><dd>Generated cases</dd></div><div><dt>0</dt><dd>Runtime dependencies</dd></div></dl>
+  </section>
+  <section id="start" class="wrap section" aria-labelledby="start-title">
+    <div class="section-head"><h2 id="start-title">Get started from source</h2><p>Clone the repository, then run the checks for your language from the project root.</p></div>
+    <div class="paths">
+      <article class="card"><h3>Clone the parser</h3><p>Get both implementations, the shared fixtures and the versioned JSON schema.</p><div class="path-cmd"><code>git clone https://github.com/<wbr>phil8-li/<wbr>open-answer-markdown.git
+cd open-answer-markdown</code><button data-copy aria-label="Copy clone commands"><svg aria-hidden="true"><use href="#copy"/></svg></button></div></article>
+      <article class="card"><h3>Check the build</h3><p>Use Node.js 22 or newer and npm for TypeScript. For Swift 6, run <code>swift test</code> instead.</p><div class="path-cmd"><code>npm ci
+npm run typecheck &amp;&amp; npm test</code><button data-copy aria-label="Copy test commands"><svg aria-hidden="true"><use href="#copy"/></svg></button></div></article>
+    </div><p role="status" id="copied"></p><p class="note">Working with a coding agent? <a href="./setup.md">Read the setup guide</a>.</p>
+  </section>
+  <section class="wrap section" id="contribute" aria-labelledby="contribute-title">
+    <div class="section-head"><h2 id="contribute-title">Help both parsers agree</h2></div>
+    <ol class="ways">
+      <li><a class="card" href="https://github.com/phil8-li/open-answer-markdown/issues/new" rel="noopener" target="_blank"><h3>Report a parsing bug</h3><p>Share the smallest synthetic input that breaks and the blocks you expected.</p><span>Open an issue ↗</span></a></li>
+      <li><a class="card" href="https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md" rel="noopener" target="_blank"><h3>Send a fix</h3><p>Add a regression case and run the 141 Node tests before opening a pull request.</p><span>Read the contributor guide ↗</span></a></li>
+      <li><a class="card" href="https://github.com/phil8-li/open-answer-markdown/issues/new?title=Fixture%20proposal%3A%20" rel="noopener" target="_blank"><h3>Suggest a fixture</h3><p>Propose a case for the 122 shared examples, such as a table with mixed scripts.</p><span>Propose a case ↗</span></a></li>
+    </ol>
+  </section>
+</main>
+<footer id="footer">
+  <div class="shader-host footer-shader" data-shader-host aria-hidden="true"></div>
+  <div class="footer-stage wrap">
+    <aside class="tweak interactive" aria-labelledby="tweak-title">
+      <h2 id="tweak-title">Try it on this page</h2>
+      <small>Answer card</small>
+      <label for="speed">Chunk speed <output id="rate">8/s</output></label>
+      <div class="track"><input type="range" id="speed" min="1" max="16" value="8" aria-label="Chunks per second"></div>
+      <fieldset><legend>Parse mode</legend><div class="tabs"><label><input type="radio" name="mode" value="streaming" checked>Streaming</label><label><input type="radio" name="mode" value="settled">Settled</label></div></fieldset>
+      <fieldset><legend>Reference policy</legend><div class="tabs"><label><input type="radio" name="policy" value="default" checked>Default</label><label><input type="radio" name="policy" value="host">Host filter</label></div></fieldset>
+      <label class="fence">Custom thought fence <input type="checkbox" id="custom" checked></label>
+      <small>Whole page</small>
+      <fieldset class="colors"><legend>Accent</legend><label><input type="radio" name="ink" value="amber" checked aria-label="Amber"></label><label><input type="radio" name="ink" value="teal" aria-label="Teal"></label><label><input type="radio" name="ink" value="berry" aria-label="Berry"></label></fieldset>
+    </aside>
+    <div class="specimen"><span class="tag">schema v1</span><div class="sheet">
+      <div class="bar"><span>Sample answer</span><button class="play interactive" id="replay">Stream</button></div>
+      <div class="rendered" id="answer">Library report · 860 loans in June</div>
+    </div></div>
+  </div>
+  <div class="footer-band"><div class="wrap wide">
+    <div class="lead"><p class="promise">Keep the answer in sync.</p><p>Parse each update as it arrives.</p><div class="actions"><a class="btn btn-primary" href="#start">Get started</a><a class="btn btn-secondary" href="https://github.com/phil8-li/open-answer-markdown"><svg aria-hidden="true"><use href="#repo"/></svg>GitHub</a></div></div>
+    <nav class="cols" aria-label="Footer">
+      <div><strong>Use it</strong><a href="#demo">Playground</a><a href="./compare/">Compare</a><a href="./setup.md">Setup guide</a><a href="./index.md">Markdown</a><a href="./llms.txt">llms.txt</a></div>
+      <div><strong>Project</strong><a href="https://github.com/phil8-li/open-answer-markdown">GitHub</a><a href="https://github.com/phil8-li/open-illustration">Illustration</a><a href="https://github.com/phil8-li/open-icon-library">Icon Library</a><a href="https://github.com/phil8-li/open-design-system">Design System</a><a href="https://github.com/phil8-li/open-note-editor">Note Editor</a></div>
+      <div><strong>Help</strong><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://github.com/phil8-li/open-answer-markdown/issues">Issues</a><a href="#performance">Benchmark</a><a href="#facts">Test coverage</a><a href="#top">Back to top ↑</a></div>
+    </nav>
+    <details class="footer-notices"><summary>Licenses &amp; notices</summary>Parser and site: <a href="./LICENSE">MIT, Haoyang Li</a>. Fonts: <a href="./fonts/LICENSE-OFL.txt">Instrument Sans</a> and <a href="./fonts/LICENSE-Inter.txt">Inter</a>, SIL OFL 1.1.</details>
+  </div></div>
+</footer>
+<div id="failure" hidden role="alert">The live example could not load. <button class="btn btn-secondary" onclick="location.reload()">Retry</button> <a href="./index.md">Read the guide</a></div>
+</body></html>
