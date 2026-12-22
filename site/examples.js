@@ -144,6 +144,9 @@ function withRange(block, text) {
     startByte: bytes(text.slice(0, startOffset)), endByte: bytes(text.slice(0, endOffset)),
   } }
 }
+function count(n, noun) {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
+}
 function player(root, presets) {
   const lab = root.id === 'lab'
   const local = sel => root.querySelector(sel)
@@ -180,7 +183,7 @@ function player(root, presets) {
     if (lab) {
       for (const { op, index, block } of patches) log.push(`${stats.chunks}  ${op} [${index}]  ${block?.type ?? ''}`)
       if (log.length > 500) log.splice(0, log.length - 500)
-      $('#stats').textContent = `${blocks.length} blocks · ${stats.settledBlocks} cached · ${stats.invalidations} invalidations`
+      $('#stats').textContent = `${count(blocks.length, 'block')} · ${stats.settledBlocks} cached · ${count(stats.invalidations, 'invalidation')}`
       $('#size').textContent = `${bytes(text)} bytes`
       $('#edit').disabled = n < 1
       inspect()
@@ -234,7 +237,7 @@ function player(root, presets) {
       const previous = stream.stats().invalidations
       update(+slider.value)
       if (panel.getAttribute('aria-labelledby') !== 'diff') panel.scrollTop = 0
-      $('#event').textContent = `First line edited · ${stream.stats().invalidations - previous} cache reset`
+      $('#event').textContent = `First line edited · ${count(stream.stats().invalidations - previous, 'cache reset')}`
     }
     const tabs = [...root.querySelectorAll('[role=tab]')]
     tabs.forEach((button, index) => {

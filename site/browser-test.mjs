@@ -27,7 +27,7 @@ try {
   assert.equal(await read('#preview .play'), 'Stream')
   await scrub('#preview input')
   await click('#edit')
-  assert.match(await read('#stats'), /1 invalidation/)
+  assert.match(await read('#stats'), /1 invalidation$/)
   assert.match(await read('#panel .heading'), /^Revised:/)
   await click('#ast')
   await page.check('#ranges')
