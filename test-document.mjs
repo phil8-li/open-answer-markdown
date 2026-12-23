@@ -69,6 +69,9 @@ const oracle = (text, finished, options) => {
   return { withheld, nodes: plain(nodes) }
 }
 
+/** The rejected references and the nodes without their keys, which depend on the edits. */
+const unkeyed = ({ withheld, nodes }) => ({ withheld, nodes: plain(nodes).map(({ key, ...node }) => node) })
+
 function mulberry32(seed) {
   let a = seed >>> 0
   return () => {
@@ -217,9 +220,10 @@ test("a rewrite reads only the changed part and keeps the keys and objects of th
     (t) => t.slice(0, cut(t)), (t) => block() + "\n\n" + t, (t) => t + pick(["\n", " ", "- x", block()]), (t) => t, () => makeText(0),
     (t) => { const lines = t.split("\n"); lines.splice(Math.floor(rand() * lines.length), 1 + Math.floor(rand() * 2), ...times(0, 2, line)); return lines.join("\n") },
   ]
+  const options = { acceptReference: (id) => id !== "no", customFences: { box: () => ({ type: "list", items: [[{ text: "a" }], [{ text: "b" }]] }) } }
   for (let i = 0; i < 2500; i++) {
-    const { document, take } = follow()
-    const model = new KeyModel()
+    const { document, take } = follow(options)
+    const model = new KeyModel(options)
     let text = wellFormed(long(makeText(i), i))
     const history = [text]
     take(document.append(text))
@@ -251,7 +255,7 @@ test("a rewrite reads only the changed part and keeps the keys and objects of th
         }
       }
       const { withheld, nodes } = plain(document.snapshot())
-      const expected = oracle(text, model.finished)
+      const expected = oracle(text, model.finished, options)
       assert.deepEqual({ withheld, nodes: nodes.map((node, j) => ({ ...node, key: expected.nodes[j]?.key })) }, expected, JSON.stringify(history))
       assert.deepEqual(nodes.map((node) => node.key), model.nodes.map((node) => node.key), JSON.stringify(history))
       assert.equal(new Set(model.nodes.map((node) => node.key)).size, nodes.length)
@@ -267,8 +271,7 @@ test("a table row that starts with backticks does not confuse the hold rule afte
     const { document, take } = follow()
     for (const text of [before, after, before + "\n", after]) {
       take(document.sync(text))
-      const { withheld, nodes } = plain(document.snapshot())
-      assert.deepEqual({ withheld, nodes: nodes.map(({ key, ...node }) => node) }, { withheld, nodes: oracle(text, false).nodes.map(({ key, ...node }) => node) }, JSON.stringify(text))
+      assert.deepEqual(unkeyed(document.snapshot()), unkeyed(oracle(text, false)), JSON.stringify(text))
       assert.equal(document.stats().held, text.length - shownLength(text))
     }
   }
@@ -336,6 +339,21 @@ test("limits and wrong calls give a coded error without document text", () => {
   const revision = document.snapshot().revision
   assert.deepEqual(document.finish(), { v: 1, from: revision, to: revision, ops: [] })
 
+  // A limit that is not a number allows nothing, and a later change of the options has no effect.
+  for (const maxChars of [Number.NaN, -1]) {
+    const closed = createAnswerDocument({ maxChars })
+    code(() => closed.append("secret"), "limit")
+    code(() => closed.sync("secret"), "limit")
+    code(() => parseAnswerDocument("secret", { maxChars }), "limit")
+    assert.deepEqual(plain(closed.snapshot()), EMPTY)
+  }
+  const options = { maxChars: 6 }
+  const fixed = createAnswerDocument(options)
+  options.maxChars = 100
+  fixed.append("secret")
+  code(() => fixed.append("x"), "limit")
+  createAnswerDocument({ maxChars: Infinity }).append("secret")
+
   const inner = []
   const recursive = createAnswerDocument({
     acceptReference() {
@@ -372,6 +390,31 @@ test("a handler for a closed fence runs once, and its result is checked and deta
     assert.deepEqual(plain(nodes[0].block), { type: "code", text: "x", lang: tag })
   }
   assert.equal(parseAnswerDocument("```tools\nsearch\n```", { customFences: { tools: () => shared } }).nodes[0].block.type, "tools")
+})
+
+test("a list from a custom fence has a mark for each item, also when an edit pairs it with a list that is still open", () => {
+  const items = [[{ text: "a" }], [{ text: "b" }]]
+  const options = { customFences: { steps: () => ({ type: "list", items }) } }
+  for (const [space, indent] of [["", 0], ["  ", 2], ["\t ", 5]]) {
+    const text = `${space}\`\`\`steps\nx\n\`\`\`\n`
+    const expected = { key: "0", settled: true, block: { type: "list", items }, marks: [{ indent }, { indent }] }
+    assert.deepEqual(plain(parseAnswerDocument(text, options).nodes), [expected])
+    for (const step of [1, text.length]) {
+      const { document, take } = follow(options)
+      for (let i = 0; i < text.length; i += step) take(document.append(text.slice(i, i + step)))
+      assert.deepEqual(plain(document.snapshot().nodes), [expected])
+      assert.throws(() => { document.snapshot().nodes[0].marks[0].indent = 9 }, TypeError)
+    }
+    const { document, take } = follow(options)
+    take(document.append("- item one\n"))
+    for (const next of [text, "- item one\n", text.trimEnd(), "  1. item\n- a | b\n", text]) {
+      take(document.sync(next))
+      assert.deepEqual(unkeyed(document.snapshot()), unkeyed(oracle(next, false, options)))
+      take(document.finish())
+      assert.deepEqual(unkeyed(document.snapshot()), unkeyed(oracle(next, true, options)))
+    }
+    assert.equal(document.stats().rewrites, 5)
+  }
 })
 
 test("snapshots are frozen, lazy and stable, and an old one survives appends, a finish and a rewrite", () => {

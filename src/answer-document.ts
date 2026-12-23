@@ -59,9 +59,9 @@ const grammarOf = (options: AnswerDocumentOptions, streaming: boolean): Grammar 
   document: true,
 })
 
-function checkLength(length: number, options: AnswerDocumentOptions) {
-  const limit = options.maxChars ?? MAX_CHARS
-  if (length > limit) {
+function checkLength(length: number, limit = MAX_CHARS) {
+  // Written so that NaN allows nothing, instead of everything.
+  if (!(length <= limit)) {
     throw new AnswerDocumentError("limit",
       `The text would have ${length} UTF-16 units and maxChars is ${limit}. Finish this document or start a new one.`)
   }
@@ -200,6 +200,7 @@ type Slot = { node: AnswerNode; start: number }
 export function createAnswerDocument(options: AnswerDocumentOptions = {}): AnswerDocument {
   const grammar = grammarOf(options, true)
   const lastGrammar = grammarOf(options, false)
+  const { maxChars } = options
   let state = newState(grammar)
   // Final nodes only grow, so a snapshot captures the length. A rewrite switches to a fresh array.
   let final: AnswerNode[] = []
@@ -264,9 +265,9 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     return { changes, slots }
   }
 
-  function insertion({ block, facts, settled }: Fresh): AnswerNode {
+  function insertion({ block, facts, settled }: Fresh, rewrite = rewrites): AnswerNode {
     freezeBlock(block)
-    return newNode(rewrites ? `${facts.start}.${rewrites}` : `${facts.start}`, settled, block, facts)
+    return newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts)
   }
 
   function grow(text: string, rest: string): AnswerChange {
@@ -284,7 +285,6 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
 
   function replace(text: string, rest: string): AnswerChange {
     const read = rewrite(state, text, grammar)
-    rewrites++
     const total = final.length + open.length
     const nodeAt = (i: number) => (i < final.length ? final[i] : open[i - final.length].node)
     const end = read.resume < 0 ? total : read.resume
@@ -296,7 +296,7 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
       const fresh = { block: read.blocks[j], facts: read.facts[j], settled: j < read.finals }
       paired &&= i < end && nodeAt(i).block.type === fresh.block.type
       if (paired) changes.update(nodeAt(i++), fresh)
-      else changes.insert(insertion(fresh))
+      else changes.insert(insertion(fresh, rewrites + 1))
       const node = changes.nodes[changes.nodes.length - 1]
       if (node.settled) closeBlock(node.block as AnswerBlock)
     }
@@ -320,6 +320,7 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     open = tail
     paused = undefined
     state = read.state
+    rewrites++
     parsed += read.work
     half = rest
     return change
@@ -351,13 +352,13 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
   return {
     append: (delta) => guard(() => {
       if (paused) throw new AnswerDocumentError("finished", "append after finish. Call sync with the full text, or start a new document.")
-      checkLength(state.all.length + half.length + delta.length, options)
+      checkLength(state.all.length + half.length + delta.length, maxChars)
       if (!delta) return commit([], false, withheld)
       const [text, rest] = split(half + delta)
       return grow(wellFormed(text), rest)
     }),
     sync: (full) => guard(() => {
-      checkLength(full.length, options)
+      checkLength(full.length, maxChars)
       const [raw, rest] = split(full)
       const text = wellFormed(raw)
       const known = state.all.length
@@ -429,7 +430,7 @@ export function readAnswerNodes(text: string, finished: boolean, options: Answer
 
 /** Read a stored answer: finished, at revision 1. */
 export function parseAnswerDocument(text: string, options: AnswerDocumentOptions = {}): AnswerSnapshot {
-  checkLength(text.length, options)
+  checkLength(text.length, options.maxChars)
   const { withheld, nodes } = readAnswerNodes(wellFormed(text), true, options)
   return Object.freeze({ v: ANSWER_CHANGE_VERSION, revision: 1, finished: true, withheld, nodes: Object.freeze(nodes) })
 }

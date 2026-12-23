@@ -466,7 +466,7 @@ function indentOf(raw: string): number {
 function markOf(raw: string, marker: string): AnswerItemMark {
   const digits = isOrdered(marker) ? /^\d+/.exec(marker)![0] : ""
   const indent = indentOf(raw)
-  return digits && digits.length <= 9 ? { indent, number: Number(digits) } : { indent }
+  return Object.freeze(digits && digits.length <= 9 ? { indent, number: Number(digits) } : { indent })
 }
 
 // Callers supply a trimmed line. Materialize runs directly, not a second
@@ -631,6 +631,10 @@ function infoFact(fence: FenceInfo, block: AnswerBlock): string | undefined {
   const known = block.type === "code" ? block.lang : isBuiltIn(fence.tag) ? fence.tag : fence.token
   return fence.info && fence.info !== known ? fence.info : undefined
 }
+
+/** A list that a host handler returned: its items have no source line, so each one gets the columns before the fence. */
+const listFacts = (block: AnswerBlock, indent: number): Partial<BlockFacts> | undefined =>
+  block.type === "list" ? { indent: 0, marks: ownList(block.items.map(() => Object.freeze({ indent }))) } : undefined
 
 const stripNewlines = (source: string) => {
   let length = source.length
@@ -912,7 +916,8 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
       if (typeof read === "number") out.withheld += read
       else {
         out.withheld += read.withheld
-        emit(read.block, start, closed ? i : lastLine, g.document ? { info: infoFact(fence, read.block), dropped: read.dropped } : undefined)
+        emit(read.block, start, closed ? i : lastLine, g.document
+          ? { info: infoFact(fence, read.block), dropped: read.dropped, ...listFacts(read.block, indentOf(lines[start])) } : undefined)
       }
       if (closed && i < lastLine && settle(i + 1, true)) return out
       continue
@@ -1836,7 +1841,7 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
   const line = cache.line + 1 + lines
   if (block) {
     const stop = base + (closed ? at + closer!.length : text.length)
-    emitBlock(update, block, cache, stop, line, g.document ? { info: infoFact(fence, block), dropped } : undefined)
+    emitBlock(update, block, cache, stop, line, g.document ? { info: infoFact(fence, block), dropped, ...listFacts(block, cache.indent) } : undefined)
   }
   if (closed && newline >= 0) {
     const start = newline + 1
