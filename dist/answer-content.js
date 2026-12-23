@@ -228,32 +228,46 @@ function readDiff(text) {
         return { kind: "diff", lines: [] };
     const raw = text.split("\n");
     const count = raw.length;
-    for (let i = 0; i < count; i++) {
-        const line = raw[i];
-        if (line.length > 0 && line.charCodeAt(line.length - 1) === 13)
-            raw[i] = line.slice(0, -1);
+    if (text.includes("\r")) {
+        for (let i = 0; i < count; i++) {
+            const line = raw[i];
+            if (line.length > 0 && line.charCodeAt(line.length - 1) === 13)
+                raw[i] = line.slice(0, -1);
+        }
     }
     const lines = new Array(count);
     for (let i = 0; i < count; i++) {
         const line = raw[i];
-        const isHeader = line.startsWith("@@") ||
-            line.startsWith("diff ") ||
-            line.startsWith("index ") ||
-            (line.startsWith("--- ") && i + 1 < count && raw[i + 1].startsWith("+++ ")) ||
-            (line.startsWith("+++ ") && i > 0 && raw[i - 1].startsWith("--- "));
-        if (isHeader) {
+        const u = line.charCodeAt(0);
+        if (u === 43) {
+            if (line.charCodeAt(1) === 43 && line.startsWith("+++ ") && i > 0 && raw[i - 1].startsWith("--- ")) {
+                lines[i] = { sign: "@", text: line };
+            }
+            else {
+                lines[i] = { sign: "+", text: line.slice(1) };
+            }
+        }
+        else if (u === 45) {
+            if (line.charCodeAt(1) === 45 &&
+                line.startsWith("--- ") &&
+                i + 1 < count &&
+                raw[i + 1].startsWith("+++ ")) {
+                lines[i] = { sign: "@", text: line };
+            }
+            else {
+                lines[i] = { sign: "-", text: line.slice(1) };
+            }
+        }
+        else if (u === 32) {
+            lines[i] = { sign: " ", text: line.slice(1) };
+        }
+        else if ((u === 64 && line.charCodeAt(1) === 64) ||
+            (u === 100 && line.startsWith("diff ")) ||
+            (u === 105 && line.startsWith("index "))) {
             lines[i] = { sign: "@", text: line };
         }
         else {
-            const u = line.charCodeAt(0);
-            if (u === 43)
-                lines[i] = { sign: "+", text: line.slice(1) };
-            else if (u === 45)
-                lines[i] = { sign: "-", text: line.slice(1) };
-            else if (u === 32)
-                lines[i] = { sign: " ", text: line.slice(1) };
-            else
-                lines[i] = { sign: " ", text: line };
+            lines[i] = { sign: " ", text: line };
         }
     }
     return { kind: "diff", lines };
