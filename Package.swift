@@ -6,6 +6,9 @@ let package = Package(
     products: [.library(name: "AnswerMarkdown", targets: ["AnswerMarkdown"])],
     targets: [
         .target(name: "AnswerMarkdown"),
-        .testTarget(name: "AnswerMarkdownTests", dependencies: ["AnswerMarkdown"], resources: [.copy("cases.json")])
+        .testTarget(name: "AnswerMarkdownTests", dependencies: ["AnswerMarkdown"], resources: [
+            .copy("cases.json"), .copy("fence-cases.json"), .copy("document-cases.json"),
+            .copy("change-cases.json"), .copy("content-cases.json"),
+        ])
     ]
 )

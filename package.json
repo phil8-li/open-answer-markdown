@@ -1,13 +1,15 @@
 {
   "name": "@phil8-li/open-answer-markdown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
+  "sideEffects": false,
   "files": [
     "dist",
+    "!dist/answer-engine.d.ts",
     "schema"
   ],
   "exports": {
@@ -16,11 +18,19 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./schema/v1": "./schema/answer-blocks.v1.json"
+    "./schema/v1": "./schema/answer-blocks.v1.json",
+    "./schema/change-v1": "./schema/answer-change.v1.json"
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test.mjs",
+    "test": "npm run build && node --test test*.mjs",
+    "test:smoke": "node scripts/run-suite.mjs smoke",
+    "test:regression": "node scripts/run-suite.mjs regression",
+    "test:integration": "node scripts/run-suite.mjs integration",
+    "test:performance": "node scripts/run-suite.mjs performance",
+    "test:stress": "node scripts/run-suite.mjs stress",
+    "test:soak": "node scripts/run-suite.mjs soak",
+    "test:compatibility": "node scripts/run-suite.mjs compatibility",
     "bench": "node bench.mjs",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit"
