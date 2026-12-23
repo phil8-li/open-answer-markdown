@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const { createAnswerMarkdownStream, parseAnswerMarkdown } = await import(
   pathToFileURL(resolve(process.argv[2] ?? 'dist/index.js')))
-const warmups = 2, rounds = 5, bytes = 256
+const warmups = 2, rounds = 5, continuations = 20, bytes = 256
 const options = { streaming: true }
 const shapes = {
   paragraph: ['', 'An **important** result with *more* evidence and `code`. '],
@@ -23,13 +23,15 @@ function report(labels, times, stats) {
   times.sort((a, b) => a - b)
   const q = p => +times[Math.ceil(p * times.length) - 1].toFixed(4)
   console.log(JSON.stringify({ ...labels, warmups, rounds, n: times.length, p50Ms: q(.50),
-    p95Ms: q(.95), p99Ms: q(.99), maxMs: q(1), reparsedChars: stats.reparsedChars, totalChars: stats.totalChars }))
+    p95Ms: times.length >= 20 ? q(.95) : undefined,
+    p99Ms: times.length >= 100 ? q(.99) : undefined,
+    maxMs: q(1), reparsedChars: stats.reparsedChars, totalChars: stats.totalChars }))
 }
 for (const shape in shapes) {
   for (const kib of [100, 1024]) {
     for (const mode of shape === 'mixed' ? ['append', 'call'] : ['append']) {
       const initial = kib * 1024
-      const text = source(shape, initial + 4 * bytes)
+      const text = source(shape, initial + continuations * bytes)
       const expected = parseAnswerMarkdown(text, options)
       const times = []
       let stats

@@ -43,7 +43,7 @@ Run `node bench.mjs` without a path for current-only results. The script checks 
 
 ### Single active block and scaling
 
-Run `node scripts/bench-active.mjs` or pass a prior build's `dist/index.js` as the first argument. For each ASCII shape, warm up twice and measure five runs of four successive 256-byte continuations starting at 100 KiB or 1 MiB. This reports N=20 chunk p50/p95/p99/max, excluding initial ingestion, consumer array materialization, and rendering. `call` includes its mutable output. The separate curve measures full ingestion in 16 KiB deltas over 16–1024 KiB, N=5 total times per size after two warmups. Every run checks the final AST outside the timer. Inspect `reparsedChars/totalChars` alongside noisy wall times: an uninterrupted whole-tail reparse reaches 32.5× at 1 MiB. The 8 ms p95 target is for `append`, not deep clones or DOM work.
+Run `node scripts/bench-active.mjs` or pass a prior build's `dist/index.js` as the first argument. For each ASCII shape, warm up twice and measure five runs of twenty successive 256-byte continuations starting at 100 KiB or 1 MiB. This reports N=100 chunk p50/p95/p99/max, excluding initial ingestion, consumer array materialization, and rendering. `call` includes its mutable output. The separate curve measures full ingestion in 16 KiB deltas over 16–1024 KiB, N=5 total times per size after two warmups (median and maximum only). Both scripts omit p95 below 20 samples and p99 below 100. Every run checks the final AST outside the timer. Inspect `reparsedChars/totalChars` alongside noisy wall times: an uninterrupted whole-tail reparse reaches 32.5× at 1 MiB. The 8 ms p95 target is for `append`, not deep clones or DOM work.
 
 ## Distribution check
 
