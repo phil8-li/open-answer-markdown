@@ -1,0 +1,2176 @@
+// Internal: the grammar, and the incremental engine that both stream APIs drive. Nothing here is a package export.
+import type { AnswerFenceParser } from "./answer-markdown.ts"
+import type { AnswerItemMark } from "./answer-document-types.ts"
+import type { AnswerBlock, AnswerRun, AnswerOption, AnswerInsight, AnswerToolRun } from "./types.ts"
+import { validateAnswerBlocks } from "./schema.ts"
+import { parseAnswerChart } from "./answer-chart.ts"
+
+export type Grammar = {
+  streaming: boolean
+  ranges: boolean
+  legacyFences: boolean
+  accept: (id: string) => boolean
+  fences: Readonly<Record<string, AnswerFenceParser>> | undefined
+  /** The document grammar: formulas, readable rejected fences, source facts, no premature bold heading. */
+  document: boolean
+}
+
+export const isAnswerContextReference = (id: string) =>
+  /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id)
+
+// ---- Inline text ----
+
+const isHealSpace = (char: string | undefined) => char !== undefined && /\s/.test(char)
+// Inspect one whole scalar before `at` (never a lone low surrogate). Marks and emoji continuations
+// belong to the previous word. The class is anchored at the start: some V8 versions misjudge an
+// astral character in `[class]$` with the `u` flag.
+function isHealWord(text: string, at: number): boolean {
+  if (at === 0) return false
+  const last = text.charCodeAt(at - 1)
+  const pair = last >= 0xdc00 && last <= 0xdfff && at > 1 && text.charCodeAt(at - 2) >= 0xd800 && text.charCodeAt(at - 2) <= 0xdbff
+  return /^[\p{L}\p{M}\p{N}\p{So}\p{Sk}\u200d*]/u.test(text.slice(pair ? at - 2 : at - 1, at))
+}
+
+function nextDelimiter(text: string, char: string, start: number): number {
+  let i = text.indexOf(char, start)
+  while (i >= 0 && escapedDelimiter(text, i)) i = text.indexOf(char, i + 1)
+  return i
+}
+
+function escapedDelimiter(text: string, at: number): boolean {
+  let start = at
+  while (start > 0 && text.charCodeAt(start - 1) === 92) start--
+  return (at - start) % 2 === 1
+}
+
+function healOpener(tail: string): { at: number; kind: "code" | "bold" | "italic" } | null {
+  let code = -1
+  let bold = -1
+  let italic = -1
+  for (let i = 0; i < tail.length; i++) {
+    const char = tail[i]
+    if ((char !== "*" && char !== "`") || escapedDelimiter(tail, i)) continue
+    if (char === "`") {
+      code = code === -1 ? i : -1
+      continue
+    }
+    if (bold === -1 && tail[i + 1] === "*" && !isHealSpace(tail[i + 2])) bold = i
+    const next = tail[i + 1]
+    if (italic === -1 && !isHealWord(tail, i) && next !== "*" && !isHealSpace(next)) italic = i
+  }
+  const found = [
+    { at: code, kind: "code" as const },
+    { at: bold, kind: "bold" as const },
+    { at: italic, kind: "italic" as const },
+  ].filter((opener) => opener.at !== -1)
+  if (!found.length) return null
+  return found.reduce((first, opener) => (opener.at < first.at ? opener : first))
+}
+
+// A pending destination can itself contain arbitrary '[' and '](' pairs. Find
+// the earliest possible opener without retrying the suffix at every bracket.
+function pendingLink(text: string): { start: number; end: number } | undefined {
+  let start = -1
+  let lastClose = text.lastIndexOf(")")
+  while (lastClose > 0 && escapedDelimiter(text, lastClose)) lastClose = text.lastIndexOf(")", lastClose - 1)
+  for (let i = text.indexOf("["); i >= 0 && i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    if ((ch === 91 || ch === 93) && escapedDelimiter(text, i)) continue
+    if (ch === 91) start = i
+    if (ch === 93 && start >= 0) {
+      if (i === text.length - 1 || (i > lastClose && text[i + 1] === "(")) return { start, end: i }
+      start = -1
+    }
+  }
+  if (start >= 0) return { start, end: text.length }
+}
+
+function oddBackticks(text: string, start = 0): boolean {
+  let odd = false
+  for (let i = nextDelimiter(text, "`", start); i >= 0; i = nextDelimiter(text, "`", i + 1)) odd = !odd
+  return odd
+}
+
+/** Formula runs. They look like ordinary runs in the output, but they never merge with a neighbour. */
+const formulas = new WeakSet<AnswerRun>()
+const isPlain = (run: AnswerRun) =>
+  !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run)
+
+// `$$`, `\)` or `\]` at or after `start`, not escaped, or -1.
+function formulaEnd(text: string, closer: string, start: number): number {
+  let i = text.indexOf(closer, start)
+  while (i >= 0 && escapedDelimiter(text, i)) i = text.indexOf(closer, i + 1)
+  return i
+}
+
+type Span = { start: number; end: number }
+// What the scan knows about text that nobody can change any more.
+type Decisions = {
+  spans: Span[]
+  /** First opener that later text can still complete, or the length of the text. */
+  open: number
+  /** Openers that failed for ever, but that the healing of an open tail still reads: [from, to). */
+  healed: Span[]
+}
+type InlineScan = { last: number; italicAt: number; inCode: boolean; formulaAt: number }
+
+// Match the first complete span, without nesting. In particular, each '[' in
+// a run of failed link openers shares the same next ']' and ')' search.
+function scanInline(text: string, math: boolean, runs?: AnswerRun[], pendingAt = -1, stopAtFormula = false,
+  decided?: Decisions): InlineScan {
+  let last = 0
+  let italicAt = -1
+  let bracket = -1
+  let paren = -1
+  let healFrom = -1
+  const missing = [false, false, false]
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    if (ch !== 96 && ch !== 91 && ch !== 42 && !(math && (ch === 36 || ch === 92))) continue
+    if (escapedDelimiter(text, i)) continue
+    let end = -1
+    let width = 1
+    // Later text can complete the opener / nothing can, but healing reads it.
+    let open = false
+    let heals = false
+    let formula = false
+    if (ch === 96) {
+      end = nextDelimiter(text, "`", i + 1)
+      if (end < 0) open = true
+      else if (end === i + 1) {
+        end = -1
+        heals = true
+      } else if (i < pendingAt && end >= pendingAt) return { last, italicAt, inCode: true, formulaAt: -1 }
+    } else if (ch === 91) {
+      if (bracket < i) {
+        bracket = nextDelimiter(text, "]", i + 1)
+        if (bracket < 0) bracket = text.length
+      }
+      if (bracket + 1 >= text.length) open = true
+      else if (text.charCodeAt(bracket + 1) === 40) {
+        if (paren < bracket + 2) {
+          paren = nextDelimiter(text, ")", bracket + 2)
+          if (paren < 0) paren = text.length
+        }
+        if (bracket > i + 1 && paren > bracket + 2) {
+          if (paren === text.length) open = true
+          else end = paren
+        }
+      }
+    } else if (ch === 42) {
+      if (text.charCodeAt(i + 1) === 42) {
+        width = 2
+        end = nextDelimiter(text, "*", i + 2)
+        if (end < 0 || (end > i + 2 && end + 1 === text.length)) {
+          end = -1
+          open = true
+        } else if (end === i + 2 || text.charCodeAt(end + 1) !== 42) {
+          end = -1
+          heals = true
+        }
+      } else if (i + 1 === text.length) open = true
+      else if (!/\s/.test(text[i + 1])) {
+        end = nextDelimiter(text, "*", i + 1)
+        if (end < 0) open = true
+      }
+    } else {
+      const next = text.charCodeAt(i + 1)
+      const kind = ch === 36 ? (next === 36 ? 0 : -1) : next === 40 ? 1 : next === 91 ? 2 : -1
+      if (kind < 0) {
+        if (i + 1 === text.length) open = true
+        if (!open) continue
+      } else {
+        formula = true
+        width = 2
+        if (!missing[kind]) end = formulaEnd(text, kind === 0 ? "$$" : kind === 1 ? "\\)" : "\\]", i + 2)
+        if (end < 0) {
+          missing[kind] = true
+          if (stopAtFormula) return { last, italicAt, inCode: false, formulaAt: i }
+          open = true
+        } else if (end === i + 2) end = -1
+        else if (i < pendingAt && end + 1 >= pendingAt) return { last, italicAt, inCode: true, formulaAt: -1 }
+      }
+    }
+    if (end < 0) {
+      if (decided) {
+        if (open) {
+          decided.open = i
+          break
+        }
+        if (heals && healFrom < 0) healFrom = i
+      }
+      continue
+    }
+    if (runs) {
+      if (i > last) runs.push({ text: text.slice(last, i) })
+      if (ch === 91) {
+        const label = text.slice(i + 1, bracket)
+        const href = text.slice(bracket + 2, end)
+        const ref = href.startsWith("ref:") ? href.slice(4).trim() : ""
+        runs.push(ref ? { text: label, ref } : { text: label, link: true, href })
+      } else if (formula) {
+        const run = { text: text.slice(i, end + 2) }
+        formulas.add(run)
+        runs.push(run)
+      } else {
+        const body = text.slice(i + width, end)
+        if (ch === 96) runs.push({ text: body, code: true })
+        else if (width === 2) runs.push({ text: body, bold: true })
+        else runs.push({ text: body, italic: true })
+      }
+    }
+    if (decided) {
+      if (healFrom >= 0) decided.healed.push({ start: healFrom, end: end + width })
+      healFrom = -1
+      decided.spans.push({ start: i, end: end + width })
+    }
+    italicAt = ch === 42 && width === 1 ? i : -1
+    last = end + width
+    i = last - 1
+  }
+  if (decided && healFrom >= 0) decided.healed.push({ start: healFrom, end: Infinity })
+  return { last, italicAt, inCode: false, formulaAt: -1 }
+}
+
+function beforePendingDestination(text: string, math: boolean): string {
+  if (!text.includes("](")) return text
+  const pending = pendingLink(text)
+  if (!pending || text[pending.end + 1] !== "(") return text
+  const prefix = text.slice(0, pending.start)
+  if (math || prefix.includes("`")) {
+    if (scanInline(text, math, undefined, pending.start).inCode) return text
+    if (oddBackticks(prefix, scanInline(prefix, math).last)) return text
+  }
+  return text.slice(0, pending.end + 1)
+}
+
+function pendingLabel(tail: string): string {
+  if (!tail.includes("[") || oddBackticks(tail)) return tail
+  const pending = pendingLink(tail)
+  return pending ? tail.slice(0, pending.start) + tail.slice(pending.start + 1, pending.end) : tail
+}
+
+/** `endsOpen` is set when ordinary characters after `source` would only make the last run longer. */
+type InlineEnd = { endsOpen: boolean }
+
+function parseInlineRuns(source: string, streaming: boolean, math: boolean, hasPrefix = false,
+  end?: InlineEnd): AnswerRun[] {
+  if (!(math ? /[`*\[$\\]/ : /[`*\[]/).test(source)) return [{ text: source }]
+  const runs: AnswerRun[] = []
+  if (!streaming) {
+    const { last } = scanInline(source, math, runs)
+    if (last < source.length) {
+      runs.push({ text: source.slice(last) })
+      if (end) end.endsOpen = true
+    }
+    return runs.length || hasPrefix ? runs : [{ text: source }]
+  }
+  // An open formula hides every marker after it: the rest is one raw run.
+  const formulaAt = math ? scanInline(source, true, undefined, -1, true).formulaAt : -1
+  const visible = formulaAt < 0 ? source : source.slice(0, formulaAt)
+  const text = beforePendingDestination(visible, math)
+  const reaches = healInline(text, math, runs)
+  if (end) end.endsOpen = formulaAt >= 0 || (reaches && text.length === source.length)
+  if (formulaAt >= 0) {
+    const raw = { text: source.slice(formulaAt) }
+    formulas.add(raw)
+    runs.push(raw)
+  }
+  return runs.length || hasPrefix ? runs : [{ text: "" }]
+}
+
+// Read text that is still arriving: an opener without its closer already has its style.
+// Returns true when the last run reaches the end of the text and has no closer there.
+function healInline(text: string, math: boolean, runs: AnswerRun[]): boolean {
+  const { last, italicAt } = scanInline(text, math, runs)
+  if (
+    last === text.length &&
+    italicAt > 0 &&
+    text[italicAt - 1] === "*" &&
+    !escapedDelimiter(text, italicAt - 1) &&
+    !escapedDelimiter(text, last - 1)
+  ) {
+    const before = runs.at(-2)
+    if (before && isPlain(before) && before.text.endsWith("*")) {
+      const span = runs.pop()!
+      before.text = before.text.slice(0, -1)
+      if (!before.text) runs.pop()
+      runs.push({ text: span.text, bold: true })
+    }
+  }
+  if (last === text.length) return false
+  const tail = text.slice(last)
+  const opener = healOpener(tail)
+  if (!opener) {
+    runs.push({ text: pendingLabel(tail) })
+    return true
+  }
+  const prefix = tail.slice(0, opener.at)
+  if (prefix) runs.push({ text: pendingLabel(prefix) })
+  if (opener.kind === "code") {
+    const body = tail.slice(opener.at + 1)
+    if (body) runs.push({ text: body, code: true })
+    return !!body
+  }
+  const start = opener.at + (opener.kind === "bold" ? 2 : 1)
+  let end = tail.length
+  if (opener.kind === "bold") {
+    while (end > start && tail[end - 1] === "*" && !escapedDelimiter(tail, end - 1)) end--
+  }
+  const body = tail.slice(start, end)
+  if (!body.trim()) return false
+  runs.push(
+    opener.kind === "bold"
+      ? { text: pendingLabel(body), bold: true }
+      : { text: pendingLabel(body), italic: true },
+  )
+  return true
+}
+
+// ---- Lines ----
+
+const BREAK = /[\r\u2028\u2029]/
+const WHOLE_BOLD = /^\*\*([^*]+)\*\*(:?)$/
+
+function atxLevel(line: string): number {
+  const atx = line.charCodeAt(0) === 35 ? /^(#{1,3})\s+/.exec(line) : null
+  return atx && atx[0].length < line.length && !BREAK.test(line.slice(atx[0].length)) ? atx[1].length : 0
+}
+
+function isWholeBold(line: string): boolean {
+  const bold = line.startsWith("**") ? WHOLE_BOLD.exec(line) : null
+  return !!bold && !escapedDelimiter(line, 2 + bold[1].length)
+}
+
+function asHeading(line: string, streaming: boolean, math: boolean, bold = true): Extract<AnswerBlock, { type: "heading" }> | null {
+  const level = atxLevel(line)
+  if (level) {
+    return {
+      type: "heading",
+      level: level as 1 | 2 | 3,
+      runs: parseInlineRuns(line.slice(level).trimStart(), streaming, math),
+    }
+  }
+  if (bold && isWholeBold(line)) {
+    const [, text, colon] = WHOLE_BOLD.exec(line)!
+    return { type: "heading", level: 3, runs: [{ text: text + colon, bold: true }] }
+  }
+  return null
+}
+
+const TABLE_SEP_RE = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/
+
+const DIVIDER_RE = /^ {0,3}([-*_])( *\1){2,}$/
+const QUOTE_RE = /^>\s?(.*)$/
+
+function isDivider(line: string): boolean {
+  const first = line.charCodeAt(0)
+  return (first === 45 || first === 42 || first === 95) && DIVIDER_RE.test(line)
+}
+
+/** The marker of a list item with its white space, or null. */
+function itemMarker(line: string): string | null {
+  const first = line.charCodeAt(0)
+  const marker = first >= 48 && first <= 57 ? /^\d+[.)]\s+/.exec(line)
+    : first === 45 || first === 42 || first === 8226 ? /^[-*•]\s+/.exec(line) : null
+  if (!marker || marker[0].length === line.length || BREAK.test(line.slice(marker[0].length))) return null
+  return marker[0]
+}
+
+const isOrdered = (marker: string) => marker.charCodeAt(0) >= 48 && marker.charCodeAt(0) <= 57
+
+/** Number of backticks that open a fence on this trimmed line, or 0. */
+function fenceWidth(line: string, legacy: boolean): number {
+  if (line.charCodeAt(0) !== 96) return 0
+  if (legacy) return line.startsWith("```") ? 3 : 0
+  return /^(`{3,})[^`]*$/.exec(line)?.[1].length ?? 0
+}
+
+function closesFence(raw: string, width: number, legacy: boolean): boolean {
+  let start = 0
+  while (start < raw.length && (raw.charCodeAt(start) === 32 || raw.charCodeAt(start) === 9)) start++
+  const code = raw.charCodeAt(start)
+  if (code !== 96 && code > 32 && code < 128) return false
+  const line = raw.trim()
+  return legacy ? line.startsWith("```") : line.length >= width && /^`+$/.test(line)
+}
+
+const closesFormula = (line: string) => line === "$$" || line === "\\]"
+const opensFormula = (line: string) => line === "$$" || line === "\\["
+
+/** Does this trimmed line start a block of its own, whatever the paragraph before it says? Tables need the next line. */
+function startsBlock(line: string, complete: boolean, g: Grammar): boolean {
+  switch (line.charCodeAt(0)) {
+    case 96: return fenceWidth(line, g.legacyFences) > 0
+    case 62: return QUOTE_RE.test(line)
+    case 35: return atxLevel(line) > 0
+    case 36: case 92: return g.document && complete && opensFormula(line)
+    case 95: return isDivider(line)
+    case 42: if ((complete || !provisional(g)) && isWholeBold(line)) return true
+    // falls through
+    default: return isDivider(line) || itemMarker(line) !== null
+  }
+}
+
+/** Can more text on this unfinished line still change what `startsBlock` says? A false "yes" only costs time. */
+function isUndecided(line: string, afterPipe: boolean, g: Grammar): boolean {
+  if (afterPipe && /^[|:\-\s]*$/.test(line)) return true
+  switch (line.charCodeAt(0)) {
+    case 96: return line.length < 3 ? /^`+$/.test(line) : fenceWidth(line, g.legacyFences) > 0
+    case 62: return true
+    case 35: return /^#{1,3}(?:\s|$)/.test(line)
+    case 36: case 92: return g.document && (opensFormula(line) || line === "$" || line === "\\")
+    case 95: return /^_(?: *_)*$/.test(line)
+    case 42: if (/^\*\*[^*]*(?:\*|\*\*:?)?$/.test(line)) return true
+    // falls through
+    default: return /^([-*])(?: *\1)*$/.test(line) || /^[-*•](?:\s|$)/.test(line) || /^\d+(?:$|[.)](?:\s|$))/.test(line)
+  }
+}
+
+/** More text can still turn the last line into something else, so some rules wait for its newline. */
+const provisional = (g: Grammar) => g.document && g.streaming
+
+/** Columns of white space before the text. A tab goes to the next multiple of 4. */
+function indentOf(raw: string): number {
+  let columns = 0
+  for (let i = 0; i < raw.length && !raw[i].trim(); i++) columns = raw.charCodeAt(i) === 9 ? (Math.floor(columns / 4) + 1) * 4 : columns + 1
+  return columns
+}
+
+function markOf(raw: string, marker: string): AnswerItemMark {
+  const digits = isOrdered(marker) ? /^\d+/.exec(marker)![0] : ""
+  const indent = indentOf(raw)
+  return digits && digits.length <= 9 ? { indent, number: Number(digits) } : { indent }
+}
+
+// Callers supply a trimmed line. Materialize runs directly, not a second
+// temporary array of cells. Even a single pipe denotes one empty cell.
+function parseTableRow(line: string, streaming: boolean, math: boolean): AnswerRun[][] {
+  const row: AnswerRun[][] = []
+  let start = line[0] === "|" ? 1 : 0
+  const end = line.length - (line.endsWith("|") ? 1 : 0)
+  for (;;) {
+    const next = line.indexOf("|", start)
+    if (next < 0 || next >= end) {
+      row.push(parseInlineRuns(line.slice(start, end).trim(), streaming, math))
+      return row
+    }
+    row.push(parseInlineRuns(line.slice(start, next).trim(), false, math))
+    start = next + 1
+  }
+}
+
+// ---- Structured fences ----
+
+const withoutBullet = (line: string) => line.replace(/^[-*•]\s+/, "").trim()
+
+function parseToolLine(line: string): AnswerToolRun | null {
+  const body = withoutBullet(line)
+  if (!body) return null
+  const split = body.indexOf("::")
+  if (split === -1) return { tool: body }
+  const tool = body.slice(0, split).trim()
+  const target = body.slice(split + 2).trim()
+  if (!tool) return null
+  return target ? { tool, target } : { tool }
+}
+
+function parseOptionLine(line: string): AnswerOption | null {
+  const body = withoutBullet(line)
+  if (!body) return null
+  const parts = body.split("::")
+  const label = parts[0].trim()
+  if (!label) return null
+  if (parts.length === 1) return { label, prompt: label }
+  const prompt = parts[1].trim() || label
+  const rationale = parts.slice(2).join("::").trim()
+  if (!rationale) return { label, prompt }
+  return { label, prompt, recommended: true, rationale }
+}
+
+function parseInsightLine(line: string): AnswerInsight | null {
+  const body = withoutBullet(line)
+  if (!body) return null
+  const parts = body.split("::").map((part) => part.trim())
+  const label = parts.shift() ?? ""
+  const value = parts.shift() ?? ""
+  if (!label || !value) return null
+
+  let action: AnswerInsight["action"]
+  const actionMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(parts.at(-1) ?? "")
+  if (actionMatch) {
+    const actionLabel = actionMatch[1].trim()
+    const href = actionMatch[2].trim()
+    if (actionLabel && href) {
+      action = { label: actionLabel, href }
+      parts.pop()
+    }
+  }
+
+  const description = parts.join(" :: ").trim()
+  return {
+    label,
+    value,
+    ...(description ? { description } : {}),
+    ...(action ? { action } : {}),
+  }
+}
+
+function parseInsightValue(value: unknown): AnswerInsight | null {
+  if (!value || typeof value !== "object") return null
+  const item = value as Record<string, unknown>
+  if (typeof item.label !== "string" || !item.label.trim()) return null
+  if (typeof item.value !== "string" || !item.value.trim()) return null
+  if (item.description !== undefined && typeof item.description !== "string") return null
+
+  let action: AnswerInsight["action"]
+  if (item.action !== undefined) {
+    if (!item.action || typeof item.action !== "object") return null
+    const candidate = item.action as Record<string, unknown>
+    if (typeof candidate.label !== "string" || typeof candidate.href !== "string") return null
+    action = { label: candidate.label, href: candidate.href }
+  }
+
+  return {
+    label: item.label,
+    value: item.value,
+    ...(item.description !== undefined ? { description: item.description } : {}),
+    ...(action ? { action } : {}),
+  }
+}
+
+/** Each unpaired surrogate becomes U+FFFD, so the length does not change. */
+export const wellFormed = (text: string) => /[\ud800-\udfff]/.test(text)
+  ? text.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, (unit) => (unit.length === 2 ? unit : "\ufffd")) : text
+
+// Strings of a document are well-formed, also when they come from a JSON escape or a host handler.
+function wellFormedTree<T>(value: T): T {
+  if (typeof value === "string") return wellFormed(value) as T
+  if (Array.isArray(value)) for (let i = 0; i < value.length; i++) value[i] = wellFormedTree(value[i])
+  else if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>
+    for (const key of Object.keys(record)) record[key] = wellFormedTree(record[key])
+  }
+  return value
+}
+
+type Structured = { block: AnswerBlock; dropped: number }
+
+function readInsightsJSON(source: string, g: Grammar): Structured | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(source)
+  } catch {
+    return null
+  }
+  const values = Array.isArray(parsed) ? parsed : [parsed]
+  const items = values.map(parseInsightValue).filter((item) => item !== null)
+  if (!items.length) return null
+  const block: AnswerBlock = { type: "insights", items: items as [AnswerInsight, ...AnswerInsight[]] }
+  return { block: g.document ? wellFormedTree(block) : block, dropped: values.length - items.length }
+}
+
+function readChart(source: string, g: Grammar): Structured | null {
+  const chart = parseAnswerChart(source)
+  if (chart && g.document) {
+    chart.title = wellFormed(chart.title)
+    chart.labels = chart.labels.map(wellFormed)
+    for (const entry of chart.series) entry.label = wellFormed(entry.label)
+  }
+  return chart && { block: chart, dropped: 0 }
+}
+
+/** A later recommendation loses its flag: the first one wins. */
+const unrecommended = (option: AnswerOption): AnswerOption => ({ ...option, recommended: undefined })
+
+type FenceInfo = { width: number; info: string; token: string; tag: string; lang: string | undefined }
+
+function readFenceInfo(line: string, width: number): FenceInfo {
+  const info = line.slice(width).trimStart()
+  const space = info.search(/\s/)
+  const token = space < 0 ? info : info.slice(0, space)
+  return { width, info, token, tag: token.toLowerCase(), lang: /^[\w+#.-]+/.exec(token)?.[0] }
+}
+
+const FORMULA: FenceInfo = { width: 0, info: "", token: "", tag: "", lang: "math" }
+const isBuiltIn = (tag: string) => /^(?:chart|options|insights|tools|context)$/.test(tag)
+
+/** The info line, when it says more than the block already does. */
+function infoFact(fence: FenceInfo, block: AnswerBlock): string | undefined {
+  const known = block.type === "code" ? block.lang : isBuiltIn(fence.tag) ? fence.tag : fence.token
+  return fence.info && fence.info !== known ? fence.info : undefined
+}
+
+const stripNewlines = (source: string) => {
+  let length = source.length
+  while (length && source.charCodeAt(length - 1) === 10) length--
+  return source.slice(0, length)
+}
+
+// The whole body of one fence. The incremental reader below must agree with it for every split.
+function readFenceBody(fence: FenceInfo, body: string[], closed: boolean, g: Grammar): (Structured & { withheld: number }) | number {
+  const { tag } = fence
+  let dropped = 0
+  const entries = <T>(lines: string[], parse: (line: string) => T | null) => {
+    const found: T[] = []
+    for (const line of lines) {
+      if (!line.trim()) continue
+      const entry = parse(line)
+      if (entry === null) dropped++
+      else found.push(entry)
+    }
+    return found
+  }
+  let block: AnswerBlock | null = null
+  if (tag === "chart") block = readChart(body.join("\n"), g)?.block ?? null
+  else if (tag === "options") {
+    const options = entries(body, (line) => parseOptionLine(line.trim()))
+    const first = options.findIndex((option) => option.recommended)
+    if (options.length) block = { type: "options", options: options.map((option, i) => option.recommended && i !== first ? unrecommended(option) : option) }
+  } else if (tag === "insights") {
+    const source = body.join("\n").trim()
+    if (source.startsWith("[") || source.startsWith("{")) {
+      const read = readInsightsJSON(source, g)
+      if (read) return { ...read, withheld: 0 }
+    } else {
+      const items = entries(body, parseInsightLine)
+      if (items.length) block = { type: "insights", items: items as [AnswerInsight, ...AnswerInsight[]] }
+    }
+  } else if (tag === "tools") {
+    const items = entries(body, (line) => parseToolLine(line.trim()))
+    if (items.length) block = { type: "tools", items }
+  } else if (tag === "context") {
+    let withheld = 0
+    const refs: string[] = []
+    for (const line of body) {
+      const id = withoutBullet(line)
+      if (!id && g.document) continue
+      if (g.accept(id)) refs.push(id)
+      else withheld++
+    }
+    return refs.length ? { block: { type: "context", refs }, dropped: 0, withheld } : withheld
+  } else if (closed && g.fences) block = customFence(g, fence.token, body.join("\n"))
+  if (block) return { block, dropped, withheld: 0 }
+  const source = body.join("\n")
+  if (tag === "chart") return { block: { type: "code", lang: "chart", text: source }, dropped: 0, withheld: 0 }
+  // Schema v1 output documents the drop of an invalid special fence. A document shows its text.
+  if (isBuiltIn(tag) && !(g.document && source.trim())) return 0
+  return { block: { type: "code", text: stripNewlines(source), lang: isBuiltIn(tag) ? tag : fence.lang }, dropped: 0, withheld: 0 }
+}
+
+function customFence(g: Grammar, tag: string, body: string): AnswerBlock | null {
+  const handlers = g.fences
+  if (!handlers || !tag || !Object.hasOwn(handlers, tag)) return null
+  try {
+    const block = structuredClone(handlers[tag](body, tag))
+    if (!block || !validateAnswerBlocks([block]).valid) return null
+    return g.document ? wellFormedTree(cloneAnswerBlock(block)) : cloneAnswerBlock(block)
+  } catch {
+    return null
+  }
+}
+
+// ---- Copies and comparison ----
+
+function cloneRuns(runs: AnswerRun[]): AnswerRun[] {
+  const copies = new Array<AnswerRun>(runs.length)
+  for (let i = 0; i < runs.length; i++) copies[i] = { ...runs[i] }
+  return copies
+}
+
+function cloneChartKind(kind: unknown): unknown {
+  if (typeof kind === "string") return kind
+  let depth = 0
+  let current: unknown = kind
+  const seen = new Set<unknown>()
+  while (Array.isArray(current) && current.length === 1 && !seen.has(current)) {
+    seen.add(current)
+    depth++
+    current = current[0]
+  }
+  let result: unknown = typeof current === "string" ? current : structuredClone(current)
+  while (depth-- > 0) result = [result]
+  return result
+}
+
+export function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
+  switch (block.type) {
+    case "p":
+      return { type: "p", runs: cloneRuns(block.runs) }
+    case "heading":
+      return { type: "heading", level: block.level, runs: cloneRuns(block.runs) }
+    case "list":
+      return { type: "list", ordered: block.ordered, items: block.items.map(cloneRuns) }
+    case "quote":
+      return { type: "quote", runs: cloneRuns(block.runs) }
+    case "code":
+      return { type: "code", text: block.text, lang: block.lang }
+    case "table":
+      return {
+        type: "table",
+        header: block.header.map(cloneRuns),
+        rows: block.rows.map((row) => row.map(cloneRuns)),
+      }
+    case "divider":
+      return { type: "divider" }
+    case "options":
+      return {
+        type: "options",
+        ...(block.prompt !== undefined ? { prompt: block.prompt } : {}),
+        options: block.options.map((option) => ({ ...option })),
+      }
+    case "insights":
+      return {
+        type: "insights",
+        items: block.items.map((item) => ({
+          ...item,
+          ...(item.action ? { action: { ...item.action } } : {}),
+        })) as [AnswerInsight, ...AnswerInsight[]],
+      }
+    case "tools":
+      return { type: "tools", items: block.items.map((item) => ({ ...item })) }
+    case "context":
+      return { type: "context", refs: [...block.refs] }
+    case "chart":
+      return {
+        type: "chart",
+        title: block.title,
+        kind: cloneChartKind(block.kind) as typeof block.kind,
+        labels: [...block.labels],
+        series: block.series.map((entry) => ({
+          label: entry.label,
+          values: [...entry.values],
+        })),
+      }
+    default: {
+      const _exhaustive: never = block
+      return structuredClone(_exhaustive)
+    }
+  }
+}
+
+// The v1 AST has bounded depth except for the legacy singleton chart.kind
+// arrays. Walk those iteratively, including during structural comparison.
+function freezeTree(value: unknown): void {
+  while (Array.isArray(value) && value.length === 1) {
+    Object.freeze(value)
+    value = value[0]
+  }
+  if (value === null || typeof value !== "object") return
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) freezeTree(value[i])
+  } else {
+    const record = value as Record<string, unknown>
+    for (const key in record) {
+      if (Object.hasOwn(record, key)) freezeTree(record[key])
+    }
+  }
+  Object.freeze(value)
+}
+
+export function sameTree(a: unknown, b: unknown): boolean {
+  while (Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1) {
+    a = a[0]
+    b = b[0]
+  }
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  for (const key of keys) {
+    if (!Object.hasOwn(right, key) || !sameTree(left[key], right[key])) return false
+  }
+  return true
+}
+
+// ---- The whole grammar ----
+
+/** What a v1 block cannot say. Offsets are absolute. Only the document grammar fills them. */
+export type BlockFacts = { start: number; indent: number; marks?: Shared<AnswerItemMark>; info?: string; dropped: number }
+
+/** Blocks in source order. `facts` has one entry for each block in the document grammar, and is empty in v1. */
+export type Reading = { blocks: AnswerBlock[]; facts: BlockFacts[]; withheld: number }
+
+type Reader = Reading & {
+  /** Every block so far is final and the next one starts at `offset`. `v1` is the boundary that 0.1.0 counts. Returns true to stop. */
+  settle?: (offset: number, line: number, v1: boolean) => boolean
+  /** An open context fence starts at `offset`. The engine reads it line by line, so that the host sees each ID once. */
+  context?: (offset: number) => void
+}
+
+export const reading = (): Reading => ({ blocks: [], facts: [], withheld: 0 })
+
+/** Read complete blocks from `text`, which starts at `offset` on `firstLine`. This is the oracle for the engine below. */
+export function readBlocks(text: string, g: Grammar, out: Reader = reading(), offset = 0, firstLine = 1): Reading {
+  const lines = text.split("\n")
+  const starts = new Array<number>(lines.length)
+  const carriage = text.includes("\r")
+  for (let i = 0, at = offset; i < lines.length; i++) {
+    starts[i] = at
+    at += lines[i].length + 1
+    if (carriage && i < lines.length - 1 && lines[i].endsWith("\r")) lines[i] = lines[i].slice(0, -1)
+  }
+  const math = g.document
+  const lastLine = lines.length - 1
+  const tailLine = g.streaming ? lines.length - (lines[lastLine].trim() ? 1 : 2) : -1
+  const { blocks, facts } = out
+  const settle = (line: number, v1: boolean) => out.settle?.(starts[line], firstLine + line, v1) === true
+  const emit = (block: AnswerBlock, start: number, end = start, more?: Partial<BlockFacts>) => {
+    if (g.ranges) attachRange(block, starts[start], firstLine + start, starts[end] + lines[end].length, firstLine + end)
+    if (g.document) facts.push({ start: starts[start], indent: more?.marks ? 0 : indentOf(lines[start]), dropped: 0, ...more })
+    blocks.push(block)
+  }
+  let i = 0
+  let paragraph: string[] = []
+  let list: { ordered: boolean; items: string[]; marks: AnswerItemMark[] } | null = null
+
+  const flushParagraph = (streaming = false) => {
+    if (!paragraph.length) return
+    const start = i - paragraph.length
+    const joined = paragraph.length === 1 ? paragraph[0] : paragraph.join(" ")
+    paragraph = []
+    // The next character can end a bold line or go on with it, so it is no heading before its newline.
+    const bold = !(provisional(g) && i > lastLine)
+    emit(asHeading(joined, streaming, math, bold) ?? { type: "p", runs: parseInlineRuns(joined, streaming, math) }, start, i - 1)
+  }
+  const flushList = (streaming = false) => {
+    if (!list) return
+    const last = list.items.length - 1
+    const { ordered, items, marks } = list
+    list = null
+    emit({
+      type: "list",
+      ordered: ordered || undefined,
+      items: items.map((item, index) => parseInlineRuns(item, streaming && index === last, math)),
+    }, i - items.length, i - 1, g.document ? { marks: ownList(marks) } : undefined)
+  }
+  const flushBlock = (streaming = false) => {
+    flushParagraph(streaming)
+    flushList(streaming)
+  }
+
+  for (; i < lines.length; i++) {
+    const line = lines[i].trim()
+    const complete = i < lastLine
+
+    const width = fenceWidth(line, g.legacyFences)
+    if (width || (g.document && complete && opensFormula(line))) {
+      const start = i
+      flushBlock()
+      if (complete && settle(start, false)) return out
+      const fence = width ? readFenceInfo(line, width) : FORMULA
+      i++
+      while (i < lines.length && !(width ? closesFence(lines[i], width, g.legacyFences) : closesFormula(lines[i].trim()))) i++
+      const closed = i < lines.length
+      if (!closed && complete && fence.tag === "context" && out.context) {
+        out.context(starts[start])
+        return out
+      }
+      const read = readFenceBody(fence, lines.slice(start + 1, i), closed, g)
+      if (typeof read === "number") out.withheld += read
+      else {
+        out.withheld += read.withheld
+        emit(read.block, start, closed ? i : lastLine, g.document ? { info: infoFact(fence, read.block), dropped: read.dropped } : undefined)
+      }
+      if (closed && i < lastLine && settle(i + 1, true)) return out
+      continue
+    }
+
+    if (line.includes("|") && complete && TABLE_SEP_RE.test(lines[i + 1].trim())) {
+      // A separator that is still open can turn back into text, which would join the paragraph before it.
+      const decided = i + 1 < lastLine || !paragraph.length
+      flushBlock()
+      if (decided && settle(i, false)) return out
+      const start = i
+      const header = parseTableRow(line, false, math)
+      i += 2 // skip header + separator; collect body rows below
+      const rows: AnswerRun[][][] = []
+      while (i < lines.length && lines[i].includes("|")) {
+        const row = lines[i].trim()
+        rows.push(parseTableRow(row, i === tailLine && !row.endsWith("|"), math))
+        i++
+      }
+      i-- // step back so the for-loop's i++ lands on the next unread line
+      emit({ type: "table", header, rows }, start, i)
+      continue
+    }
+
+    if (!line) {
+      flushBlock(g.streaming && !complete)
+      if (complete && settle(i + 1, true)) return out
+      continue
+    }
+    if (isDivider(line)) {
+      flushBlock()
+      if (complete && settle(i, false)) return out
+      emit({ type: "divider" }, i)
+      if (complete && settle(i + 1, true)) return out
+      continue
+    }
+    const quote = line[0] === ">" && QUOTE_RE.exec(line)
+    if (quote) {
+      flushBlock()
+      if (complete && settle(i, false)) return out
+      const start = i
+      const quoteLines = [quote[1]]
+      while (i < lastLine) {
+        const next = QUOTE_RE.exec(lines[i + 1].trim())
+        if (!next) break
+        quoteLines.push(next[1])
+        i++
+      }
+      emit({
+        type: "quote",
+        runs: parseInlineRuns(quoteLines.join(" ").trim(), i === tailLine, math),
+      }, start, i)
+      continue
+    }
+    const marker = itemMarker(line)
+    if (marker) {
+      flushParagraph()
+      const ordered = isOrdered(marker)
+      if (!list || list.ordered !== ordered) {
+        flushList()
+        if (complete && settle(i, false)) return out
+        list = { ordered, items: [], marks: [] }
+      }
+      list.items.push(line.slice(marker.length))
+      if (g.document) list.marks.push(markOf(lines[i], marker))
+      continue
+    }
+    flushList()
+    const heading = asHeading(line, false, math, complete || !provisional(g))
+    if (heading) {
+      flushParagraph()
+      if (complete && settle(i, false)) return out
+      emit(heading, i)
+      if (complete && !line.includes("|") && settle(i + 1, true)) return out
+      continue
+    }
+    if (!paragraph.length && complete && settle(i, false)) return out
+    paragraph.push(line)
+  }
+  flushBlock(g.streaming)
+  return out
+}
+
+function attachRange(block: AnswerBlock, startOffset: number, startLine: number, endOffset: number, endLine: number) {
+  Object.defineProperty(block, "range", { value: { startOffset, endOffset, startLine, endLine } })
+}
+
+// ---- Shared, append-only output ----
+
+// The final part of an array that only grows, and a small volatile end. A view captures the length of
+// the final part, not a copy, so an update never touches the values that it did not change.
+export type Shared<T> = { list: T[]; size: number; tail: T[] }
+
+const ownList = <T>(values: T[]): Shared<T> => ({ list: [], size: 0, tail: values })
+const sharedLength = (values: Shared<unknown>) => values.size + values.tail.length
+const sharedAt = <T>(values: Shared<T>, i: number) => (i < values.size ? values.list[i] : values.tail[i - values.size])
+
+/** Define `key` as an array that is built on its first read. */
+export function defineShared(target: object, key: string, { list, size, tail }: Shared<unknown>) {
+  let snapshot: unknown[] | undefined
+  Object.defineProperty(target, key, {
+    enumerable: true,
+    get() {
+      if (!snapshot) {
+        snapshot = list.slice(0, size)
+        for (const value of tail) snapshot.push(value)
+        Object.freeze(snapshot)
+      }
+      return snapshot
+    },
+  })
+}
+
+// Text that only grows: flat leaves of LEAF units and a small end. Joining single characters one by one
+// would keep a node of 32 bytes for each of them.
+const LEAF = 4096
+type Text = { id: object; head: string; small: string; length: number
+  /** Length when this update began, and what the update added. */
+  from: number; added: string }
+
+let flat = 0
+const newText = (value = ""): Text => ({ id: {}, head: value, small: "", length: value.length, from: 0, added: "" })
+const textOf = (text: Text) => (text.small ? text.head + text.small : text.head)
+const settled = (text: Text): Text => ({ ...text, from: text.length, added: "" })
+
+function grow(text: Text, value: string): Text {
+  if (!value) return text
+  let { head, small } = text
+  small += value
+  if (small.length >= LEAF) {
+    flat = small.charCodeAt(0) // reading one unit makes the engine flatten the joined string
+    head += small
+    small = ""
+  }
+  return { id: text.id, head, small, length: text.length + value.length, from: text.from, added: text.added + value }
+}
+
+/** A string that does not keep the text it was cut from alive. */
+export function detach(value: string): string {
+  const copy = " " + value
+  flat = copy.charCodeAt(0)
+  return copy.slice(1)
+}
+
+// One long string of a block: run `at`, or the text of a code block at -1. It is the first `length` units
+// of a growing text and then `loose`. Two views of the same growing text compare without reading it.
+type Lead = { at: number; id: object; length: number; loose: string; from: number; added: string }
+const leadOf = (at: number, { id, length, from, added }: Text, loose: string): Lead => ({ at, id, length, loose, from, added })
+
+type Parts = Shared<unknown> & { leads?: Lead[] }
+const parts = new WeakMap<AnswerBlock, Parts>()
+
+const childKey = (block: AnswerBlock) =>
+  block.type === "p" || block.type === "heading" || block.type === "quote" ? "runs"
+    : block.type === "table" ? "rows"
+    : block.type === "list" || block.type === "insights" || block.type === "tools" ? "items"
+    : block.type === "options" ? "options" : block.type === "context" ? "refs" : undefined
+
+function shareBlock(block: AnswerBlock, values: Parts): AnswerBlock {
+  defineShared(block, childKey(block)!, values)
+  parts.set(block, values)
+  return block
+}
+
+function partsOf(block: AnswerBlock): Parts {
+  const known = parts.get(block)
+  if (known) return known
+  const key = childKey(block)
+  return ownList(key ? (block as unknown as Record<string, unknown[]>)[key] : [])
+}
+
+/** Make a finished block immutable. The final part of a shared array is frozen when it is written. */
+export function freezeBlock(block: AnswerBlock) {
+  const shared = parts.get(block)
+  if (block.range) Object.freeze(block.range)
+  if (!shared) return freezeTree(block)
+  for (const value of shared.tail) freezeTree(value)
+  if (block.type === "table") freezeTree(block.header)
+  if (shared.leads) for (const lead of shared.leads) lead.added = ""
+  Object.freeze(block)
+}
+
+/** Forget how the text of a final block grew. */
+export function closeBlock(block: AnswerBlock) {
+  const shared = parts.get(block)
+  if (shared) shared.leads = undefined
+}
+
+export type TextDiff = { keep: number; add: string }
+
+function commonPrefix(a: string, b: string): number {
+  const length = Math.min(a.length, b.length)
+  let i = 0
+  while (i < length && a.charCodeAt(i) === b.charCodeAt(i)) i++
+  // Never split a surrogate pair.
+  if (i && i < Math.max(a.length, b.length) && a.charCodeAt(i - 1) >= 0xd800 && a.charCodeAt(i - 1) <= 0xdbff) i--
+  return i
+}
+
+/** How `b` differs from `a`, or null when they are equal. */
+function diffText(a: string, b: string, left?: Lead, right?: Lead): TextDiff | null {
+  let base = 0
+  if (left && right && left.id === right.id && left.length === right.from) {
+    base = left.length
+    a = left.loose
+    b = right.added + right.loose
+  } else if (a === b) return null
+  const keep = commonPrefix(a, b)
+  return keep === a.length && keep === b.length ? null : { keep: base + keep, add: b.slice(keep) }
+}
+
+/** `keep` children are the same. `text`: child number `keep` is the same run with another text. Null: nothing changed. */
+export type BlockDiff = { keep: number; text?: TextDiff } | null
+
+const sameRunStyle = (a: AnswerRun, b: AnswerRun) => {
+  const keys = Object.keys(a) as (keyof AnswerRun)[]
+  return keys.length === Object.keys(b).length && keys.every((key) => key === "text" || Object.is(a[key], b[key]))
+}
+
+/**
+ * Compare two versions of one block, reading only what can differ. With `adopt`, values of the new block `b` that did
+ * not change are replaced with those of `a`, so they keep their identity. Undefined: only the whole block says the change.
+ */
+export function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt = true): BlockDiff | undefined {
+  if (a === b) return null
+  if (a.type !== b.type) return undefined
+  if (a.type === "code") {
+    const other = b as typeof a
+    if (a.lang !== other.lang) return undefined
+    const text = diffText(a.text, other.text, parts.get(a)?.leads?.[0], parts.get(b)?.leads?.[0])
+    return text && { keep: 0, text }
+  }
+  if (a.type === "heading" && a.level !== (b as typeof a).level) return undefined
+  if (a.type === "list" && a.ordered !== (b as typeof a).ordered) return undefined
+  if (a.type === "table" && !sameTree(a.header, (b as typeof a).header)) return undefined
+  if (a.type === "options" && a.prompt !== (b as typeof a).prompt) return undefined
+  if (a.type === "chart" || a.type === "divider") return sameTree(a, b) ? null : undefined
+  const left = partsOf(a)
+  const right = partsOf(b)
+  const [before, after] = [sharedLength(left), sharedLength(right)]
+  const total = Math.min(before, after)
+  let keep = left.list === right.list ? Math.min(left.size, right.size) : 0
+  let text: TextDiff | null | undefined
+  for (; keep < total; keep++) {
+    const old = sharedAt(left, keep)
+    const now = sharedAt(right, keep)
+    if (old !== now) {
+      let was: Lead | undefined
+      const lead = left.leads && right.leads?.find((entry) => entry.at === keep &&
+        (was = left.leads!.find((other) => other.at === keep && other.id === entry.id)))
+      if (was) {
+        text = sameRunStyle(old as AnswerRun, now as AnswerRun)
+          ? diffText((old as AnswerRun).text, (now as AnswerRun).text, was, lead) : undefined
+        if (text !== null) break
+      } else if (!sameTree(old, now)) {
+        if (childKey(a) === "runs" && sameRunStyle(old as AnswerRun, now as AnswerRun)) {
+          text = diffText((old as AnswerRun).text, (now as AnswerRun).text)
+        }
+        break
+      }
+      if (!adopt) continue
+      if (keep < right.size) right.list[keep] = old
+      else right.tail[keep - right.size] = old
+    }
+  }
+  return keep === before && keep === after ? null : { keep, ...(text ? { text } : {}) }
+}
+
+/** The children of `block` from position `from`. */
+export function childrenFrom(block: AnswerBlock, from: number): unknown[] {
+  const values = partsOf(block)
+  const out: unknown[] = []
+  for (let i = from; i < sharedLength(values); i++) out.push(sharedAt(values, i))
+  return out
+}
+
+export function sharedFrom<T>(values: Shared<T>, from: number): T[] {
+  const out: T[] = []
+  for (let i = from; i < sharedLength(values); i++) out.push(sharedAt(values, i))
+  return out
+}
+
+/** Length of the equal start of two lists of marks. */
+export function sameMarks(a: Shared<AnswerItemMark>, b: Shared<AnswerItemMark>): number {
+  const total = Math.min(sharedLength(a), sharedLength(b))
+  let i = a.list === b.list ? Math.min(a.size, b.size) : 0
+  while (i < total && sharedAt(a, i).indent === sharedAt(b, i).indent && sharedAt(a, i).number === sharedAt(b, i).number) i++
+  return i
+}
+
+// ---- Inline text of an open paragraph ----
+
+type Inline = {
+  /** Runs whose opening and closing decisions cannot change. */
+  runs: AnswerRun[]
+  count: number
+  /** The final part of the ordinary run after them. */
+  plain: Text
+  /** The rest: it starts at or before the first opener that later text can still complete. */
+  source: Text
+  /** A long rest whose last run only gets longer while ordinary characters arrive. */
+  open?: { before: AnswerRun[]; last: AnswerRun; text: Text; streaming: boolean; lead?: Lead }
+}
+
+const newInline = (): Inline => ({ runs: [], count: 0, plain: newText(), source: newText() })
+
+// Places where a cut would hide a bracket that a pending label or destination still needs: [start, end).
+function openBrackets(text: string, out: Span[]) {
+  let from = -1
+  let open = -1
+  let destination = false
+  for (let i = text.indexOf("["); i >= 0 && i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    if ((ch !== 91 && ch !== 93 && ch !== 41) || escapedDelimiter(text, i)) continue
+    if (ch === 91) {
+      if (from < 0) from = i
+      open = i
+    } else if (ch === 93) {
+      if (open < 0 || i + 1 === text.length) continue
+      open = -1
+      if (text.charCodeAt(i + 1) === 40) destination = true
+      if (destination) continue
+      out.push({ start: from, end: i + 1 })
+      from = -1
+    } else if (destination) {
+      destination = false
+      out.push({ start: from, end: i + 1 })
+      from = open
+    }
+  }
+  if (from >= 0) out.push({ start: from, end: Infinity })
+}
+
+/**
+ * How much of `source` is final: `count` runs that end at `last`, and ordinary text up to `end`. The full parse is
+ * the judge: reading the rest alone must give what the whole text gives. Two units stay back, because a marker
+ * looks at the scalar before it, and a run of backslashes is never cut.
+ */
+function decideInline(source: string, math: boolean, runs: AnswerRun[]): { count: number; last: number; end: number } {
+  const decided: Decisions = { spans: [], open: source.length, healed: [] }
+  scanInline(source, math, runs, -1, false, decided)
+  const { spans, healed: blocked } = decided
+  if (source.includes("[")) openBrackets(source, blocked)
+  let spanLimit = decided.open
+  let textLimit = decided.open - 2
+  let n = spans.length
+  for (;;) {
+    while (n && spans[n - 1].end > spanLimit) n--
+    const last = n ? spans[n - 1].end : 0
+    let end = Math.max(last, n < spans.length ? Math.min(textLimit, spans[n].start - 2) : textLimit)
+    while (end > last && source.charCodeAt(end - 1) === 92) end--
+    let inside: Span | undefined
+    for (let i = blocked.length - 1; i >= 0 && !inside; i--) {
+      if (blocked[i].start < end && end < blocked[i].end) inside = blocked[i]
+    }
+    if (inside) {
+      spanLimit = textLimit = inside.start
+      continue
+    }
+    let count = 0
+    for (let i = 0, at = 0; i < n; i++) {
+      count += spans[i].start > at ? 2 : 1
+      at = spans[i].end
+    }
+    return { count, last, end }
+  }
+}
+
+/** Add text to an open paragraph. The old state stays valid. */
+function growInline(state: Inline, add: string, math: boolean): { inline: Inline; closed?: Lead } {
+  const plain = settled(state.plain)
+  const open = state.open && { ...state.open, text: settled(state.open.text) }
+  if (!add) return { inline: { ...state, plain, open } }
+  if (open && !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add)) {
+    open.text = grow(open.text, add)
+    return { inline: { ...state, plain, open, source: grow(state.source, add) } }
+  }
+  const source = textOf(state.source) + add
+  const matched: AnswerRun[] = []
+  const { count, last, end } = decideInline(source, math, matched)
+  const rest = newText(source.slice(end))
+  if (!count) return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest } }
+  matched.length = count
+  let closed: Lead | undefined
+  if (plain.length) {
+    const first = matched[0]
+    closed = leadOf(state.count, plain, isPlain(first) ? first.text : "")
+    if (isPlain(first)) first.text = textOf(plain) + first.text
+    else matched.unshift({ text: textOf(plain) })
+  }
+  // A step that failed can have left values after `count`. No view shows them.
+  state.runs.length = state.count
+  for (const run of matched) state.runs.push(Object.freeze(run))
+  return {
+    inline: { runs: state.runs, count: state.runs.length, plain: newText(source.slice(last, end)), source: rest },
+    closed,
+  }
+}
+
+/** The runs after the final ones, as they look now. `extra` is text that a later update can still take back. */
+function viewInline(state: Inline, extra: string, streaming: boolean, math: boolean, closed?: Lead): Parts {
+  const { runs, count, plain, open } = state
+  const leads: Lead[] = closed ? [closed] : []
+  if (open && !extra && open.streaming === streaming) {
+    if (open.lead) leads.push(open.lead)
+    leads.push(leadOf(count + open.before.length, open.text, ""))
+    return { list: runs, size: count, tail: [...open.before, { ...open.last, text: textOf(open.text) }], leads }
+  }
+  const source = textOf(state.source) + extra
+  const hasPrefix = count > 0 || plain.length > 0
+  const end: InlineEnd = { endsOpen: false }
+  const tail = source || !hasPrefix ? parseInlineRuns(source, streaming, math, hasPrefix, end) : []
+  let lead: Lead | undefined
+  if (plain.length) {
+    const first = tail[0]
+    lead = leadOf(count, plain, first && isPlain(first) ? first.text : "")
+    leads.push(lead)
+    if (first && isPlain(first)) first.text = textOf(plain) + first.text
+    else tail.unshift({ text: textOf(plain) })
+  }
+  // Without this, text after an opener that never closes would be scanned again for each update.
+  if (!extra && end.endsOpen && source.length >= 64 && !/[`*[\]()\\$]$/.test(source)) {
+    const last = tail[tail.length - 1]
+    state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
+      lead: tail.length > 1 && lead ? settledLead(lead) : undefined }
+    leads.push(leadOf(count + tail.length - 1, state.open.text, ""))
+  }
+  return { list: runs, size: count, tail, leads }
+}
+
+const settledLead = (lead: Lead): Lead => ({ ...lead, from: lead.length, added: "" })
+
+// ---- Checkpoints inside one open block ----
+
+type Position = {
+  /** Offset and line where the block starts. */
+  at: number
+  line: number
+  indent: number
+  /** Offset of `pending`: source that the next update reads again. */
+  next: number
+  pending: string
+}
+
+type RowCache = Position & {
+  kind: "table" | "list"
+  /** Header and separator line of a table. */
+  leader: string
+  /** Complete rows or items before `pending`. */
+  values: unknown[]
+  marks: AnswerItemMark[]
+  count: number
+}
+
+type ProseCache = Position & {
+  kind: "p" | "quote"
+  inline: Inline
+  /** Text exists, so a space joins the next line. */
+  started: boolean
+  /** White space of a quote that shows only when text follows it. */
+  gap: string
+  /** `pending` goes on with a line that is known to be text. */
+  inside: boolean
+  linePipe: boolean
+  /** The line before has a pipe, so a separator line makes it a table header. */
+  pipe: boolean
+  /** Complete lines before `pending`. */
+  lines: number
+  /** Offset where the last line with text ends. */
+  end: number
+}
+
+type FenceCache = Position & {
+  kind: "fence"
+  fence: FenceInfo
+  /** `text`: one string. `json`: one value. `lines`: one entry for each line. `unknown`: insights with no text yet. */
+  mode: "text" | "json" | "lines" | "unknown"
+  inside: boolean
+  lines: number
+  /** The body without the newlines at its end; they wait in `gap`. Not kept once an entry is valid. */
+  text: Text
+  gap: string
+  /** The body has more than white space. */
+  solid: boolean
+  json: JSONEnd
+  read?: Structured | null
+  entries: unknown[]
+  count: number
+  recommended: boolean
+  dropped: number
+  withheld: number
+}
+
+type Cache = RowCache | ProseCache | FenceCache
+
+/**
+ * The block goes on (`cache`), or it ended: `rest` is source after it that nobody read yet, and `region` is
+ * source after the last boundary that the output already has.
+ */
+type Extended = { cache?: Cache; rest?: { text: string; offset: number; line: number }; region?: string }
+
+type Update = {
+  g: Grammar
+  /** Nothing follows. Then no shared array may grow, because the document can still go back to the state before. */
+  final: boolean
+  out: Reader & { settle: NonNullable<Reader["settle"]> }
+  /** Start of the open region: the last boundary. */
+  start: number
+  line: number
+  stopped: boolean
+  /** Offset of an open context fence that `readBlocks` left to its cache, or -1. */
+  context: number
+  work: number
+}
+
+function emitBlock({ g, out }: Update, block: AnswerBlock, at: Position, end: number, endLine: number, more?: Partial<BlockFacts>) {
+  if (g.ranges) attachRange(block, at.at, at.line, end, endLine)
+  if (g.document) out.facts.push({ start: at.at, indent: at.indent, dropped: 0, ...more })
+  out.blocks.push(block)
+}
+
+// Reuse the regular grammar on the true table header and the last complete
+// row/item (still subject to healing and table lookahead) plus new input.
+function extendRows(cache: RowCache, input: string, update: Update): Extended | undefined {
+  const { g, out } = update
+  const pending = cache.pending + input
+  if (cache.kind === "list") {
+    // The last item can still become a table header, or text when a line break character arrives.
+    // Leave both to a read of the whole region, before any host callback runs.
+    const first = lineAt(pending, 0)
+    if (!itemMarker(first.trim())) return
+    if (first.length < pending.length && first.includes("|") && TABLE_SEP_RE.test(lineAt(pending, first.length + 1).trim())) return
+  }
+  const text = cache.leader + pending
+  const shift = cache.next - cache.leader.length
+  const base = out.blocks.length
+  const withheld = out.withheld
+  let ended = false
+  const window: Reader = {
+    blocks: out.blocks, facts: out.facts, withheld: 0, context: out.context,
+    settle(offset, line, v1) {
+      // The first block goes on: it does not start here.
+      if (out.blocks.length === base) return false
+      ended = true
+      out.withheld = withheld + window.withheld
+      return out.settle(offset, line, v1)
+    },
+  }
+  readBlocks(text, g, window, shift, cache.line + cache.count)
+  out.withheld = withheld + window.withheld
+  update.work += text.length
+  const block = out.blocks[base] as Extract<AnswerBlock, { type: "list" | "table" }>
+  if (block.range) {
+    block.range.startLine = cache.line
+    block.range.startOffset = cache.at
+  }
+  const facts = out.facts[base]
+  if (facts) facts.start = cache.at
+  const values: unknown[] = block.type === "list" ? block.items : block.rows
+  let cut = cache.leader.length
+  let take = 0
+  if (!ended && !update.final) {
+    while (take < values.length - 1) {
+      const next = text.indexOf("\n", cut)
+      if (next < 0) break
+      cut = next + 1
+      take++
+    }
+    // A step that failed can have left values after `count`. No view shows them.
+    cache.values.length = cache.marks.length = cache.count
+    for (let i = 0; i < take; i++) {
+      freezeTree(values[i])
+      cache.values.push(values[i])
+      if (facts?.marks) cache.marks.push(facts.marks.tail[i])
+    }
+  }
+  const size = cache.count + take
+  if (facts?.marks) facts.marks = { list: cache.marks, size, tail: facts.marks.tail.slice(take) }
+  shareBlock(block, { list: cache.values, size, tail: values.slice(take) })
+  if (ended) return { region: text.slice(update.start - shift) }
+  return { cache: { ...cache, count: size, next: shift + cut, pending: text.slice(cut) } }
+}
+
+const lineAt = (text: string, start: number) => {
+  const end = text.indexOf("\n", start)
+  return end < 0 ? text.slice(start) : text.slice(start, end)
+}
+
+// One paragraph or quote. Complete lines and text after the start of a line are read once.
+function extendProse(cache: ProseCache, input: string, update: Update): Extended | undefined {
+  const { g, out, final } = update
+  const text = cache.pending + input
+  const { next: base, kind } = cache
+  let { started, gap, inside, linePipe, pipe, lines, end } = cache
+  let endLine = cache.line + lines - (inside || !lines ? 0 : 1)
+  let add = ""
+  // Text of an unfinished line that can still start another block, and where the paragraph ends without it.
+  let extra = ""
+  let known: number | undefined
+  let at = 0
+  let ended: "blank" | "block" | "unfinished" | undefined
+  for (;;) {
+    const newline = text.indexOf("\n", at)
+    const complete = newline >= 0
+    let stop = complete ? newline : text.length
+    if (complete && stop > at && text.charCodeAt(stop - 1) === 13) stop--
+    const raw = text.slice(at, stop)
+    if (inside) {
+      const value = raw.trimEnd()
+      if (value && kind === "quote" && BREAK.test(value)) return
+      add += value
+      linePipe ||= value.includes("|")
+      end = base + stop
+      endLine = cache.line + lines
+      if (!complete) {
+        at += value.length
+        break
+      }
+    } else {
+      const value = raw.trim()
+      if (!value) {
+        if (complete) ended = "blank"
+        break
+      }
+      if (pipe && TABLE_SEP_RE.test(value)) return
+      const quote = kind === "quote" ? QUOTE_RE.exec(value) : null
+      if (kind === "quote" ? !quote : started && startsBlock(value, complete, g)) {
+        ended = complete ? "block" : "unfinished"
+        break
+      }
+      const before = end
+      end = base + stop
+      endLine = cache.line + lines
+      if (quote) {
+        // White space after the marker still belongs to it when more text arrives.
+        if (!complete && value === ">") break
+        const core = quote[1].trimStart()
+        gap += (lines ? " " : "") + quote[1].slice(0, quote[1].length - core.length)
+        if (core) {
+          add += (started ? gap : "") + core
+          gap = ""
+          started = true
+        }
+        linePipe = !lines && value.includes("|")
+      } else {
+        const joined = (started ? " " : "") + value
+        if (!complete && started && isUndecided(value, pipe, g)) {
+          extra = joined
+          known = before
+          break
+        }
+        add += joined
+        started = true
+        linePipe = value.includes("|")
+      }
+      if (!complete) {
+        inside = true
+        at += raw.trimEnd().length
+        break
+      }
+    }
+    inside = false
+    pipe = linePipe
+    linePipe = false
+    lines++
+    at = newline + 1
+  }
+  update.work += cache.inline.source.length + (ended === "blank" || ended === "block" ? at : text.length)
+  const math = g.document
+  const { inline, closed }: { inline: Inline; closed?: Lead } = final ? { inline: cache.inline } : growInline(cache.inline, add, math)
+  const view = viewInline(inline, final ? add + extra : extra, g.streaming && !ended, math, closed)
+  emitBlock(update, shareBlock({ type: kind } as AnswerBlock, view), cache, end, endLine)
+  if (ended === "blank" || ended === "block") {
+    const start = ended === "blank" ? text.indexOf("\n", at) + 1 : at
+    const line = cache.line + lines + (ended === "blank" ? 1 : 0)
+    if (out.settle(base + start, line, ended === "blank")) return {}
+    return { rest: { text: text.slice(start), offset: base + start, line } }
+  }
+  const pending = text.slice(at)
+  if (ended) readBlocks(pending, g, out, base + at, cache.line + lines)
+  return { cache: { ...cache, inline, started, gap, inside, linePipe, pipe, lines, end: known ?? end, next: base + at, pending } }
+}
+
+/** Finds the end of one JSON value without a parse, so an open chart is parsed once and not for each update. */
+type JSONEnd = { depth: number; string: boolean; escaped: boolean; complete: boolean
+  /** It can never be JSON, for example because more text follows a complete value. */
+  failed: boolean }
+
+function scanJSON(state: JSONEnd, text: string, space: RegExp): JSONEnd {
+  let { depth, string, escaped, complete, failed } = state
+  for (let i = 0; i < text.length && !failed; i++) {
+    const ch = text.charCodeAt(i)
+    if (string) {
+      if (escaped) escaped = false
+      else if (ch === 92) escaped = true
+      else if (ch === 34) string = false
+    } else if (ch === 32 || ch === 10 || ch === 13 || ch === 9) continue
+    else if (complete || (depth === 0 && ch !== 123 && ch !== 91)) failed = !space.test(text[i])
+    else if (ch === 34) string = true
+    else if (ch === 123 || ch === 91) depth++
+    else if (ch === 125 || ch === 93) complete = --depth === 0
+  }
+  return { depth, string, escaped, complete, failed }
+}
+
+// A chart allows JSON white space around its value. Insights are trimmed first, as 0.1.0 does.
+const jsonSpace = (tag: string) => (tag === "chart" ? /[ \t\r\n]/ : /\s/)
+
+function readEntry(tag: string, line: string, g: Grammar): unknown {
+  if (tag === "context") {
+    const id = withoutBullet(line)
+    if (!id && g.document) return undefined
+    return g.accept(id) ? id : null
+  }
+  if (!line.trim()) return undefined
+  return tag === "options" ? parseOptionLine(line.trim()) : tag === "tools" ? parseToolLine(line.trim()) : parseInsightLine(line)
+}
+
+function extendFence(cache: FenceCache, input: string, update: Update): Extended | undefined {
+  const { g, out, final } = update
+  const { fence, next: base } = cache
+  const { tag, width } = fence
+  const text = cache.pending + input
+  const state = { ...cache, text: settled(cache.text) }
+  const read = (line: string, entries: unknown[], to: { dropped: number; withheld: number; recommended: boolean }) => {
+    let entry = readEntry(tag, line, g)
+    if (entry === undefined) return
+    if (entry === null) {
+      if (tag === "context") to.withheld++
+      else to.dropped++
+      return
+    }
+    if (tag === "options" && (entry as AnswerOption).recommended) {
+      if (to.recommended) entry = unrecommended(entry as AnswerOption)
+      to.recommended = true
+    }
+    entries.push(entry)
+  }
+  // Entries of the complete lines in this update. They join the shared array after every host callback has returned.
+  const entries: unknown[] = []
+  let at = 0
+  let newline = -1
+  let closer: string | undefined
+  for (;;) {
+    newline = text.indexOf("\n", at)
+    const complete = newline >= 0
+    let raw = text.slice(at, complete ? newline : text.length)
+    if (complete && raw.endsWith("\r")) raw = raw.slice(0, -1)
+    const line = raw.trim()
+    if (!state.inside) {
+      if (width ? closesFence(raw, width, g.legacyFences) : closesFormula(line)) {
+        closer = raw
+        break
+      }
+      if (state.mode === "unknown" && line) state.mode = line[0] === "[" || line[0] === "{" ? "json" : "lines"
+      if (!complete && (state.mode === "lines" || (width ? /^`*$/ : /^[$\\]?$/).test(line))) break
+    }
+    state.solid ||= !!line
+    if (state.mode === "lines") read(raw, entries, state)
+    // Half a CRLF waits.
+    const value = !complete && raw.endsWith("\r") ? raw.slice(0, -1) : raw
+    if (state.mode === "lines" && (state.count || entries.length || tag === "context" || !g.document)) {
+      state.text = newText()
+      state.gap = ""
+    } else {
+      if (value) {
+        state.text = grow(state.text, state.gap + value)
+        state.gap = ""
+        if (state.mode === "json") state.json = scanJSON(state.json, value, jsonSpace(tag))
+      }
+      if (complete) state.gap += "\n"
+    }
+    state.inside = !complete
+    if (!complete) {
+      at += value.length
+      break
+    }
+    state.lines++
+    at = newline + 1
+  }
+  const closed = closer !== undefined
+  update.work += closed ? at + closer!.length : text.length
+  const pending = closed ? "" : text.slice(at)
+  // The last newline before a closer ends the last line; it is not part of the body.
+  const gap = closed ? state.gap.slice(0, -1) : state.gap + pending
+  let block: AnswerBlock | null = null
+  let { dropped, withheld } = state
+  if (state.mode === "json") {
+    if (state.json.complete && !state.json.failed) {
+      if (state.read === undefined) {
+        const source = textOf(state.text)
+        state.read = tag === "chart" ? readChart(source, g) : readInsightsJSON(source.trim(), g)
+      }
+      if (state.read && !scanJSON(state.json, pending, jsonSpace(tag)).failed) {
+        block = g.ranges ? cloneAnswerBlock(state.read.block) : state.read.block
+        dropped = state.read.dropped
+      }
+    }
+  } else if (state.mode === "lines") {
+    // The unfinished line is an entry for now.
+    const provisional: unknown[] = []
+    if (!closed) {
+      const look = { dropped, withheld, recommended: state.recommended }
+      read(pending, provisional, look)
+      ;({ dropped, withheld } = look)
+    }
+    if (state.count + entries.length + provisional.length) {
+      let tail = [...entries, ...provisional]
+      if (!final) {
+        for (const entry of entries) freezeTree(entry)
+        // A step that failed can have left entries after `count`. No view shows them.
+        state.entries.length = state.count
+        for (const entry of entries) state.entries.push(entry)
+        state.count += entries.length
+        tail = provisional
+      }
+      block = shareBlock({ type: tag } as AnswerBlock, { list: state.entries, size: state.count, tail })
+    }
+  } else if (closed && g.fences) block = customFence(g, fence.token, textOf(state.text) + gap)
+  // Schema v1 output documents the drop of an invalid special fence. A document shows its text.
+  const readable = !isBuiltIn(tag) || tag === "chart" || (g.document && tag !== "context" && (state.solid || !!pending.trim()))
+  if (!block && readable) {
+    dropped = 0
+    const loose = tag !== "chart" && /^\n*$/.test(gap) ? "" : gap
+    const value = textOf(state.text) + loose
+    block = tag === "chart" ? { type: "code", lang: "chart", text: value }
+      : { type: "code", text: value, lang: isBuiltIn(tag) ? tag : fence.lang }
+    parts.set(block, { list: [], size: 0, tail: [], leads: [leadOf(-1, state.text, loose)] })
+  }
+  const line = cache.line + 1 + state.lines
+  if (block) {
+    const end = base + (closer === undefined ? text.length : at + closer.length)
+    emitBlock(update, block, cache, end, line, g.document ? { info: infoFact(fence, block), dropped } : undefined)
+  }
+  out.withheld += withheld
+  if (closed && newline >= 0) {
+    const start = newline + 1
+    if (out.settle(base + start, line + 1, true)) return {}
+    return { rest: { text: text.slice(start), offset: base + start, line: line + 1 } }
+  }
+  return { cache: { ...state, next: base + at, pending: text.slice(at) } }
+}
+
+function extend(cache: Cache, input: string, update: Update): Extended | undefined {
+  switch (cache.kind) {
+    case "table": case "list": return extendRows(cache, input, update)
+    case "p": case "quote": return extendProse(cache, input, update)
+    case "fence": return extendFence(cache, input, update)
+  }
+}
+
+// ---- The hold rule ----
+
+const HOLD = 1024 // A longer line is shown at once, except a context ID.
+// A line that only starts something: bullet, number, heading marks, backticks, formula, divider, task box, quote or callout.
+const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/
+
+/** Decides how much of an unfinished answer has a meaning that is settled enough to show. Reads each complete line once. */
+type Hold = {
+  /** Open fence: its backticks, and whether its lines are context IDs. */
+  width: number
+  context: boolean
+  math: boolean
+  table: boolean
+  /** The line before has a pipe. `header` is its offset when it can only be shown with the next line, or -1. */
+  pipe: boolean
+  header: number
+  /** Offset of the unfinished line, and its text. A long ordinary line keeps only `linePipe`. */
+  line: number
+  text: string
+  long: boolean
+  linePipe: boolean
+  /** Offset of the first unit that is not shown, and the text from there. */
+  shown: number
+  held: string
+}
+
+const newHold = (offset: number): Hold => ({
+  width: 0, context: false, math: false, table: false, pipe: false, header: -1,
+  line: offset, text: "", long: false, linePipe: false, shown: offset, held: "",
+})
+
+function holdLine(hold: Hold, raw: string) {
+  const line = raw.trim()
+  if (hold.width) {
+    if (line.length >= hold.width && /^`+$/.test(line)) {
+      hold.width = 0
+      hold.context = hold.pipe = false
+    }
+    return
+  }
+  if (hold.math) {
+    if (closesFormula(line)) hold.math = hold.pipe = false
+    return
+  }
+  const width = fenceWidth(line, false)
+  if (width || opensFormula(line)) {
+    hold.width = width
+    hold.math = !width
+    hold.context = width > 0 && readFenceInfo(line, width).tag === "context"
+    hold.table = false
+    hold.header = -1
+    return
+  }
+  const pipe = line.includes("|")
+  if (hold.table && pipe) return
+  if (!hold.table && hold.pipe && TABLE_SEP_RE.test(line)) {
+    hold.table = true
+    hold.pipe = false
+    hold.header = -1
+    return
+  }
+  hold.table = false
+  hold.pipe = pipe
+  hold.header = pipe && raw.length <= HOLD && line[0] === "|" ? hold.line : -1
+}
+
+// Where the shown text ends, for the unfinished last line `raw`.
+function holdEnd(hold: Hold, raw: string, end: number): number {
+  if (hold.context) return hold.line
+  if (hold.long || raw.length > HOLD) return end
+  const line = raw.trim()
+  if (hold.width) return /^`*$/.test(line) ? hold.line : end
+  if (hold.math) return /^(?:\$\$?|\\\]?)?$/.test(line) ? hold.line : end
+  if (fenceWidth(line, false)) return hold.line
+  if (hold.table && line.includes("|")) return end
+  if (!hold.table && hold.pipe && /^[|:\- \t]*$/.test(line)) return hold.header >= 0 ? hold.header : hold.line
+  return !line || line[0] === "|" || STARTS.test(line) ? hold.line : end
+}
+
+/** Add source. Returns the new state and the text that becomes visible. */
+function advanceHold(before: Hold, input: string): { hold: Hold; visible: string } {
+  const hold = { ...before }
+  const total = hold.shown + hold.held.length + input.length
+  for (let at = 0; ;) {
+    const newline = input.indexOf("\n", at)
+    const piece = input.slice(at, newline < 0 ? input.length : newline)
+    if (hold.long) hold.linePipe ||= piece.includes("|")
+    else hold.text += piece
+    if (newline < 0) break
+    if (hold.long) {
+      if (!hold.width && !hold.math && !(hold.table && hold.linePipe)) {
+        hold.table = false
+        hold.pipe = hold.linePipe
+        hold.header = -1
+      }
+    } else holdLine(hold, hold.text)
+    at = newline + 1
+    hold.line = total - input.length + at
+    hold.text = ""
+    hold.long = hold.linePipe = false
+  }
+  // Only a line that starts with one of these can still be a fence, a formula, a separator or a closer.
+  if (!hold.long && hold.text.length > HOLD && /^\s*[^\s`|:\-$\\]/.test(hold.text)) {
+    hold.long = true
+    hold.linePipe = hold.text.includes("|")
+    hold.text = ""
+  }
+  // A CR can be half of a CRLF.
+  const half = (input || hold.held).endsWith("\r")
+  const end = holdEnd(hold, half && !hold.long ? hold.text.slice(0, -1) : hold.text, half ? total - 1 : total)
+  const held = hold.held + input
+  const visible = held.slice(0, end - hold.shown)
+  hold.held = held.slice(visible.length)
+  hold.shown = end
+  return { hold, visible }
+}
+
+// ---- The engine ----
+
+// One record for each settled boundary: offset, blocks before it (doubled, plus 1 when 0.1.0 counts the boundary)
+// and rejected references before it. The arrays only grow; `size` says how much belongs to this state.
+type Boundaries = { offsets: number[]; counts: number[]; withheld: number[]; size: number }
+
+/** Everything the engine knows after an update. A state is never changed, so a failed update leaves no trace. */
+export type State = {
+  all: Text
+  hold: Hold | undefined
+  /** The open region: everything after the last settled boundary. */
+  start: number
+  line: number
+  /** Its source, while it has no cache. */
+  region: string
+  cache: Cache | undefined
+  /** Final blocks before it, and the last boundary that 0.1.0 counts. */
+  count: number
+  v1: { count: number; end: number }
+  boundaries: Boundaries
+  /** Rejected references before the region, and in it. */
+  withheld: number
+  openWithheld: number
+}
+
+export type Step = Reading & {
+  state: State
+  /** The first `finals` blocks are final. The rest is the open region. */
+  finals: number
+  /** Units read to make this step. */
+  work: number
+  stopped: boolean
+}
+
+export const newState = (g: Grammar): State => ({
+  all: newText(), hold: provisional(g) ? newHold(0) : undefined, start: 0, line: 1, region: "", cache: undefined,
+  count: 0, v1: { count: 0, end: 0 }, boundaries: { offsets: [], counts: [], withheld: [], size: 0 }, withheld: 0, openWithheld: 0,
+})
+
+/** A region shorter than this is read again in full. That is as fast, and it needs no checkpoint. */
+const SMALL = 512
+
+const position = (text: string, at: number, line: number): Position => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" })
+
+/** Make a checkpoint for the block that starts `text`, when it has one of the shapes that can go on for long. */
+function openCache(text: string, offset: number, line: number, g: Grammar): { cache: Cache; rest: string } | undefined {
+  const newline = text.indexOf("\n")
+  const complete = newline >= 0
+  const first = (complete ? text.slice(0, newline) : text).trim()
+  if (!first) return
+  const width = fenceWidth(first, g.legacyFences)
+  if (width || (g.document && complete && opensFormula(first))) {
+    if (!complete) return
+    const fence = width ? readFenceInfo(first, width) : FORMULA
+    if (text.length < SMALL && fence.tag !== "context") return
+    return {
+      cache: { ...position(text, offset, line), next: offset + newline + 1, kind: "fence", fence,
+        mode: fence.tag === "chart" ? "json" : fence.tag === "insights" ? "unknown" : isBuiltIn(fence.tag) ? "lines" : "text",
+        inside: false, lines: 0, text: newText(), gap: "", solid: false,
+        json: { depth: 0, string: false, escaped: false, complete: false, failed: false },
+        entries: [], count: 0, recommended: false, dropped: 0, withheld: 0 },
+      rest: text.slice(newline + 1),
+    }
+  }
+  if (text.length < SMALL) return
+  const rows = (kind: "table" | "list", leader: string) => ({
+    cache: { ...position(text, offset, line), next: offset + leader.length, kind, leader, values: [], marks: [], count: 0 },
+    rest: text.slice(leader.length),
+  })
+  if (complete && first.includes("|")) {
+    const end = text.indexOf("\n", newline + 1)
+    if (TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) return end < 0 ? undefined : rows("table", text.slice(0, end + 1))
+  }
+  const quote = QUOTE_RE.test(first)
+  if (!quote) {
+    if (isDivider(first)) return
+    if (itemMarker(first)) return rows("list", "")
+    if (first.startsWith("**")) {
+      // All of the paragraph can still be one bold line, which is a heading.
+      const start = text.indexOf("**") + 2
+      const star = text.indexOf("*", start)
+      if (star < 0 || (star > start && /^\*?:?\s*$/.test(text.slice(star + 1)))) return
+    } else if (/^#{1,3}$/.test(first) || startsBlock(first, complete, g) || (!complete && isUndecided(first, false, g))) return
+  }
+  return {
+    cache: { ...position(text, offset, line), kind: quote ? "quote" : "p", inline: newInline(), started: false, gap: "",
+      inside: false, linePipe: false, pipe: false, lines: 0, end: offset },
+    rest: text,
+  }
+}
+
+/** Read `input` after `state`. `stop` can end the step at a settled boundary; the rest of the input is then not read. */
+export function advance(state: State, input: string, g: Grammar, final = false, stop?: (offset: number) => boolean): Step {
+  let hold = state.hold
+  let visible = input
+  if (hold) {
+    if (final) visible = hold.held + input
+    else ({ hold, visible } = advanceHold(hold, input))
+  }
+  const { boundaries } = state
+  boundaries.offsets.length = boundaries.counts.length = boundaries.withheld.length = boundaries.size
+  let last = boundaries.size ? boundaries.offsets[boundaries.size - 1] : 0
+  let finals = 0
+  let withheld = 0
+  let v1 = state.v1
+  const update: Update = {
+    g, final, start: state.start, line: state.line, stopped: false, context: -1, work: 0,
+    out: {
+      ...reading(),
+      settle(offset, line, isV1) {
+        finals = update.out.blocks.length
+        withheld = update.out.withheld
+        const count = state.count + finals
+        if (offset > last) {
+          boundaries.offsets.push(offset)
+          boundaries.counts.push(count * 2 + (isV1 ? 1 : 0))
+          if (g.document) boundaries.withheld.push(state.withheld + withheld)
+          last = offset
+        }
+        if (isV1) v1 = { count, end: offset }
+        update.start = offset
+        update.line = line
+        return (update.stopped = stop?.(offset) === true)
+      },
+      context: final ? undefined : (offset) => { update.context = offset },
+    },
+  }
+  const { out } = update
+  let cache: Cache | undefined
+  let region = ""
+
+  // Give the open region a checkpoint, so that the next update reads only its own text.
+  const keep = (text: string, tried: boolean) => {
+    region = text
+    if (final || tried || text.length < SMALL) return
+    const opened = openCache(text, update.start, update.line, g)
+    if (!opened) return
+    const blocks = out.blocks.splice(finals)
+    const facts = out.facts.splice(finals)
+    const before = out.withheld
+    out.withheld = withheld
+    const next = extend(opened.cache, opened.rest, update)
+    if (next?.cache) {
+      cache = next.cache
+      region = ""
+    } else {
+      out.blocks.length = finals
+      out.blocks.push(...blocks)
+      if (g.document) {
+        out.facts.length = finals
+        out.facts.push(...facts)
+      }
+      out.withheld = before
+    }
+  }
+  const readAll = (text: string, offset: number, line: number, tried = false) => {
+    readBlocks(text, g, out, offset, line)
+    update.work += text.length
+    if (update.stopped) return
+    if (update.context >= 0) {
+      const opened = openCache(text.slice(update.context - offset), update.context, update.line, g)!
+      cache = extend(opened.cache, opened.rest, update)!.cache
+    } else keep(text.slice(update.start - offset), tried && update.start === offset)
+  }
+  const follow = (next: Extended) => {
+    cache = next.cache
+    if (update.stopped) return
+    if (next.rest) readAll(next.rest.text, next.rest.offset, next.rest.line)
+    else if (update.context >= 0) {
+      const text = next.region!
+      const opened = openCache(text.slice(update.context - update.start), update.context, update.line, g)!
+      cache = extend(opened.cache, opened.rest, update)!.cache
+    } else if (next.region !== undefined) keep(next.region, false)
+  }
+
+  let next: Extended | undefined
+  if (state.cache) next = extend(state.cache, visible, update)
+  if (next) follow(next)
+  else {
+    const text = state.cache
+      ? textOf(state.all).slice(state.start, state.cache.next + state.cache.pending.length) + visible
+      : state.region + visible
+    const opened = text ? openCache(text, state.start, state.line, g) : undefined
+    next = opened && extend(opened.cache, opened.rest, update)
+    if (next) follow(next)
+    else if (text) readAll(text, state.start, state.line, true)
+  }
+  return {
+    blocks: out.blocks, facts: out.facts, withheld: state.withheld + out.withheld, finals, work: update.work, stopped: update.stopped,
+    state: {
+      all: { ...grow(state.all, input), added: "" }, hold, start: update.start, line: update.line, region, cache,
+      count: state.count + finals, v1, boundaries: { ...boundaries, size: boundaries.offsets.length },
+      withheld: state.withheld + withheld, openWithheld: out.withheld - withheld,
+    },
+  }
+}
+
+// ---- Full text ----
+
+/** The text after what `state` has read, or undefined when `text` does not start with it. */
+export function continuation(state: State, text: string): string | undefined {
+  const { head, small, length } = state.all
+  if (text.length < length || text.slice(0, head.length) !== head || text.slice(head.length, length) !== small) return undefined
+  return detach(text.slice(length))
+}
+
+function samePrefix(a: string, b: string): number {
+  const length = Math.min(a.length, b.length)
+  let i = 0
+  while (i + LEAF <= length && a.slice(i, i + LEAF) === b.slice(i, i + LEAF)) i += LEAF
+  while (i < length && a.charCodeAt(i) === b.charCodeAt(i)) i++
+  return i
+}
+
+function sameSuffix(a: string, b: string, prefix: number): number {
+  const length = Math.min(a.length, b.length) - prefix
+  let i = 0
+  while (i + LEAF <= length && a.slice(a.length - i - LEAF, a.length - i) === b.slice(b.length - i - LEAF, b.length - i)) i += LEAF
+  while (i < length && a.charCodeAt(a.length - i - 1) === b.charCodeAt(b.length - i - 1)) i++
+  return i
+}
+
+export type Rewrite = Reading & {
+  state: State
+  /** Blocks before the change that stay. */
+  kept: number
+  finals: number
+  /** Position of the first old block that follows `blocks`, or -1 when `blocks` reaches the end of the text. */
+  resume: number
+  /** Units that the old and the new text share at the start. */
+  prefix: number
+  work: number
+}
+
+/**
+ * Read `text` in place of the text of `state`. Starts at the last settled boundary before the first difference,
+ * and stops at the first new boundary in the common end that was a boundary before: the old blocks go on from there.
+ */
+export function rewrite(old: State, text: string, g: Grammar): Rewrite {
+  const before = textOf(old.all)
+  const prefix = samePrefix(before, text)
+  const suffix = sameSuffix(before, text, prefix)
+  const { offsets, counts, withheld, size } = old.boundaries
+  // A boundary at the start of a block is proved by that first line, and by the next one when it can be a table.
+  const isProved = (i: number) => {
+    if (offsets[i] > prefix) return false
+    if (counts[i] % 2) return true
+    const first = before.indexOf("\n", offsets[i])
+    const pipe = before.indexOf("|", offsets[i])
+    const end = first >= 0 && pipe >= 0 && pipe < first ? before.indexOf("\n", first + 1) : first
+    return end >= 0 && end < prefix
+  }
+  let known = size
+  while (known && !isProved(known - 1)) known--
+  let lastV1 = known
+  while (lastV1 && counts[lastV1 - 1] % 2 === 0) lastV1--
+  const start = known ? offsets[known - 1] : 0
+  const kept = known ? counts[known - 1] >> 1 : 0
+  let line = 1
+  if (g.ranges) for (let i = text.indexOf("\n"); i >= 0 && i < start; i = text.indexOf("\n", i + 1)) line++
+  let state: State = {
+    ...newState(g), all: newText(text.slice(0, start)), hold: old.hold && newHold(start), start, line, count: kept,
+    v1: lastV1 ? { count: counts[lastV1 - 1] >> 1, end: offsets[lastV1 - 1] } : { count: 0, end: 0 },
+    boundaries: { offsets: offsets.slice(0, known), counts: counts.slice(0, known), withheld: withheld.slice(0, known), size: known },
+    withheld: known && g.document ? withheld[known - 1] : 0,
+  }
+
+  const shift = text.length - before.length
+  let resume = -1 // number of old boundaries at or before the place where the old blocks go on
+  const isOld = (offset: number) => {
+    const was = offset - shift
+    // Source ranges move with the text, so blocks that have them are read again.
+    if (g.ranges || offset < text.length - suffix || was < 0) return false
+    let low = 0
+    let high = size
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (offsets[middle] < was) low = middle + 1
+      else high = middle
+    }
+    if (was === 0) resume = 0
+    else if (low < size && offsets[low] === was) resume = low + 1
+    return resume >= 0
+  }
+
+  const out = reading()
+  let finals = 0
+  let work = 0
+  let window = LEAF
+  let tail: Reading = reading()
+  for (let from = start; !isOld(state.start) && from < text.length; window *= 4) {
+    let to = Math.max(from, text.length - suffix) + window
+    const newline = to < text.length ? text.indexOf("\n", to) : -1
+    to = newline < 0 ? text.length : newline + 1
+    // Blocks keep slices of the piece, never of the whole old or new text.
+    const step = advance(state, detach(text.slice(from, to)), g, false, isOld)
+    for (let i = 0; i < step.finals; i++) out.blocks.push(step.blocks[i])
+    if (g.document) for (let i = 0; i < step.finals; i++) out.facts.push(step.facts[i])
+    finals += step.finals
+    work += step.work
+    state = step.state
+    from = to
+    tail = { blocks: step.blocks.slice(step.finals), facts: step.facts.slice(step.finals), withheld: 0 }
+    if (step.stopped) break
+  }
+  if (resume < 0) {
+    for (const block of tail.blocks) out.blocks.push(block)
+    for (const facts of tail.facts) out.facts.push(facts)
+    return { ...out, withheld: state.withheld + state.openWithheld, state: { ...state, all: newText(text) }, kept, finals, resume: -1, prefix, work }
+  }
+
+  const oldCount = resume ? counts[resume - 1] >> 1 : 0
+  const moved = state.count - oldCount
+  const rejected = g.document ? state.withheld - (resume ? withheld[resume - 1] : 0) : 0
+  const next: Boundaries = state.boundaries
+  for (let i = resume; i < size; i++) {
+    next.offsets.push(offsets[i] + shift)
+    next.counts.push(counts[i] + moved * 2)
+    if (g.document) next.withheld.push(withheld[i] + rejected)
+  }
+  const { cache, hold } = old
+  return {
+    ...out, kept, finals, resume: oldCount, prefix, work, withheld: old.withheld + old.openWithheld + rejected,
+    state: {
+      all: newText(text), start: old.start + shift, line: old.line, region: old.region,
+      cache: cache && { ...cache, at: cache.at + shift, next: cache.next + shift, ...("end" in cache ? { end: cache.end + shift } : {}) } as Cache,
+      hold: hold && { ...hold, line: hold.line + shift, shown: hold.shown + shift, header: hold.header < 0 ? -1 : hold.header + shift },
+      count: old.count + moved, v1: old.v1.end > (resume ? offsets[resume - 1] : 0) ? { count: old.v1.count + moved, end: old.v1.end + shift } : state.v1,
+      boundaries: { ...next, size: next.offsets.length }, withheld: old.withheld + rejected, openWithheld: old.openWithheld,
+    },
+  }
+}
