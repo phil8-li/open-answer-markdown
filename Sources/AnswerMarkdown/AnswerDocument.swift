@@ -373,7 +373,7 @@ private struct Hold: Sendable {
     if let width = units.fenceWidth(lo, hi) {
       fence = width
       let info = units.trimmed(lo + width, hi)
-      let tagEnd = info.first { isJSWhitespace(units[$0]) } ?? info.upperBound
+      let tagEnd = info.first { isJSTrimWhitespace(units[$0]) } ?? info.upperBound
       isContext = units.equalsIgnoringCase("context", info.lowerBound, tagEnd)
       isTable = false
       header = -1
@@ -443,7 +443,7 @@ private struct Hold: Sendable {
     case 62:
       var i = lo + 1
       if i == hi { return true }
-      if isJSWhitespace(units[i]) { i += 1 }
+      if isJSTrimWhitespace(units[i]) { i += 1 }
       guard units[i] == 91 else { return false }
       if i + 1 == hi { return true }
       guard units[i + 1] == 33 else { return false }
@@ -457,7 +457,7 @@ private struct Hold: Sendable {
   /// `\s+\[(?:[ xX]\]?)?` to the end.
   private func isTaskBox(_ units: AnswerUnits, _ start: Int, _ hi: Int) -> Bool {
     var i = start
-    while i < hi && isJSWhitespace(units[i]) { i += 1 }
+    while i < hi && isJSTrimWhitespace(units[i]) { i += 1 }
     guard i > start, i < hi, units[i] == 91 else { return false }
     i += 1
     if i < hi && (units[i] == 32 || units[i] | 32 == 120) { i += 1 } else { return i == hi }

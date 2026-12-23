@@ -48,7 +48,7 @@ func isLowSurrogate(_ unit: UInt16) -> Bool { unit & 0xFC00 == 0xDC00 }
 
 /// White space of JavaScript `\s` and `trim`: it has U+FEFF, and it does not have U+0085.
 @inline(__always)
-func isJSWhitespace(_ unit: UInt16) -> Bool {
+func isJSTrimWhitespace(_ unit: UInt16) -> Bool {
   if unit < 0x80 { return unit == 32 || (unit >= 9 && unit <= 13) }
   switch unit {
   case 0x00A0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: return true
@@ -60,13 +60,13 @@ extension UnsafeBufferPointer where Element == UInt16 {
   /// The range without white space at both ends.
   func trimmed(_ start: Int, _ end: Int) -> Range<Int> {
     var lo = start
-    while lo < end && isJSWhitespace(self[lo]) { lo += 1 }
+    while lo < end && isJSTrimWhitespace(self[lo]) { lo += 1 }
     return lo..<trimmedEnd(lo, end)
   }
 
   func trimmedEnd(_ start: Int, _ end: Int) -> Int {
     var hi = end
-    while hi > start && isJSWhitespace(self[hi - 1]) { hi -= 1 }
+    while hi > start && isJSTrimWhitespace(self[hi - 1]) { hi -= 1 }
     return hi
   }
 
