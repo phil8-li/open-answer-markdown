@@ -876,7 +876,7 @@ struct BlockReader {
 
   private(set) var drafts: [Draft] = []
   private var list: OpenList?
-  /// A paragraph ended at the line that the reader looks at now.
+  /// The line before the one that the reader looks at now is in a paragraph.
   private var afterParagraph = false
 
   /// Where the next parse can start, whatever arrives.
@@ -955,10 +955,11 @@ struct BlockReader {
         let separator = self.line(line.next)
         if isSeparator(separator) {
           // A separator that is still open can turn back into text. This line then joins the paragraph or list before it.
-          var joinsList = false
-          if case .item(let ordered, _) = kind { joinsList = list?.ordered == ordered }
+          var joins = false
+          if case .text = kind { joins = joinsParagraph }
+          if case .item(let ordered, _) = kind { joins = list?.ordered == ordered }
           flushList()
-          if !joinsParagraph && !joinsList { settle(line.start, proof: line.next) }
+          if !joins { settle(line.start, proof: line.next) }
           if separator.complete { settle(line.start, proof: separator.next) }
           if isStopped { return true }
           at = readTable(line, separator)
