@@ -57,6 +57,25 @@ extension JSONTree {
   }
 }
 
+/// Compares code units. Builds the readable form only for a failure, because a corpus has many thousand values.
+func assertSame(
+  _ actual: JSONTree, _ expected: JSONTree, _ message: @autoclosure () -> String = "",
+  file: StaticString = #filePath, line: UInt = #line
+) {
+  if !sameTree(actual, expected) { XCTAssertEqual(actual.exact, expected.exact, message(), file: file, line: line) }
+}
+
+private func sameTree(_ a: JSONTree, _ b: JSONTree) -> Bool {
+  switch (a, b) {
+  case (.string(let a), .string(let b)): return a.utf8.elementsEqual(b.utf8)
+  case (.number(let a), .number(let b)): return "\(a)" == "\(b)"
+  case (.array(let a), .array(let b)): return a.count == b.count && zip(a, b).allSatisfy(sameTree)
+  case (.object(let a), .object(let b)):
+    return a.count == b.count && a.allSatisfy { key, value in b[key].map { sameTree(value, $0) } == true }
+  default: return a == b
+  }
+}
+
 func exact(_ blocks: [AnswerBlock]) -> String { jsonTree(answerBlocksJSON(blocks)).exact }
 
 func assertBlocks(
@@ -96,7 +115,7 @@ final class ParserTests: XCTestCase {
       let text = try XCTUnwrap(row["markdown"]?.text)
       let streaming = try XCTUnwrap(row["streaming"]?.flag)
       let blocks = parseAnswerMarkdown(text, options: .init(streaming: streaming, legacyFences: legacyFences))
-      XCTAssertEqual(exact(blocks), try XCTUnwrap(row[field]).exact, row["name"]?.text ?? text)
+      assertSame(jsonTree(answerBlocksJSON(blocks)), try XCTUnwrap(row[field]), row["name"]?.text ?? text.debugDescription)
     }
   }
 }

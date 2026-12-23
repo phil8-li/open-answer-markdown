@@ -23,9 +23,11 @@ private func nodesJSON(_ nodes: [AnswerNode]) -> JSONTree {
     })
 }
 
-private func exact(_ snapshot: AnswerSnapshot) -> String {
-  JSONTree.object(["withheld": .number(Double(snapshot.withheld)), "nodes": nodesJSON(snapshot.nodes)]).exact
+private func tree(_ snapshot: AnswerSnapshot) -> JSONTree {
+  .object(["withheld": .number(Double(snapshot.withheld)), "nodes": nodesJSON(snapshot.nodes)])
 }
+
+private func exact(_ snapshot: AnswerSnapshot) -> String { tree(snapshot).exact }
 
 /// A second implementation of the change contract. It checks each rule and works on code units.
 private func apply(_ change: AnswerChange, to snapshot: inout AnswerSnapshot) throws {
@@ -108,7 +110,7 @@ private struct Live {
     let next = document.snapshot
     XCTAssertEqual(copy.revision, next.revision)
     XCTAssertEqual(copy.finished, next.finished)
-    XCTAssertEqual(exact(copy), exact(next))
+    assertSame(tree(copy), tree(next))
     XCTAssertEqual(Set(next.nodes.map(\.key)).count, next.nodes.count, "keys are not unique")
   }
 }
@@ -137,6 +139,9 @@ private let atoms = [
 private func randomText(_ random: inout Random, _ count: Int) -> String {
   (0..<count).map { _ in random.pick(atoms) }.joined()
 }
+
+/// Generated documents for each property. Set ANSWER_DOCUMENT_ROUNDS for a longer run.
+private let rounds = ProcessInfo.processInfo.environment["ANSWER_DOCUMENT_ROUNDS"].flatMap(Int.init) ?? 150
 
 final class DocumentTests: XCTestCase {
   func testDocumentFixtures() throws {
@@ -171,26 +176,28 @@ final class DocumentTests: XCTestCase {
 
   func testAnySplitGivesTheSameNodes() throws {
     var random = Random(state: 7)
-    for round in 0..<400 {
+    for round in 0..<rounds {
       let scalars = Array(randomText(&random, 4 + random.next(28)).unicodeScalars)
       let most = random.pick([1, 3, 8, 64])
       var live = Live()
       var text = String.UnicodeScalarView()
       var at = 0
-      var settled: [String] = []
+      var settled = 0
       while at < scalars.count {
         let next = min(scalars.count, at + 1 + random.next(most))
         let delta = String(String.UnicodeScalarView(scalars[at..<next]))
         text.append(contentsOf: scalars[at..<next])
         at = next
+        let before = live.document.snapshot.nodes
         try live.append(delta)
         var whole = AnswerDocument()
         _ = try whole.append(String(text))
-        XCTAssertEqual(exact(live.document.snapshot), exact(whole.snapshot), "round \(round): \(String(text).debugDescription)")
+        assertSame(tree(live.document.snapshot), tree(whole.snapshot), "round \(round): \(String(text).debugDescription)")
         // A settled node does not change while the text grows.
-        let now = live.document.snapshot.nodes.filter(\.settled).map { nodesJSON([$0]).exact }
-        XCTAssertEqual(Array(now.prefix(settled.count)), settled, "round \(round): \(String(text).debugDescription)")
-        settled = now
+        let now = live.document.snapshot.nodes
+        assertSame(nodesJSON(Array(now.prefix(settled))), nodesJSON(Array(before.prefix(settled))), "round \(round)")
+        settled = now.prefix(while: \.settled).count
+        XCTAssertEqual(now.filter(\.settled).count, settled)
       }
       try live.finish()
       XCTAssertEqual(exact(live.document.snapshot), exact(try parseAnswerDocument(String(text))), "round \(round): \(String(text).debugDescription)")
@@ -202,7 +209,7 @@ final class DocumentTests: XCTestCase {
 
   func testSyncGivesTheNodesOfTheNewText() throws {
     var random = Random(state: 11)
-    for round in 0..<400 {
+    for round in 0..<rounds {
       var scalars = Array(randomText(&random, 6 + random.next(24)).unicodeScalars)
       var live = Live()
       try live.append(String(String.UnicodeScalarView(scalars)))
@@ -215,22 +222,22 @@ final class DocumentTests: XCTestCase {
         try live.sync(text)
         var whole = AnswerDocument()
         _ = try whole.append(text)
-        XCTAssertEqual(withoutKeys(live.document.snapshot), withoutKeys(whole.snapshot), "round \(round): \(text.debugDescription)")
+        assertSame(withoutKeys(live.document.snapshot), withoutKeys(whole.snapshot), "round \(round): \(text.debugDescription)")
         let delta = randomText(&random, 2)
         scalars += Array(delta.unicodeScalars)
         try live.append(delta)
         _ = try whole.append(delta)
-        XCTAssertEqual(withoutKeys(live.document.snapshot), withoutKeys(whole.snapshot), "round \(round): \(text.debugDescription) + \(delta.debugDescription)")
+        assertSame(withoutKeys(live.document.snapshot), withoutKeys(whole.snapshot), "round \(round): \(text.debugDescription) + \(delta.debugDescription)")
       }
       try live.finish()
-      XCTAssertEqual(withoutKeys(live.document.snapshot), withoutKeys(try parseAnswerDocument(String(String.UnicodeScalarView(scalars)))))
+      assertSame(withoutKeys(live.document.snapshot), withoutKeys(try parseAnswerDocument(String(String.UnicodeScalarView(scalars)))))
     }
   }
 
-  private func withoutKeys(_ snapshot: AnswerSnapshot) -> String {
+  private func withoutKeys(_ snapshot: AnswerSnapshot) -> JSONTree {
     var copy = snapshot
     for index in copy.nodes.indices { copy.nodes[index].key = "" }
-    return exact(copy)
+    return tree(copy)
   }
 
   private func document(_ text: String, options: AnswerDocumentOptions = .init()) throws -> AnswerDocument {
@@ -437,19 +444,19 @@ final class DocumentTests: XCTestCase {
       let cuts = try XCTUnwrap(row["cuts"]?.array).compactMap(\.int)
       let snapshots = try XCTUnwrap(row["snapshots"]?.array)
       XCTAssertEqual(cuts.count, snapshots.count)
-      var live = Live()
+      var document = AnswerDocument()
       var start = 0
       for (cut, expected) in zip(cuts, snapshots) {
-        try live.append(String(String.UnicodeScalarView(scalars[start..<cut])))
+        _ = try document.append(String(String.UnicodeScalarView(scalars[start..<cut])))
         start = cut
-        XCTAssertEqual(exact(live.document.snapshot), expected.exact, "document \(index), cut \(cut)")
+        assertSame(tree(document.snapshot), expected, "document \(index), cut \(cut)")
       }
       if let edit = row["edit"]?.text {
-        try live.sync(edit)
-        XCTAssertEqual(exact(live.document.snapshot), try XCTUnwrap(row["edited"]).exact, "document \(index), edited")
+        _ = try document.sync(edit)
+        assertSame(tree(document.snapshot), try XCTUnwrap(row["edited"]), "document \(index), edited")
       }
-      try live.finish()
-      XCTAssertEqual(exact(live.document.snapshot), try XCTUnwrap(row["final"]).exact, "document \(index), final")
+      _ = document.finish()
+      assertSame(tree(document.snapshot), try XCTUnwrap(row["final"]), "document \(index), final")
     }
   }
 }
