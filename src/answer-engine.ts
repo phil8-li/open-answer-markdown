@@ -254,12 +254,15 @@ function pendingLabel(tail: string, end?: InlineEnd): string {
   return tail.slice(0, pending.start) + tail.slice(pending.start + 1, pending.end)
 }
 
+const MARKER = /[`*\[]/
+const MATH_MARKER = /[`*\[$\\]/
+
 /** `endsOpen` is set when ordinary characters after `source` would only make the last run longer. */
 type InlineEnd = { endsOpen: boolean }
 
 function parseInlineRuns(source: string, streaming: boolean, math: boolean, hasPrefix = false,
   end?: InlineEnd): AnswerRun[] {
-  if (!(math ? /[`*\[$\\]/ : /[`*\[]/).test(source)) return [{ text: source }]
+  if (!(math ? MATH_MARKER : MARKER).test(source)) return [{ text: source }]
   const runs: AnswerRun[] = []
   if (!streaming) {
     const { last } = scanInline(source, math, runs)
@@ -345,8 +348,11 @@ function healInline(text: string, math: boolean, runs: AnswerRun[], isEnd: boole
 const BREAK = /[\r\u2028\u2029]/
 const WHOLE_BOLD = /^\*\*([^*]+)\*\*(:?)$/
 
+const ATX = /^(#{1,3})\s+/
+
 function atxLevel(line: string): number {
-  const atx = line.charCodeAt(0) === 35 ? /^(#{1,3})\s+/.exec(line) : null
+  if (line.charCodeAt(0) !== 35) return 0
+  const atx = ATX.exec(line)
   return atx && atx[0].length < line.length && !BREAK.test(line.slice(atx[0].length)) ? atx[1].length : 0
 }
 
@@ -381,11 +387,14 @@ function isDivider(line: string): boolean {
   return (first === 45 || first === 42 || first === 95) && DIVIDER_RE.test(line)
 }
 
+const NUMBER = /^\d+[.)]\s+/
+const BULLET = /^[-*•]\s+/
+
 /** The marker of a list item with its white space, or null. */
 function itemMarker(line: string): string | null {
   const first = line.charCodeAt(0)
-  const marker = first >= 48 && first <= 57 ? /^\d+[.)]\s+/.exec(line)
-    : first === 45 || first === 42 || first === 8226 ? /^[-*•]\s+/.exec(line) : null
+  const marker = first >= 48 && first <= 57 ? NUMBER.exec(line)
+    : first === 45 || first === 42 || first === 8226 ? BULLET.exec(line) : null
   if (!marker || marker[0].length === line.length || BREAK.test(line.slice(marker[0].length))) return null
   return marker[0]
 }
@@ -396,8 +405,12 @@ const isOrdered = (marker: string) => marker.charCodeAt(0) >= 48 && marker.charC
 function fenceWidth(line: string, legacy: boolean): number {
   if (line.charCodeAt(0) !== 96) return 0
   if (legacy) return line.startsWith("```") ? 3 : 0
-  return /^(`{3,})[^`]*$/.exec(line)?.[1].length ?? 0
+  let width = 1
+  while (line.charCodeAt(width) === 96) width++
+  return width >= 3 && line.indexOf("`", width) < 0 ? width : 0
 }
+
+const ONLY_TICKS = /^`+$/
 
 function closesFence(raw: string, width: number, legacy: boolean): boolean {
   let start = 0
@@ -405,7 +418,7 @@ function closesFence(raw: string, width: number, legacy: boolean): boolean {
   const code = raw.charCodeAt(start)
   if (code !== 96 && code > 32 && code < 128) return false
   const line = raw.trim()
-  return legacy ? line.startsWith("```") : line.length >= width && /^`+$/.test(line)
+  return legacy ? line.startsWith("```") : line.length >= width && ONLY_TICKS.test(line)
 }
 
 const closesFormula = (line: string) => line === "$$" || line === "\\]"
@@ -598,15 +611,20 @@ const unrecommended = (option: AnswerOption): AnswerOption => ({ ...option, reco
 
 type FenceInfo = { width: number; info: string; token: string; tag: string; lang: string | undefined }
 
+const SPACE = /\s/
+const LANGUAGE = /^[\w+#.-]+/
+
 function readFenceInfo(line: string, width: number): FenceInfo {
   const info = line.slice(width).trimStart()
-  const space = info.search(/\s/)
+  if (!info) return { width, info, token: "", tag: "", lang: undefined }
+  const space = info.search(SPACE)
   const token = space < 0 ? info : info.slice(0, space)
-  return { width, info, token, tag: token.toLowerCase(), lang: /^[\w+#.-]+/.exec(token)?.[0] }
+  return { width, info, token, tag: token.toLowerCase(), lang: LANGUAGE.exec(token)?.[0] }
 }
 
 const FORMULA: FenceInfo = { width: 0, info: "", token: "", tag: "", lang: "math" }
-const isBuiltIn = (tag: string) => /^(?:chart|options|insights|tools|context)$/.test(tag)
+const isBuiltIn = (tag: string) =>
+  tag === "chart" || tag === "options" || tag === "insights" || tag === "tools" || tag === "context"
 
 /** The info line, when it says more than the block already does. */
 function infoFact(fence: FenceInfo, block: AnswerBlock): string | undefined {
@@ -1090,7 +1108,7 @@ export function freezeBlock(block: AnswerBlock) {
 
 /** Forget how the text of a final block grew. */
 export function closeBlock(block: AnswerBlock) {
-  const shared = knownParts(block)
+  const shared = block.type === "p" || block.type === "quote" || block.type === "code" ? knownParts(block) : undefined
   if (shared) shared.leads = undefined
 }
 
