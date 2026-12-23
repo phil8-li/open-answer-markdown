@@ -152,9 +152,9 @@ function scanInline(text: string, math: boolean, runs?: AnswerRun[], pendingAt =
           paren = nextDelimiter(text, ")", bracket + 2)
           if (paren < 0) paren = text.length
         }
-        if (bracket > i + 1 && paren > bracket + 2) {
+        if (bracket > i + 1) {
           if (paren === text.length) open = true
-          else end = paren
+          else if (paren > bracket + 2) end = paren
         }
       }
     } else if (ch === 42) {

@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createAnswerDocument, parseAnswerDocument, readAnswerNodes } from "./dist/answer-document.js"
-import { parseAnswerMarkdown, validateAnswerBlocks } from "./dist/index.js"
+import { createAnswerMarkdownStream, parseAnswerMarkdown, validateAnswerBlocks } from "./dist/index.js"
 import { shownLength } from "./scripts/hold-oracle.mjs"
 
 const CASES = JSON.parse(readFileSync("Tests/AnswerMarkdownTests/document-cases.json", "utf8"))
@@ -508,7 +508,7 @@ test("nodes depend on the text and not on its pieces, also after long text that 
   const plainText = "ordinary words ".repeat(30)
   for (const pieces of [
     ["word ".repeat(200) + "`[](]`[a](", plainText, plainText + ")"], ["word ".repeat(200) + "*x [a](", plainText, "*"], ["word ".repeat(200) + "**[a", plainText, "](b)** c"],
-    ["$$", "a *b " + "c ".repeat(60) + "\n" + "-".repeat(1025), "*\n\n"], ["\\(", "a *b " + "c ".repeat(60) + "\n- i", "*\n", "d* \\)"], ["word \\(a *b " + plainText, "\n- ", "\n"],
+    ["> " + "word ".repeat(120), "[(", plainText, "$$$", "](", "](b)"], ["$$", "a *b " + "c ".repeat(60) + "\n" + "-".repeat(1025), "*\n\n"], ["\\(", "a *b " + "c ".repeat(60) + "\n- i", "*\n", "d* \\)"], ["word \\(a *b " + plainText, "\n- ", "\n"],
   ]) {
     const { document, take } = follow()
     let text = ""
@@ -519,5 +519,27 @@ test("nodes depend on the text and not on its pieces, also after long text that 
     }
     take(document.finish())
     assert.deepEqual(plain(document.snapshot().nodes), oracle(text, true).nodes)
+  }
+})
+
+test("random markers around long ordinary text give the full grammar in the document and in the stream", () => {
+  const long = "ordinary words that go on for a while without any marker in them at all, "
+  const tokens = ["a", "x", " ", "*", "*", "**", "***", "`", "``", "`[`", "`[](]`", "[", "]", "](", "[a](", "](b)", "(", ")", "[]", "\\", "\\\\", "\\(", "\\(", "\\)", "\\[", "\\]", "$", "$$", "$$", "$$$", "x*y",
+    long, long, long, long, "\n", "\n> ", "\n- ", "\n-", "\n1", "\n1. ", "\n# ", "\n**b**", "\n|", "|", "\n---", "\n--|--", "\r", "🚀", "\ud83d", "ref:"]
+  for (let i = 0; i < 2500; i++) {
+    const options = { streaming: rand() < 0.7 }
+    const stream = createAnswerMarkdownStream(options), document = createAnswerDocument()
+    let text = pick(["word ".repeat(120), "> " + "word ".repeat(120), "", "- " + "word ".repeat(20)])
+    const pieces = [text]
+    stream.append(text)
+    document.append(text)
+    for (let k = 0; k < 12; k++) {
+      const piece = pick(tokens) + (rand() < 0.4 ? pick(tokens) : "")
+      pieces.push(piece)
+      text += piece
+      if (JSON.stringify(stream.append(piece).blocks) !== JSON.stringify(parseAnswerMarkdown(text, options))) assert.fail(`stream ${JSON.stringify(pieces)}`)
+      document.append(piece)
+      if (JSON.stringify(document.snapshot().nodes) !== JSON.stringify(read(seen(text), false).nodes)) assert.fail(`document ${JSON.stringify(pieces)}`)
+    }
   }
 })

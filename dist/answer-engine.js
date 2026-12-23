@@ -136,10 +136,10 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
                     if (paren < 0)
                         paren = text.length;
                 }
-                if (bracket > i + 1 && paren > bracket + 2) {
+                if (bracket > i + 1) {
                     if (paren === text.length)
                         open = true;
-                    else
+                    else if (paren > bracket + 2)
                         end = paren;
                 }
             }
