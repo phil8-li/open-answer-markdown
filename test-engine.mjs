@@ -195,6 +195,18 @@ test("a list item above an unfinished separator can still be an item", () => {
   }
 })
 
+test("a paragraph whose lines together are one bold line is a heading, whatever follows it", () => {
+  for (const next of ["```tools\n" + "search :: x\n".repeat(60), "\n" + "word ".repeat(120), "- item\n".repeat(80), "word ".repeat(120)]) {
+    for (const head of ["**bold\nline**\n", "**bold\nline\n**\n", "**bold\nline** :\n", "**bold\nline**:\n"]) {
+      const text = head + next, expected = parseAnswerMarkdown(text, { streaming: true })
+      for (const size of [text.length, 7]) assert.deepEqual(grow(createAnswerMarkdownStream({ streaming: true }), text, size).blocks, expected, JSON.stringify(head))
+      const stream = createAnswerMarkdownStream({ streaming: true })
+      stream.append(text)
+      assert.deepEqual(stream.append("more").blocks, parseAnswerMarkdown(text + "more", { streaming: true }))
+    }
+  }
+})
+
 test("random calls agree with a full parse for both fence rules", () => {
   const rand = mulberry32(77), pick = (list) => list[Math.floor(rand() * list.length)]
   const atoms = ["*", "**", "`", "```", "````", "```js\n", "```chart\n", "```options\n", "```insights\n", "```tools\n", "```context\n", "```box\n", "[", "](", ")", "\\", " ", "\n", "\n", "\n\n", "\r\n", "\r", "|", "a | b", "> ", ">", "- ", "1. ", "# ", "#", "a", "word ", "🚀", "\ud83d", "\u2028", "::", "--", "\n--|--\n", "---", "doc-1\n", "{}", "[]", "**b**\n", "ordinary words that go on for a while without any marker in them at all, "]

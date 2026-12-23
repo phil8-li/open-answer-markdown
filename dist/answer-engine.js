@@ -2015,10 +2015,11 @@ function openCache(text, offset, line, g) {
         if (startsBlock(first, complete, g))
             return;
         if (first.startsWith("**")) {
-            // All of the paragraph can still be one bold line, which is a heading.
+            // The lines of a paragraph can together be one bold line, which is a heading. That stays open while nothing,
+            // or only a line end, follows the next star.
             const start = text.indexOf("**") + 2;
             const star = text.indexOf("*", start);
-            if (star < 0 || (star > start && /^\*?:?\s*$/.test(text.slice(star + 1))))
+            if (star < 0 || (star > start && /^\*?:?\s*$/.test(lineAt(text, star + 1))))
                 return;
         }
         else if (/^#{1,3}$/.test(first) || (!complete && isUndecided(first, false, g)))
