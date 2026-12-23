@@ -465,3 +465,27 @@ test("blocks do not vanish while text arrives, and change their type at most onc
   }
   assert.ok(Math.max(0, ...changes.values()) <= 1)
 })
+
+test("every short string of formula and style markers gives the full grammar, one marker at a time", () => {
+  const tokens = ["a", " ", "*", "**", "`", "[", "](", ")", "\\(", "\\)", "$$", "$", "\\"]
+  const lead = "plain words ".repeat(43).slice(0, 511) + " "
+  const check = (most, letters, lead) => {
+    for (let length = 1; length <= most; length++) {
+      for (let n = 0; n < letters.length ** length; n++) {
+        const parts = []
+        for (let i = 0, v = n; i < length; i++, v = Math.floor(v / letters.length)) parts.push(letters[v % letters.length])
+        const text = lead + parts.join("")
+        const document = createAnswerDocument()
+        document.append(lead)
+        for (const part of parts) document.append(part)
+        const nodes = JSON.stringify(document.snapshot().nodes)
+        if (nodes !== JSON.stringify(read(text, false).nodes)) assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false).nodes, JSON.stringify(parts))
+        document.finish()
+        if (JSON.stringify(document.snapshot().nodes) !== JSON.stringify(read(text, true).nodes)) assert.deepEqual(plain(document.snapshot().nodes), oracle(text, true).nodes, JSON.stringify(parts))
+      }
+    }
+  }
+  check(3, tokens, lead)
+  check(5, ["a", "**", "*", "\\(", "\\)"], lead)
+  for (const opener of ["\\(", "$$", "*", "`", "["]) check(2, tokens, lead + opener + "ordinary words ".repeat(6))
+})

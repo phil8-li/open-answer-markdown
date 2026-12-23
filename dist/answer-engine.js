@@ -1015,7 +1015,7 @@ export function defineShared(target, key, { list, size, tail }) {
 // Text that only grows: flat leaves of LEAF units and a small end. Joining single characters one by one
 // would keep a node of 32 bytes for each of them.
 const LEAF = 4096;
-let flat = 0;
+let flat = 0; // only written, so that the read of a unit below is not optimized away
 const newText = (value = "") => ({ id: {}, head: value, small: "", length: value.length, from: 0, added: "" });
 const textOf = (text) => (text.small ? text.head + text.small : text.head);
 const settled = (text) => ({ id: text.id, head: text.head, small: text.small, length: text.length, from: text.length, added: "" });
@@ -1247,6 +1247,11 @@ function decideInline(source, math, runs) {
         openBrackets(source, blocked);
     const opener = math ? source.slice(decided.open, decided.open + 2) : "";
     const closer = opener === "$$" ? "$$" : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined;
+    // Before a formula that is still open, `**bold*` reads as bold that waits for its last star, so it is not final.
+    const last = spans.at(-1);
+    if (closer && last && last.end === decided.open && source[last.start] === "*" && source[last.start - 1] === "*") {
+        blocked.push({ start: last.start - 1, end: Infinity });
+    }
     let spanLimit = decided.open;
     let textLimit = decided.open - 2;
     let n = spans.length;
@@ -1459,7 +1464,6 @@ function extendRows(cache, input, update) {
     const position = blocks.length;
     const total = cache.count + values.length;
     const block = (kind === "table" ? { type: "table", header: cache.header } : { type: "list", ordered: cache.ordered || undefined });
-    // Without a list item, the facts of the block come from its first line.
     const facts = kind === "list" && math ? { indent: 0, marks: ownList(marks) } : undefined;
     emitBlock(update, block, cache, end, cache.line + total + (kind === "table" ? 1 : -1), facts);
     if (!isTail)

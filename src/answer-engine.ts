@@ -997,7 +997,7 @@ type Text = { id: object; head: string; small: string; length: number
   /** Length when this update began, and what the update added. */
   from: number; added: string }
 
-let flat = 0
+let flat = 0 // only written, so that the read of a unit below is not optimized away
 const newText = (value = ""): Text => ({ id: {}, head: value, small: "", length: value.length, from: 0, added: "" })
 const textOf = (text: Text) => (text.small ? text.head + text.small : text.head)
 const settled = (text: Text): Text =>
@@ -1237,6 +1237,11 @@ function decideInline(source: string, math: boolean, runs: AnswerRun[]): { count
   if (source.includes("[")) openBrackets(source, blocked)
   const opener = math ? source.slice(decided.open, decided.open + 2) : ""
   const closer = opener === "$$" ? "$$" : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined
+  // Before a formula that is still open, `**bold*` reads as bold that waits for its last star, so it is not final.
+  const last = spans.at(-1)
+  if (closer && last && last.end === decided.open && source[last.start] === "*" && source[last.start - 1] === "*") {
+    blocked.push({ start: last.start - 1, end: Infinity })
+  }
   let spanLimit = decided.open
   let textLimit = decided.open - 2
   let n = spans.length
@@ -1514,7 +1519,6 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
   const position = blocks.length
   const total = cache.count + values.length
   const block = (kind === "table" ? { type: "table", header: cache.header } : { type: "list", ordered: cache.ordered || undefined }) as AnswerBlock
-  // Without a list item, the facts of the block come from its first line.
   const facts = kind === "list" && math ? { indent: 0, marks: ownList(marks) } : undefined
   emitBlock(update, block, cache, end, cache.line + total + (kind === "table" ? 1 : -1), facts)
   if (!isTail) readBlocks(rest, g, update, base + at, cache.line + total + (kind === "table" ? 2 : 0))

@@ -115,8 +115,7 @@ function updateView(
 export function createAnswerMarkdownStream(
   options: AnswerMarkdownOptions = {},
 ): IncrementalAnswerMarkdownStream {
-  const grammar = grammarOf(options)
-  let state = newState(grammar)
+  let state = newState(grammarOf(options))
   // The engine settles a block as soon as a later one starts. `settledCount` still reports only the
   // boundaries of 0.1.0: a blank line, a closed fence, a divider, or a heading without a pipe.
   let final: AnswerBlock[] = []
@@ -134,7 +133,9 @@ export function createAnswerMarkdownStream(
     try {
       // Text that only grew is a delta. The comparison is exact.
       const added = delta ? input : continuation(state, input)
-      return added === undefined ? replaceText(input) : appendText(added)
+      // Options are read for each update, as in 0.1.0: a host can change its policy between two of them.
+      const grammar = grammarOf(options)
+      return added === undefined ? replaceText(input, grammar) : appendText(added, grammar)
     } finally {
       updating = false
     }
@@ -155,7 +156,7 @@ export function createAnswerMarkdownStream(
     }
   }
 
-  function appendText(input: string): AnswerMarkdownUpdate {
+  function appendText(input: string, grammar: Grammar): AnswerMarkdownUpdate {
     const step = advance(state, input, grammar)
     const start = final.length
     const patches: AnswerBlockPatch[] = []
@@ -169,7 +170,7 @@ export function createAnswerMarkdownStream(
     return commit(step.state, step.work, patches)
   }
 
-  function replaceText(text: string): AnswerMarkdownUpdate {
+  function replaceText(text: string, grammar: Grammar): AnswerMarkdownUpdate {
     const step = rewrite(state, text, grammar)
     const { kept, resume, blocks } = step
     const old = (i: number) => (i < final.length ? final[i] : tail[i - final.length])

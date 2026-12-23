@@ -52,8 +52,7 @@ function updateView(final, tail, settledCount, patches) {
     };
 }
 export function createAnswerMarkdownStream(options = {}) {
-    const grammar = grammarOf(options);
-    let state = newState(grammar);
+    let state = newState(grammarOf(options));
     // The engine settles a block as soon as a later one starts. `settledCount` still reports only the
     // boundaries of 0.1.0: a blank line, a closed fence, a divider, or a heading without a pipe.
     let final = [];
@@ -71,7 +70,9 @@ export function createAnswerMarkdownStream(options = {}) {
         try {
             // Text that only grew is a delta. The comparison is exact.
             const added = delta ? input : continuation(state, input);
-            return added === undefined ? replaceText(input) : appendText(added);
+            // Options are read for each update, as in 0.1.0: a host can change its policy between two of them.
+            const grammar = grammarOf(options);
+            return added === undefined ? replaceText(input, grammar) : appendText(added, grammar);
         }
         finally {
             updating = false;
@@ -94,7 +95,7 @@ export function createAnswerMarkdownStream(options = {}) {
                 freezeBlock(block);
         }
     }
-    function appendText(input) {
+    function appendText(input, grammar) {
         const step = advance(state, input, grammar);
         const start = final.length;
         const patches = [];
@@ -108,7 +109,7 @@ export function createAnswerMarkdownStream(options = {}) {
         tail = step.finals ? step.blocks.slice(step.finals) : step.blocks;
         return commit(step.state, step.work, patches);
     }
-    function replaceText(text) {
+    function replaceText(text, grammar) {
         const step = rewrite(state, text, grammar);
         const { kept, resume, blocks } = step;
         const old = (i) => (i < final.length ? final[i] : tail[i - final.length]);
