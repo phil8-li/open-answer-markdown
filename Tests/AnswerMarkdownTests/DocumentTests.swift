@@ -364,6 +364,54 @@ final class DocumentTests: XCTestCase {
     XCTAssertFalse(exact(live.document.snapshot).contains("report-1\""))
   }
 
+  /// `finish` and a longer text after it are not a rewrite, so the host does not judge an ID again.
+  func testReopenedDocumentDoesNotJudgeAReferenceAgain() throws {
+    final class Log: @unchecked Sendable { var ids: [String] = [] }
+    let lines = "Intro\n\n```context\ndoc-1\nbad\n\ndoc-2\n```\n\n```context\ndoc-3\ndoc-4\n"
+    let scalars = Array(lines.unicodeScalars)
+    let accept: @Sendable (String) -> Bool = { $0 != "bad" }
+    for cut in 0...scalars.count {
+      let log = Log()
+      var live = Live(options: .init(acceptReference: { id in log.ids.append(id); return accept(id) }))
+      let start = String(String.UnicodeScalarView(scalars[..<cut]))
+      try live.append(start)
+      for _ in 0..<2 {
+        try live.finish()
+        try live.sync(start)
+      }
+      try live.finish()
+      // An ID at the end of a finished text is judged as it is there, and again only when its line went on.
+      let last = start.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+      let isCut = log.ids.last == last && !last.isEmpty && !["bad", "doc-1", "doc-2", "doc-3", "doc-4"].contains(last)
+      try live.sync(lines)
+      try live.append("doc-5")
+      try live.finish()
+      let judged = log.ids.filter { !isCut || $0 != last }
+      XCTAssertEqual(judged, ["doc-1", "bad", "doc-2", "doc-3", "doc-4", "doc-5"], "cut \(cut)")
+      XCTAssertEqual(exact(live.document.snapshot), exact(try parseAnswerDocument(lines + "doc-5", options: .init(acceptReference: accept))))
+    }
+  }
+
+  /// An open document that was finished goes on with the nodes, keys and state that it had before.
+  func testReopenedDocumentGoesOnAsIfItNeverFinished() throws {
+    var random = Random(state: 31)
+    for round in 0..<rounds {
+      let scalars = Array(randomText(&random, 6 + random.next(28)).unicodeScalars)
+      var live = Live()
+      var other = AnswerDocument()
+      var at = 0
+      while at < scalars.count {
+        let next = min(scalars.count, at + 1 + random.next(8))
+        let text = String(String.UnicodeScalarView(scalars[..<next]))
+        if random.next(2) == 0 { try live.finish() }
+        try live.sync(text)
+        _ = try other.append(String(String.UnicodeScalarView(scalars[at..<next])))
+        at = next
+        assertSame(tree(live.document.snapshot), tree(other.snapshot), "round \(round): \(text.debugDescription)")
+      }
+    }
+  }
+
   /// Ordinary text after an open marker extends the last run without a scan, unless that run hides a destination.
   func testLongTextAfterAnOpenMarker() throws {
     let plain = String(repeating: "plain text ", count: 40)

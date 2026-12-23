@@ -799,6 +799,13 @@ struct JSONProgress: Sendable {
   }
 }
 
+/// A context ID on a line without a newline. It is judged once, also when the line gets its newline later.
+struct JudgedLine: Sendable {
+  let start: Int
+  let id: String
+  let isAccepted: Bool
+}
+
 /// One block of a parse. A block that continues an open node has only its new part.
 struct Draft {
   enum Content {
@@ -874,6 +881,7 @@ struct BlockReader {
   private(set) var boundaries: [Boundary] = []
   private var lastBoundary = Boundary()
   private(set) var withheld = 0
+  private(set) var judged: JudgedLine?
 
   private(set) var drafts: [Draft] = []
   private var list: OpenList?
@@ -900,13 +908,14 @@ struct BlockReader {
 
   init(
     _ units: AnswerUnits, end: Int, streaming: Bool, options: AnswerDocumentOptions,
-    after boundary: Boundary, withheld: Int, safe: Resume
+    after boundary: Boundary, withheld: Int, judged: JudgedLine?, safe: Resume
   ) {
     self.init(units, end: end, streaming: streaming, accept: options.acceptReference)
     customFences = options.customFences
     document = true
     lastBoundary = boundary
     self.withheld = withheld
+    self.judged = judged
     self.safe = safe
   }
 
@@ -1482,7 +1491,10 @@ struct BlockReader {
     case .context:
       let id = units.string(units.withoutBullet(line.start, line.end))
       if document && id.isEmpty { return }
-      if accept(id) { fence.refs.append(id) } else { withheld += 1 }
+      let known = judged.flatMap { $0.start == line.start && sameText($0.id, id) ? $0.isAccepted : nil }
+      let isAccepted = known ?? accept(id)
+      if !line.complete { judged = JudgedLine(start: line.start, id: id, isAccepted: isAccepted) }
+      if isAccepted { fence.refs.append(id) } else { withheld += 1 }
     default:
       if let insight = readInsight(units, line.start..<line.end) { fence.insights.append(insight) } else { fence.dropped += 1 }
     }

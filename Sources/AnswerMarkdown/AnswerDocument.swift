@@ -1,5 +1,6 @@
 public struct AnswerDocumentOptions: Sendable {
   /// Decides whether a context ID can be shown. Sees complete lines only, each once until a rewrite.
+  /// `finish` completes the last line. If the text goes on in that line later, the longer ID is a new one.
   public var acceptReference: @Sendable (String) -> Bool
   /// Handlers for closed fences, by exact tag. They get the body and the tag. Built-in tags win.
   /// A nil result, or a block that breaks a limit of block schema v1, shows the fence as code.
@@ -43,6 +44,21 @@ public struct AnswerDocument: Sendable {
   private var rewrites = 0
   /// Nodes before this one have their `settled` flag.
   private var flagged = 0
+  /// The last ID that `finish` judged.
+  private var judged: JudgedLine?
+  /// The open end before `finish`, so that a longer text goes on from there.
+  private var paused: Paused?
+
+  private struct Paused: Sendable {
+    let nodes: [AnswerNode]
+    let starts: [Int]
+    let boundaries: Int
+    let shown: Int
+    let withheld: Int
+    let safe: Resume
+    let fast: Resume?
+    let fastIsGuarded: Bool
+  }
 
   public init(options: AnswerDocumentOptions = .init()) {
     self.options = options
@@ -64,17 +80,19 @@ public struct AnswerDocument: Sendable {
     let next = text.withAnswerUnits(Array.init)
     try checkLimit(next.count)
     let same = commonPrefix(units, next)
-    if same == units.count && !snapshot.finished {
-      units.append(contentsOf: next[same...])
-      return parseMore()
-    }
-    return rewrite(next, same: same)
+    if same < units.count { return rewrite(next, same: same) }
+    units.append(contentsOf: next[same...])
+    return parseMore()
   }
 
   /// Parses the end as final and settles every node. A second call changes nothing.
   public mutating func finish() -> AnswerChange {
     var edit = Edit(snapshot)
     if snapshot.finished { return edit.change(to: &snapshot) }
+    let first = settledCount
+    paused = Paused(
+      nodes: Array(snapshot.nodes[first...]), starts: Array(starts[first...]), boundaries: boundaries.count,
+      shown: shown, withheld: snapshot.withheld, safe: safe, fast: fast, fastIsGuarded: fastIsGuarded)
     parse(to: units.count, final: true, edit: &edit)
     snapshot.finished = true
     settle(edit: &edit)
@@ -92,12 +110,30 @@ public struct AnswerDocument: Sendable {
 
   private mutating func parseMore() -> AnswerChange {
     var edit = Edit(snapshot)
+    undoFinish(edit: &edit)
     let next = units.withUnsafeBufferPointer { hold.shownEnd($0) }
     if next > shown {
       parse(to: next, final: false, edit: &edit)
       settle(edit: &edit)
     }
     return edit.change(to: &snapshot)
+  }
+
+  /// Puts back the open end as it was before `finish`.
+  private mutating func undoFinish(edit: inout Edit) {
+    guard let paused else { return }
+    self.paused = nil
+    snapshot.finished = false
+    snapshot.withheld = paused.withheld
+    boundaries.removeSubrange(paused.boundaries...)
+    (shown, safe, fast, fastIsGuarded) = (paused.shown, paused.safe, paused.fast, paused.fastIsGuarded)
+    let first = settledCount
+    let count = starts.count - first
+    flagged = first
+    if count == 0 && paused.nodes.isEmpty { return }
+    snapshot.nodes.replaceSubrange(first..., with: paused.nodes)
+    starts.replaceSubrange(first..., with: paused.starts)
+    edit.ops.append(.splice(at: first, remove: count, nodes: paused.nodes))
   }
 
   /// Parses from the last resume point to `end` and changes the open nodes.
@@ -119,7 +155,7 @@ public struct AnswerDocument: Sendable {
   private func makeReader(_ units: AnswerUnits, to end: Int, final: Bool) -> BlockReader {
     BlockReader(
       units, end: end, streaming: !final, options: options, after: boundaries[boundaries.count - 1],
-      withheld: snapshot.withheld, safe: safe)
+      withheld: snapshot.withheld, judged: judged, safe: safe)
   }
 
   private mutating func take(_ reader: BlockReader) {
@@ -128,6 +164,7 @@ public struct AnswerDocument: Sendable {
     fast = reader.fast
     fastIsGuarded = reader.fastIsGuarded
     snapshot.withheld = reader.withheld
+    judged = reader.judged
   }
 
   private var settledCount: Int { snapshot.finished ? snapshot.nodes.count : boundaries[boundaries.count - 1].nodes }
@@ -193,60 +230,57 @@ public struct AnswerDocument: Sendable {
     var edit = Edit(snapshot)
     let old = boundaries
     let shift = next.count - units.count
-    let isRewrite = same < units.count
-    let suffix = isRewrite ? commonSuffix(units, next, atMost: min(units.count, next.count) - same) : 0
+    let suffix = commonSuffix(units, next, atMost: min(units.count, next.count) - same)
     units = next
     hold = Hold()
     let end = units.withUnsafeBufferPointer { hold.shownEnd($0) }
     snapshot.finished = false
+    paused = nil
+    judged = nil
     // A boundary holds only while the line that proves it is unchanged and shown.
     while let last = boundaries.last, last.proof > min(same, end) { boundaries.removeLast() }
     restart()
 
-    if isRewrite {
-      rewrites += 1
-      let from = boundaries[boundaries.count - 1]
-      let stable = next.count - suffix
-      let find = { (offset: Int) -> Int? in offset < stable ? nil : old.firstIndex(endingAt: offset - shift) }
-      var drafts: [Draft] = []
-      var stop = find(from.offset)
-      if stop == nil {
-        let reader = units.withUnsafeBufferPointer { units in
-          var reader = makeReader(units, to: end, final: false)
-          reader.stopsAt = { find($0) != nil }
-          _ = reader.read(from: safe)
-          return reader
-        }
-        take(reader)
-        drafts = reader.drafts
-        if reader.isStopped { stop = find(boundaries[boundaries.count - 1].offset) }
+    rewrites += 1
+    let from = boundaries[boundaries.count - 1]
+    let stable = next.count - suffix
+    let find = { (offset: Int) -> Int? in offset < stable ? nil : old.firstIndex(endingAt: offset - shift) }
+    var drafts: [Draft] = []
+    var stop = find(from.offset)
+    if stop == nil {
+      let reader = units.withUnsafeBufferPointer { units in
+        var reader = makeReader(units, to: end, final: false)
+        reader.stopsAt = { find($0) != nil }
+        _ = reader.read(from: safe)
+        return reader
       }
-      let window = from.nodes..<(stop.map { old[$0].nodes } ?? starts.count)
-      for index in window.upperBound..<starts.count { starts[index] += shift }
-      if let stop {
-        let last = boundaries[boundaries.count - 1]
-        for boundary in old[(stop + 1)...] where boundary.proof + shift <= end {
-          boundaries.append(
-            Boundary(
-              offset: boundary.offset + shift, nodes: boundary.nodes - old[stop].nodes + last.nodes,
-              proof: boundary.proof + shift, withheld: boundary.withheld - old[stop].withheld + last.withheld))
-        }
-      }
-      let pairs = zip(drafts, window).prefix { $0.hasType(of: snapshot.nodes[$1].block) }.map { snapshot.nodes[$1].key }
-      let keys = pairs + drafts[pairs.count...].map { newKey($0.start) }
-      replace(window, with: drafts[...], keys: keys, edit: &edit)
-      if stop == nil {
-        shown = end
-        flagged = 0
-        reopen(edit: &edit)
-        settle(edit: &edit)
-        return edit.change(to: &snapshot)
-      }
-      restart()
+      take(reader)
+      drafts = reader.drafts
+      if reader.isStopped { stop = find(boundaries[boundaries.count - 1].offset) }
     }
+    let window = from.nodes..<(stop.map { old[$0].nodes } ?? starts.count)
+    for index in window.upperBound..<starts.count { starts[index] += shift }
+    if let stop {
+      let last = boundaries[boundaries.count - 1]
+      for boundary in old[(stop + 1)...] where boundary.proof + shift <= end {
+        boundaries.append(
+          Boundary(
+            offset: boundary.offset + shift, nodes: boundary.nodes - old[stop].nodes + last.nodes,
+            proof: boundary.proof + shift, withheld: boundary.withheld - old[stop].withheld + last.withheld))
+      }
+    }
+    let pairs = zip(drafts, window).prefix { $0.hasType(of: snapshot.nodes[$1].block) }.map { snapshot.nodes[$1].key }
+    let keys = pairs + drafts[pairs.count...].map { newKey($0.start) }
+    replace(window, with: drafts[...], keys: keys, edit: &edit)
     flagged = 0
-    reopen(edit: &edit)
-    parse(to: end, final: false, edit: &edit)
+    if stop == nil {
+      shown = end
+      reopen(edit: &edit)
+    } else {
+      restart()
+      reopen(edit: &edit)
+      parse(to: end, final: false, edit: &edit)
+    }
     settle(edit: &edit)
     return edit.change(to: &snapshot)
   }
