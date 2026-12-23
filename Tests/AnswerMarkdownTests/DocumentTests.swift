@@ -412,6 +412,32 @@ final class DocumentTests: XCTestCase {
     }
   }
 
+  /// A long run of backslashes becomes final in pairs. The end of a decided text never splits a pair.
+  func testBackslashesAreDecidedInPairs() throws {
+    for (before, count) in [("", 1000), ("", 1001), ("a", 1000), ("a", 1001), ("`x`", 1000), ("`x`", 1001)] {
+      let units = Array((before + String(repeating: "\\", count: count)).utf16)
+      let decided = units.withUnsafeBufferPointer { InlineReader(units: $0, math: true).decided(0, $0.count, afterText: false) }
+      XCTAssertGreaterThanOrEqual(decided.end, units.count - 3, "\(before) \(count)")
+      XCTAssertEqual((decided.end - before.utf16.count) % 2, 0, "\(before) \(count)")
+    }
+    var random = Random(state: 41)
+    let parts = ["\\", "\\", "\\", "\\\\", "\\\\\\", "*", "**", "`", "(", ")", "[", "]", "](", "$$", "a", " ", "🚀", "\n", "\n> "]
+    for round in 0..<rounds {
+      var live = Live()
+      var text = ""
+      for _ in 0..<(6 + random.next(24)) {
+        let piece = random.pick(parts)
+        text += piece
+        try live.append(piece)
+        var whole = AnswerDocument()
+        _ = try whole.append(text)
+        assertSame(tree(live.document.snapshot), tree(whole.snapshot), "round \(round): \(text.debugDescription)")
+      }
+      try live.finish()
+      XCTAssertEqual(exact(live.document.snapshot), exact(try parseAnswerDocument(text)), "round \(round): \(text.debugDescription)")
+    }
+  }
+
   /// Ordinary text after an open marker extends the last run without a scan, unless that run hides a destination.
   func testLongTextAfterAnOpenMarker() throws {
     let plain = String(repeating: "plain text ", count: 40)

@@ -601,7 +601,7 @@ struct InlineReader {
 
   /// The full parse is the judge of this rule: a prefix is decided only when no opener in it is open,
   /// and none is left that the healing of the tail would read. Two units stay back, because
-  /// a marker looks at the scalar before it, and a run of backslashes is never cut.
+  /// a marker looks at the scalar before it, and a pair of backslashes is never cut.
   func decided(_ lo: Int, _ end: Int, afterText: Bool) -> Decided {
     var found = Decided(last: lo, end: lo)
     let hi = beforeOpenFormula(lo, end)
@@ -629,7 +629,10 @@ struct InlineReader {
       return found
     }
     found.end = max(found.last, blocker - 2)
-    while found.end > found.last && units[found.end - 1] == 92 { found.end -= 1 }
+    // Two backslashes are final. A third one can escape the unit after it, so it stays.
+    var slashes = found.end
+    while slashes > found.last && units[slashes - 1] == 92 { slashes -= 1 }
+    found.end -= (found.end - slashes) & 1
     if found.end > found.last && isLowSurrogate(units[found.end]) { found.end -= 1 }
     // The healing reads the text before an opener as if it ended there, so a label is never cut either.
     found.end = openBracket(found.last, found.end)
