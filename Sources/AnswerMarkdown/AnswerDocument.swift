@@ -46,6 +46,8 @@ public struct AnswerDocument: Sendable {
   private var flagged = 0
   /// The last ID that `finish` judged.
   private var judged: JudgedLine?
+  /// The last custom fence that `finish` read, when its closing line had no newline.
+  private var judgedFence: JudgedFence?
   /// The open end before `finish`, so that a longer text goes on from there.
   private var paused: Paused?
 
@@ -155,7 +157,7 @@ public struct AnswerDocument: Sendable {
   private func makeReader(_ units: AnswerUnits, to end: Int, final: Bool) -> BlockReader {
     BlockReader(
       units, end: end, streaming: !final, options: options, after: boundaries[boundaries.count - 1],
-      withheld: snapshot.withheld, judged: judged, safe: safe)
+      withheld: snapshot.withheld, judged: judged, judgedFence: judgedFence, safe: safe)
   }
 
   private mutating func take(_ reader: BlockReader) {
@@ -165,6 +167,7 @@ public struct AnswerDocument: Sendable {
     fastIsGuarded = reader.fastIsGuarded
     snapshot.withheld = reader.withheld
     judged = reader.judged
+    judgedFence = reader.judgedFence
   }
 
   private var settledCount: Int { snapshot.finished ? snapshot.nodes.count : boundaries[boundaries.count - 1].nodes }
@@ -237,6 +240,7 @@ public struct AnswerDocument: Sendable {
     snapshot.finished = false
     paused = nil
     judged = nil
+    judgedFence = nil
     // A boundary holds only while the line that proves it is unchanged and shown.
     while let last = boundaries.last, last.proof > min(same, end) { boundaries.removeLast() }
     restart()

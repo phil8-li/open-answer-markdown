@@ -809,6 +809,13 @@ struct JudgedLine: Sendable {
   let isAccepted: Bool
 }
 
+/// The answer of the host for a custom fence whose closing line has no newline. It is asked once for the same body.
+struct JudgedFence: Sendable {
+  let start: Int
+  let bodyEnd: Int
+  let block: AnswerBlock?
+}
+
 /// One block of a parse. A block that continues an open node has only its new part.
 struct Draft {
   enum Content {
@@ -885,6 +892,7 @@ struct BlockReader {
   private var lastBoundary = Boundary()
   private(set) var withheld = 0
   private(set) var judged: JudgedLine?
+  private(set) var judgedFence: JudgedFence?
 
   private(set) var drafts: [Draft] = []
   private var list: OpenList?
@@ -911,7 +919,7 @@ struct BlockReader {
 
   init(
     _ units: AnswerUnits, end: Int, streaming: Bool, options: AnswerDocumentOptions,
-    after boundary: Boundary, withheld: Int, judged: JudgedLine?, safe: Resume
+    after boundary: Boundary, withheld: Int, judged: JudgedLine?, judgedFence: JudgedFence?, safe: Resume
   ) {
     self.init(units, end: end, streaming: streaming, accept: options.acceptReference)
     customFences = options.customFences
@@ -919,6 +927,7 @@ struct BlockReader {
     lastBoundary = boundary
     self.withheld = withheld
     self.judged = judged
+    self.judgedFence = judgedFence
     self.safe = safe
   }
 
@@ -1504,7 +1513,7 @@ struct BlockReader {
   }
 
   /// The structured form of the body so far, or nil when only its text can be shown.
-  private func block(of fence: inout Fence, bodyEnd: Int, isClosed: Bool) -> AnswerBlock? {
+  private mutating func block(of fence: inout Fence, bodyEnd: Int, isClosed: Bool) -> AnswerBlock? {
     switch fence.kind {
     case .code, .math: return nil
     case .options: return fence.options.isEmpty ? nil : .options(fence.options)
@@ -1524,9 +1533,11 @@ struct BlockReader {
       }
       return fence.jsonBlock
     case .custom:
-      guard isClosed, let block = customFences[fence.tag]?(bodyText(fence.body, bodyEnd, strip: false), fence.tag),
-        isValid(block)
-      else { return nil }
+      guard isClosed else { return nil }
+      if let judgedFence, judgedFence.start == fence.start, judgedFence.bodyEnd == bodyEnd { return judgedFence.block }
+      let read = customFences[fence.tag]?(bodyText(fence.body, bodyEnd, strip: false), fence.tag)
+      let block = read.flatMap { isValid($0) ? $0 : nil }
+      judgedFence = JudgedFence(start: fence.start, bodyEnd: bodyEnd, block: block)
       return block
     }
   }

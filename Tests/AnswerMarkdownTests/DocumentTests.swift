@@ -392,6 +392,38 @@ final class DocumentTests: XCTestCase {
     }
   }
 
+  /// The host reads a closed custom fence once until a rewrite, also when the text goes on after `finish`.
+  func testReopenedDocumentDoesNotReadACustomFenceAgain() throws {
+    final class Log: @unchecked Sendable { var bodies: [String] = [] }
+    for accepts in [true, false] {
+      let log = Log()
+      var live = Live(options: .init(customFences: [
+        "box": { body, _ in
+          log.bodies.append(body)
+          return accepts ? .paragraph(runs: [AnswerRun(text: body)]) : nil
+        }
+      ]))
+      let text = "Intro\n\n```box\nhello\n```"
+      try live.append(text)
+      XCTAssertEqual(log.bodies, [])
+      for _ in 0..<2 {
+        try live.finish()
+        try live.sync(text)
+      }
+      try live.sync(text + "\nmore")
+      try live.finish()
+      XCTAssertEqual(log.bodies, ["hello"], "accepts \(accepts)")
+      // The line that closed the fence goes on, so the fence has another body now.
+      try live.sync("Intro\n\n```box\nhello\n```")
+      try live.finish()
+      try live.sync("Intro\n\n```box\nhello\n```x\n```\n")
+      XCTAssertEqual(log.bodies.last, "hello\n```x")
+      let last = log.bodies.count
+      try live.sync("Intro\n\n```box\nother\n```\n")
+      XCTAssertEqual(Array(log.bodies[last...]), ["other"])
+    }
+  }
+
   /// An open document that was finished goes on with the nodes, keys and state that it had before.
   func testReopenedDocumentGoesOnAsIfItNeverFinished() throws {
     var random = Random(state: 31)
