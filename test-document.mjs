@@ -489,3 +489,17 @@ test("every short string of formula and style markers gives the full grammar, on
   check(5, ["a", "**", "*", "\\(", "\\)"], lead)
   for (const opener of ["\\(", "$$", "*", "`", "["]) check(2, tokens, lead + opener + "ordinary words ".repeat(6))
 })
+
+test("a separator line too long to hold gives the full grammar while it is open", () => {
+  for (const head of ["text\n- a | b\n", "text\n# a | b\n", "- one\n- a | b\n", "1. one\n- a | b\n", "text\na | b\n", "> quote\na | b\n"]) {
+    for (const end of ["x\nmore\n", "\n| 1 | 2 |\n"]) {
+      const { document, take } = follow()
+      let text = ""
+      for (const part of [head, "--|" + "-".repeat(1100), end]) {
+        text += part
+        take(document.append(part))
+        assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false).nodes, JSON.stringify(head))
+      }
+    }
+  }
+})

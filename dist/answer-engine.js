@@ -615,6 +615,11 @@ const stripNewlines = (source) => {
 // The whole body of one fence. The incremental reader below must agree with it for every split.
 function readFenceBody(fence, body, closed, g) {
     const { tag } = fence;
+    if (!isBuiltIn(tag)) {
+        const source = body.join("\n");
+        const custom = closed && g.fences ? customFence(g, fence.token, source) : null;
+        return { block: custom ?? { type: "code", text: stripNewlines(source), lang: fence.lang }, dropped: 0, withheld: 0 };
+    }
     let dropped = 0;
     const entries = (lines, parse) => {
         const found = [];
@@ -670,17 +675,15 @@ function readFenceBody(fence, body, closed, g) {
         }
         return refs.length ? { block: { type: "context", refs }, dropped: 0, withheld } : withheld;
     }
-    else if (closed && g.fences)
-        block = customFence(g, fence.token, body.join("\n"));
     if (block)
         return { block, dropped, withheld: 0 };
     const source = body.join("\n");
     if (tag === "chart")
         return { block: { type: "code", lang: "chart", text: source }, dropped: 0, withheld: 0 };
     // Schema v1 output documents the drop of an invalid special fence. A document shows its text.
-    if (isBuiltIn(tag) && !(g.document && source.trim()))
+    if (!g.document || !source.trim())
         return 0;
-    return { block: { type: "code", text: stripNewlines(source), lang: isBuiltIn(tag) ? tag : fence.lang }, dropped: 0, withheld: 0 };
+    return { block: { type: "code", text: stripNewlines(source), lang: tag }, dropped: 0, withheld: 0 };
 }
 function customFence(g, tag, body) {
     const handlers = g.fences;
@@ -910,7 +913,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             // A separator that is still open can turn back into text. The line above it would then join the paragraph
             // or the list before it.
             const marker = list && itemMarker(line);
-            const joins = paragraph.length > 0 || (marker && isOrdered(marker) === list.ordered);
+            const joins = paragraph.length ? !startsBlock(line, true, g) : marker && isOrdered(marker) === list.ordered;
             const decided = i + 1 < lastLine || !joins;
             flushBlock();
             if (decided && settle(i, false))
