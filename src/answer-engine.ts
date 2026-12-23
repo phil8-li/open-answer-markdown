@@ -1946,11 +1946,13 @@ type Hold = {
   /** Offset of the first unit that is not shown, and the text from there. */
   shown: number
   held: string
+  /** The first half of a surrogate pair follows this text, so a CR at its end is not half of a CRLF. */
+  half: boolean
 }
 
 const newHold = (offset: number): Hold => ({
   width: 0, context: false, math: false, table: false, pipe: false, header: -1,
-  line: offset, text: "", long: false, linePipe: false, shown: offset, held: "",
+  line: offset, text: "", long: false, linePipe: false, shown: offset, held: "", half: false,
 })
 
 function holdLine(hold: Hold, raw: string) {
@@ -2002,8 +2004,8 @@ function holdEnd(hold: Hold, raw: string, end: number): number {
 }
 
 /** Add source. Returns the new state and the text that becomes visible. */
-function advanceHold(before: Hold, input: string): { hold: Hold; visible: string } {
-  const hold = { ...before }
+function advanceHold(before: Hold, input: string, half: boolean): { hold: Hold; visible: string } {
+  const hold = { ...before, half }
   const total = hold.shown + hold.held.length + input.length
   for (let at = 0; ;) {
     const newline = input.indexOf("\n", at)
@@ -2030,8 +2032,8 @@ function advanceHold(before: Hold, input: string): { hold: Hold; visible: string
     hold.text = ""
   }
   // A CR can be half of a CRLF.
-  const half = (input || hold.held).endsWith("\r")
-  const end = holdEnd(hold, half && !hold.long ? hold.text.slice(0, -1) : hold.text, half ? total - 1 : total)
+  const waits = !half && (input || hold.held).endsWith("\r")
+  const end = holdEnd(hold, waits && !hold.long ? hold.text.slice(0, -1) : hold.text, waits ? total - 1 : total)
   const held = hold.held + input
   const visible = held.slice(0, end - hold.shown)
   hold.held = held.slice(visible.length)
@@ -2043,7 +2045,7 @@ function advanceHold(before: Hold, input: string): { hold: Hold; visible: string
  * a table row that starts with backticks, so a boundary of the grammar says nothing about this state. */
 type HoldAt = { hold: Hold; offset: number }
 const holdAt = (from: HoldAt, text: string, offset: number): HoldAt =>
-  offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset)).hold, offset } : from
+  offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset), false).hold, offset } : from
 
 // Inside a fence, a formula or a table nobody reads `pipe`.
 const sameHold = (a: Hold, b: Hold) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
@@ -2153,13 +2155,16 @@ function openCache(text: string, offset: number, line: number, g: Grammar, left 
   }
 }
 
-/** Read `input` after `state`. `stop` can end the step at a settled boundary; the rest of the input is then not read. */
-export function advance(state: State, input: string, g: Grammar, final = false, stop?: (offset: number) => boolean): Step {
+/**
+ * Read `input` after `state`. `half`: the first half of a surrogate pair follows it.
+ * `stop` can end the step at a settled boundary; the rest of the input is then not read.
+ */
+export function advance(state: State, input: string, g: Grammar, half = false, final = false, stop?: (offset: number) => boolean): Step {
   let hold = state.hold
   let visible = input
   if (hold) {
     if (final) visible = hold.held + input
-    else ({ hold, visible } = advanceHold(hold, input))
+    else ({ hold, visible } = advanceHold(hold, input, half))
   }
   const { offsets, counts, withheld: rejected, size } = state.boundaries
   // A step that failed can have left records after `size`.
@@ -2271,8 +2276,9 @@ export type Rewrite = Reading & {
 /**
  * Read `text` in place of the text of `state`. Starts at the last settled boundary before the first difference,
  * and stops at the first new boundary in the common end that was a boundary before: the old blocks go on from there.
+ * `half`: the first half of a surrogate pair follows `text`.
  */
-export function rewrite(old: State, text: string, g: Grammar): Rewrite {
+export function rewrite(old: State, text: string, g: Grammar, half = false): Rewrite {
   const before = textOf(old.all)
   const prefix = samePrefix(before, text)
   const suffix = sameSuffix(before, text, prefix)
@@ -2305,11 +2311,13 @@ export function rewrite(old: State, text: string, g: Grammar): Rewrite {
   }
 
   const shift = text.length - before.length
+  // A CR at the end of both texts is shown in one of them only, so the open blocks are not the same.
+  const isOtherEnd = !!old.hold && old.hold.half !== half && text.endsWith("\r")
   let resume = -1 // number of old boundaries at or before the place where the old blocks go on
   const isOld = (offset: number) => {
     const was = offset - shift
     // Source ranges move with the text, so blocks that have them are read again.
-    if (g.ranges || offset < text.length - suffix || was < 0) return false
+    if (g.ranges || isOtherEnd || offset < text.length - suffix || was < 0) return false
     let low = 0
     let high = size
     while (low < high) {
@@ -2338,7 +2346,7 @@ export function rewrite(old: State, text: string, g: Grammar): Rewrite {
     const newline = to < text.length ? text.indexOf("\n", to) : -1
     to = newline < 0 ? text.length : newline + 1
     // Blocks keep slices of the piece, never of the whole old or new text.
-    const step = advance(state, detach(text.slice(from, to)), g, false, isOld)
+    const step = advance(state, detach(text.slice(from, to)), g, half && to === text.length, false, isOld)
     for (let i = 0; i < step.finals; i++) out.blocks.push(step.blocks[i])
     if (g.document) for (let i = 0; i < step.finals; i++) out.facts.push(step.facts[i])
     finals += step.finals

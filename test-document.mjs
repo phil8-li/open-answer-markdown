@@ -63,7 +63,8 @@ function follow(options = {}) {
   }
   return { document, take, get view() { return view } }
 }
-const read = (text, finished, options) => readAnswerNodes(finished ? text : text.slice(0, shownLength(text)), finished, options)
+const wellFormed = (text) => text.toWellFormed()
+const read = (text, finished, options) => readAnswerNodes(wellFormed(finished ? text : text.slice(0, shownLength(text))), finished, options)
 const oracle = (text, finished, options) => {
   const { withheld, nodes } = read(text, finished, options)
   return { withheld, nodes: plain(nodes) }
@@ -108,8 +109,6 @@ const makeText = (i) => {
 /** Pads the active block past the size where the engine starts to use checkpoints. */
 const long = (text, i) => (i % 3 ? text : pick(["word ".repeat(110), "- item\n".repeat(80), "| a | b |\n|--|--|\n" + "| 1 | *2* |\n".repeat(50), "> quote *x*\n".repeat(50), "```js\n" + "let x = 1\n".repeat(60), "$$\n" + "x + y\n".repeat(90)]) + text)
 const isHigh = (text, at) => /[\ud800-\udbff]/.test(text[at - 1] ?? "") && /[\udc00-\udfff]/.test(text[at] ?? "")
-const wellFormed = (text) => text.toWellFormed()
-const seen = (text) => wellFormed(/[\ud800-\udbff]$/.test(text) ? text.slice(0, -1) : text)
 
 test("the shared document cases give the same nodes in one call, one unit at a time, and from the full grammar", () => {
   assert.equal(CASES.length, 25)
@@ -145,7 +144,7 @@ test("any split gives the nodes of the full grammar, through the changes alone",
       const settled = before.nodes.filter((node) => node.settled)
       take(document.append(text.slice(at, end)))
       const { withheld, nodes } = plain(document.snapshot())
-      const expected = oracle(seen(text.slice(0, end)), false, options)
+      const expected = oracle(text.slice(0, end), false, options)
       assert.deepEqual({ withheld, nodes }, expected, JSON.stringify([text.slice(0, end), i]))
       // A settled node never changes, and keeps its object.
       settled.forEach((node, k) => assert.equal(document.snapshot().nodes[k], node))
@@ -153,7 +152,7 @@ test("any split gives the nodes of the full grammar, through the changes alone",
       const { chars, held } = document.stats()
       const text16 = text.slice(0, end)
       assert.equal(chars, text16.length)
-      assert.equal(held, text16.length - shownLength(seen(text16)))
+      assert.equal(held, text16.length - shownLength(text16))
       at = end
     }
     take(document.finish())
@@ -466,6 +465,25 @@ test("the host is asked once about each line and each fence until a rewrite, als
   assert.equal(document.snapshot().withheld, 1)
 })
 
+test("a CR before half of a surrogate pair is not half of a line end", () => {
+  for (const head of ["hello", "```\nhello", "```js\none\ntwo", "- item", "- ", "a | b\n--|--", "word ".repeat(300), "```context\ndoc-1", "```\n" + "x".repeat(1200)]) {
+    // The same end after an edit before it: the CR waits in one text and shows in the other.
+    const texts = [head + "\r", head + "\r\ud83d", head + "\r\ud83d\ude80", "Old\n\n" + head + "\r", "New\n\n" + head + "\r\ud83d", "Old\n\n" + head + "\r", "Old\n\n" + head + "\r\ud83d", "New\n\n" + head + "\r\ud83d", "New\n\n" + head + "\r\n"]
+    const { document, take } = follow()
+    for (const text of texts) {
+      take(document.sync(text))
+      assert.deepEqual(unkeyed(document.snapshot()), unkeyed(oracle(text, false)), JSON.stringify(text))
+      assert.equal(document.stats().held, text.length - shownLength(text), JSON.stringify(text))
+    }
+    const pieces = follow()
+    for (const text of texts.slice(0, 3)) {
+      pieces.take(pieces.document.append(text.slice(pieces.document.stats().chars)))
+      assert.deepEqual(plain(pieces.document.snapshot().nodes), oracle(text, false).nodes)
+      assert.equal(pieces.document.stats().held, text.length - shownLength(text))
+    }
+  }
+})
+
 test("snapshots are frozen, lazy and stable, and an old one survives appends, a finish and a rewrite", () => {
   for (const part of ["| *a* | b |\n", "- item\n", "word **bold** ", "x = 1\n", "> quote `x`\n", "A :: B\n"]) {
     const head = { "| *a* | b |\n": "| A | B |\n|--|--|\n", "x = 1\n": "```js\n", "A :: B\n": "```options\n" }[part] ?? ""
@@ -645,7 +663,7 @@ test("random markers around long ordinary text give the full grammar in the docu
       text += piece
       if (JSON.stringify(stream.append(piece).blocks) !== JSON.stringify(parseAnswerMarkdown(text, options))) assert.fail(`stream ${JSON.stringify(pieces)}`)
       document.append(piece)
-      if (JSON.stringify(document.snapshot().nodes) !== JSON.stringify(read(seen(text), false).nodes)) assert.fail(`document ${JSON.stringify(pieces)}`)
+      if (JSON.stringify(document.snapshot().nodes) !== JSON.stringify(read(text, false).nodes)) assert.fail(`document ${JSON.stringify(pieces)}`)
     }
   }
 })

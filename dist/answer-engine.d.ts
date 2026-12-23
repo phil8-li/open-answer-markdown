@@ -221,6 +221,8 @@ type Hold = {
     /** Offset of the first unit that is not shown, and the text from there. */
     shown: number;
     held: string;
+    /** The first half of a surrogate pair follows this text, so a CR at its end is not half of a CRLF. */
+    half: boolean;
 };
 type Boundaries = {
     offsets: number[];
@@ -260,8 +262,11 @@ export type Step = Reading & {
     stopped: boolean;
 };
 export declare const newState: (g: Grammar) => State;
-/** Read `input` after `state`. `stop` can end the step at a settled boundary; the rest of the input is then not read. */
-export declare function advance(state: State, input: string, g: Grammar, final?: boolean, stop?: (offset: number) => boolean): Step;
+/**
+ * Read `input` after `state`. `half`: the first half of a surrogate pair follows it.
+ * `stop` can end the step at a settled boundary; the rest of the input is then not read.
+ */
+export declare function advance(state: State, input: string, g: Grammar, half?: boolean, final?: boolean, stop?: (offset: number) => boolean): Step;
 /** The text after what `state` has read, or undefined when `text` does not start with it. */
 export declare function continuation(state: State, text: string): string | undefined;
 export type Rewrite = Reading & {
@@ -278,6 +283,7 @@ export type Rewrite = Reading & {
 /**
  * Read `text` in place of the text of `state`. Starts at the last settled boundary before the first difference,
  * and stops at the first new boundary in the common end that was a boundary before: the old blocks go on from there.
+ * `half`: the first half of a surrogate pair follows `text`.
  */
-export declare function rewrite(old: State, text: string, g: Grammar): Rewrite;
+export declare function rewrite(old: State, text: string, g: Grammar, half?: boolean): Rewrite;
 export {};

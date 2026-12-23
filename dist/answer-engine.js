@@ -1891,7 +1891,7 @@ const HOLD = 1024; // A longer line is shown at once, except a context ID.
 const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
 const newHold = (offset) => ({
     width: 0, context: false, math: false, table: false, pipe: false, header: -1,
-    line: offset, text: "", long: false, linePipe: false, shown: offset, held: "",
+    line: offset, text: "", long: false, linePipe: false, shown: offset, held: "", half: false,
 });
 function holdLine(hold, raw) {
     const line = raw.trim();
@@ -1949,8 +1949,8 @@ function holdEnd(hold, raw, end) {
     return !line || line[0] === "|" || STARTS.test(line) ? hold.line : end;
 }
 /** Add source. Returns the new state and the text that becomes visible. */
-function advanceHold(before, input) {
-    const hold = { ...before };
+function advanceHold(before, input, half) {
+    const hold = { ...before, half };
     const total = hold.shown + hold.held.length + input.length;
     for (let at = 0;;) {
         const newline = input.indexOf("\n", at);
@@ -1982,15 +1982,15 @@ function advanceHold(before, input) {
         hold.text = "";
     }
     // A CR can be half of a CRLF.
-    const half = (input || hold.held).endsWith("\r");
-    const end = holdEnd(hold, half && !hold.long ? hold.text.slice(0, -1) : hold.text, half ? total - 1 : total);
+    const waits = !half && (input || hold.held).endsWith("\r");
+    const end = holdEnd(hold, waits && !hold.long ? hold.text.slice(0, -1) : hold.text, waits ? total - 1 : total);
     const held = hold.held + input;
     const visible = held.slice(0, end - hold.shown);
     hold.held = held.slice(visible.length);
     hold.shown = end;
     return { hold, visible };
 }
-const holdAt = (from, text, offset) => offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset)).hold, offset } : from;
+const holdAt = (from, text, offset) => offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset), false).hold, offset } : from;
 // Inside a fence, a formula or a table nobody reads `pipe`.
 const sameHold = (a, b) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
     (a.width > 0 || a.math || a.table || (a.pipe === b.pipe && a.header < 0 === b.header < 0));
@@ -2070,15 +2070,18 @@ function openCache(text, offset, line, g, left = false) {
         rest: text,
     };
 }
-/** Read `input` after `state`. `stop` can end the step at a settled boundary; the rest of the input is then not read. */
-export function advance(state, input, g, final = false, stop) {
+/**
+ * Read `input` after `state`. `half`: the first half of a surrogate pair follows it.
+ * `stop` can end the step at a settled boundary; the rest of the input is then not read.
+ */
+export function advance(state, input, g, half = false, final = false, stop) {
     let hold = state.hold;
     let visible = input;
     if (hold) {
         if (final)
             visible = hold.held + input;
         else
-            ({ hold, visible } = advanceHold(hold, input));
+            ({ hold, visible } = advanceHold(hold, input, half));
     }
     const { offsets, counts, withheld: rejected, size } = state.boundaries;
     // A step that failed can have left records after `size`.
@@ -2180,8 +2183,9 @@ function sameSuffix(a, b, prefix) {
 /**
  * Read `text` in place of the text of `state`. Starts at the last settled boundary before the first difference,
  * and stops at the first new boundary in the common end that was a boundary before: the old blocks go on from there.
+ * `half`: the first half of a surrogate pair follows `text`.
  */
-export function rewrite(old, text, g) {
+export function rewrite(old, text, g, half = false) {
     const before = textOf(old.all);
     const prefix = samePrefix(before, text);
     const suffix = sameSuffix(before, text, prefix);
@@ -2219,11 +2223,13 @@ export function rewrite(old, text, g) {
         withheld: known && g.document ? withheld[known - 1] : 0,
     };
     const shift = text.length - before.length;
+    // A CR at the end of both texts is shown in one of them only, so the open blocks are not the same.
+    const isOtherEnd = !!old.hold && old.hold.half !== half && text.endsWith("\r");
     let resume = -1; // number of old boundaries at or before the place where the old blocks go on
     const isOld = (offset) => {
         const was = offset - shift;
         // Source ranges move with the text, so blocks that have them are read again.
-        if (g.ranges || offset < text.length - suffix || was < 0)
+        if (g.ranges || isOtherEnd || offset < text.length - suffix || was < 0)
             return false;
         let low = 0;
         let high = size;
@@ -2256,7 +2262,7 @@ export function rewrite(old, text, g) {
         const newline = to < text.length ? text.indexOf("\n", to) : -1;
         to = newline < 0 ? text.length : newline + 1;
         // Blocks keep slices of the piece, never of the whole old or new text.
-        const step = advance(state, detach(text.slice(from, to)), g, false, isOld);
+        const step = advance(state, detach(text.slice(from, to)), g, half && to === text.length, false, isOld);
         for (let i = 0; i < step.finals; i++)
             out.blocks.push(step.blocks[i]);
         if (g.document)

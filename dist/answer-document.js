@@ -211,7 +211,7 @@ export function createAnswerDocument(options = {}) {
         return newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts);
     }
     function grow(text, rest) {
-        const step = advance(state, text, grammar);
+        const step = advance(state, text, grammar, rest !== "");
         const { changes, slots } = readStep(step, false);
         const change = commit(changes.finish(), false, step.withheld);
         for (let i = 0; i < step.finals; i++)
@@ -224,7 +224,7 @@ export function createAnswerDocument(options = {}) {
         return change;
     }
     function replace(text, rest) {
-        const read = rewrite(state, text, grammar);
+        const read = rewrite(state, text, grammar, rest !== "");
         const total = final.length + open.length;
         const nodeAt = (i) => (i < final.length ? final[i] : open[i - final.length].node);
         const end = read.resume < 0 ? total : read.resume;
@@ -323,7 +323,7 @@ export function createAnswerDocument(options = {}) {
         finish: () => guard(() => {
             if (paused)
                 return commit([], true, withheld);
-            const step = advance(state, half ? "\ufffd" : "", lastGrammar, true);
+            const step = advance(state, half ? "\ufffd" : "", lastGrammar, false, true);
             const { changes, slots } = readStep(step, true);
             const change = commit(changes.finish(), true, step.withheld);
             paused = open;

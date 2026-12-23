@@ -271,7 +271,7 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
   }
 
   function grow(text: string, rest: string): AnswerChange {
-    const step = advance(state, text, grammar)
+    const step = advance(state, text, grammar, rest !== "")
     const { changes, slots } = readStep(step, false)
     const change = commit(changes.finish(), false, step.withheld)
     for (let i = 0; i < step.finals; i++) final.push(slots[i].node)
@@ -284,7 +284,7 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
   }
 
   function replace(text: string, rest: string): AnswerChange {
-    const read = rewrite(state, text, grammar)
+    const read = rewrite(state, text, grammar, rest !== "")
     const total = final.length + open.length
     const nodeAt = (i: number) => (i < final.length ? final[i] : open[i - final.length].node)
     const end = read.resume < 0 ? total : read.resume
@@ -368,7 +368,7 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     }),
     finish: () => guard(() => {
       if (paused) return commit([], true, withheld)
-      const step = advance(state, half ? "\ufffd" : "", lastGrammar, true)
+      const step = advance(state, half ? "\ufffd" : "", lastGrammar, false, true)
       const { changes, slots } = readStep(step, true)
       const change = commit(changes.finish(), true, step.withheld)
       paused = open
