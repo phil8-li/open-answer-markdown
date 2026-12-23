@@ -1119,6 +1119,9 @@ export function diffBlock(a, b, adopt = true, texts = false) {
         return null;
     if (a.type !== b.type)
         return undefined;
+    // Short blocks have no shared part, and most callers only ask whether something changed.
+    if (!texts && !knownParts(a) && !knownParts(b))
+        return sameTree(a, b) ? null : undefined;
     if (a.type === "code") {
         const other = b;
         if (a.lang !== other.lang)
@@ -1140,7 +1143,8 @@ export function diffBlock(a, b, adopt = true, texts = false) {
         return sameTree(a, b) ? null : undefined;
     const left = partsOf(a);
     const right = partsOf(b);
-    const [before, after] = [sharedLength(left), sharedLength(right)];
+    const before = sharedLength(left);
+    const after = sharedLength(right);
     const total = Math.min(before, after);
     let keep = left.list === right.list ? Math.min(left.size, right.size) : 0;
     let text;
@@ -1932,6 +1936,9 @@ const SMALL = 512;
 const position = (text, at, line) => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" });
 /** Make a checkpoint for the block that starts `text`, when it has one of the shapes that can go on for long. */
 function openCache(text, offset, line, g) {
+    // Of the short regions only an open context fence needs one, so that the host sees each ID once.
+    if (text.length < SMALL && !text.includes("```"))
+        return;
     const newline = text.indexOf("\n");
     const complete = newline >= 0;
     const first = (complete ? text.slice(0, newline) : text).trim();
