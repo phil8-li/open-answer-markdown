@@ -147,11 +147,20 @@ test("every short string of inline characters gives the full parse at every spli
     const expected = parseAnswerMarkdown(lead + text, { streaming: true })
     if (JSON.stringify(blocks) !== JSON.stringify(expected)) assert.deepEqual(blocks, expected, JSON.stringify(text))
   }
-  // Longer strings that once differed.
-  for (const text of ["[]****", "a[b]***", "``a`[", "*x[|]( ](y*z"]) {
-    const stream = createAnswerMarkdownStream({ streaming: true })
-    stream.append(lead)
-    for (let i = 0; i < text.length; i++) check(stream.append(text[i]), text.slice(0, i + 1), lead)
+  // Longer strings that once differed, one unit at a time and at every single cut.
+  for (const text of ["[]****", "a[b]***", "``a`[", "a*a[](a*a", "it*a--[b](x*y"]) {
+    const units = createAnswerMarkdownStream({ streaming: true })
+    units.append(lead)
+    for (let i = 0; i < text.length; i++) {
+      check(units.append(text[i]), text.slice(0, i + 1), lead)
+      const stream = createAnswerMarkdownStream({ streaming: true })
+      stream.append(lead + text.slice(0, i))
+      check(stream.append(text.slice(i)), text, lead)
+      const three = createAnswerMarkdownStream({ streaming: true })
+      three.append(lead)
+      three.append(text.slice(0, i + 1))
+      check(three.append(text.slice(i + 1)), text, lead)
+    }
   }
   for (const [lead, most] of leads) {
     for (let length = 1; length <= most; length++) {
