@@ -586,6 +586,24 @@ final class DocumentTests: XCTestCase {
     try live.append("e\u{301}\n\nEnd")
     try live.sync("\u{E9}\n\nEnd")
     assertBlocks(Array(live.document.snapshot.nodes.map(\.block).prefix(1)), [.paragraph(runs: [AnswerRun(text: "\u{E9}")])])
+
+    func chart(_ value: String) -> String {
+      "```chart\n{\"title\":\"T\",\"kind\":\"bar\",\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[\(value)]}]}\n```\n\nEnd"
+    }
+    func signs(_ snapshot: AnswerSnapshot) -> [FloatingPointSign] {
+      guard case .chart(let chart) = snapshot.nodes[0].block else { return [] }
+      return chart.series[0].values.map(\.sign)
+    }
+    var zero = Live()
+    try zero.append(chart("0"))
+    XCTAssertEqual(signs(zero.document.snapshot), [.plus])
+    for (value, sign) in [("-0", FloatingPointSign.minus), ("0.0", .plus), ("-0.0", .minus)] {
+      let revision = zero.document.snapshot.revision
+      try zero.sync(chart(value))
+      XCTAssertEqual(zero.document.snapshot.revision, revision + 1, value)
+      XCTAssertEqual(signs(zero.document.snapshot), [sign], value)
+      XCTAssertEqual(signs(zero.copy), [sign], "\(value) in the change")
+    }
   }
 
   /// Format of the corpus: [{ markdown, cuts, edit, snapshots, edited, final }], cuts in Unicode scalars.
