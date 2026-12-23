@@ -1,6 +1,6 @@
 // Check the source tree, or also compare the staged/deployed responses without JavaScript.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { generatedPages } from './aeo-gen.mjs'
 import entity from './entity.json' with { type: 'json' }
@@ -24,9 +24,14 @@ assert.equal(pkg.license, 'MIT')
 assert.equal(Object.keys(pkg.dependencies ?? {}).length, facts.dependencies)
 assert.equal(JSON.parse(read('../Tests/AnswerMarkdownTests/cases.json')).length, facts.fixtures)
 const tests = read('../test.mjs')
-// One test per fixture plus the standalone test declarations in the Node suite.
+// The standalone test declarations of all files, plus the tests that a loop declares: one for each shared case in three
+// files, and two for each of the four corpus kinds. The sum is what npm test prints.
 assert.match(tests, /for \(const .* of CASES\) \{\s+test\(name,/)
-assert.equal(tests.match(/^test\(/gm).length + facts.fixtures, facts.tests)
+const declared = readdirSync(new URL('../', import.meta.url)).filter(file => /^test.*\.mjs$/.test(file))
+  .reduce((sum, file) => sum + read(`../${file}`).match(/^test\(/gm).length, 0)
+const looped = ['cases', 'change-cases', 'content-cases']
+  .reduce((sum, file) => sum + JSON.parse(read(`../Tests/AnswerMarkdownTests/${file}.json`)).length, 4 * 2)
+assert.equal(declared + looped, facts.tests)
 assert(tests.includes(`generateDifferentialCorpus(${facts.corpus})`), 'Generated corpus size mismatch')
 assert.equal(JSON.parse(read('../schema/answer-blocks.v1.json'))['x-schema-version'], 1)
 assert.equal(new Date(entity.updatedDate).toISOString().slice(0, 10), entity.updatedDate)

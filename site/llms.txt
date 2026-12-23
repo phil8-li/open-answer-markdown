@@ -2,7 +2,7 @@
 
 > Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
 
-139 shared fixtures, 167 Node tests, 1000 generated cases and 0 runtime dependencies. Schema v1 describes the output. TypeScript accepts deltas and emits patches; Swift parses accumulated text. The host renders the blocks.
+139 shared fixtures, 462 Node tests, 1000 generated cases and 0 runtime dependencies. Schema v1 describes the output. TypeScript accepts deltas and emits patches; Swift parses accumulated text. The host renders the blocks.
 
 ## Start here
 

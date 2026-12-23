@@ -43,7 +43,7 @@ In a separate [repository benchmark](https://github.com/phil8-li/open-answer-mar
 
 ## Test coverage
 
-139 shared fixtures, 167 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
+139 shared fixtures, 462 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
 
 ## Get started from source
 
