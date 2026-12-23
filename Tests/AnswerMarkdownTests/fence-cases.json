@@ -1,0 +1,362 @@
+[
+  {
+    "name": "longer-fence-holds-shorter",
+    "markdown": "````markdown\n```js\nlet a = 1\n```\n````\nAfter",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "```js\nlet a = 1\n```",
+        "lang": "markdown"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": ""
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "let a = 1"
+          }
+        ]
+      },
+      {
+        "type": "code",
+        "text": ""
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "closer-can-be-longer",
+    "markdown": "```js\nx\n`````\nAfter",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "text-after-backticks-is-content",
+    "markdown": "```\ncode\n``` trailing words\n```\nAfter",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "code\n``` trailing words"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "code"
+      },
+      {
+        "type": "code",
+        "text": "After"
+      }
+    ]
+  },
+  {
+    "name": "info-line-with-backtick-is-text",
+    "markdown": "```npm install``` then restart\nNext paragraph",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "``"
+          },
+          {
+            "text": "npm install",
+            "code": true
+          },
+          {
+            "text": "`` then restart Next paragraph"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "Next paragraph",
+        "lang": "npm"
+      }
+    ]
+  },
+  {
+    "name": "closer-with-spaces",
+    "markdown": "```js\nx\n  ``` \t\nAfter",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "info-words-keep-language",
+    "markdown": "```js {1,3}\nx\n```",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      }
+    ]
+  },
+  {
+    "name": "inner-info-line-is-content",
+    "markdown": "```markdown\n```js\nx\n```\nAfter",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "```js\nx",
+        "lang": "markdown"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "",
+        "lang": "markdown"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "x"
+          }
+        ]
+      },
+      {
+        "type": "code",
+        "text": "After"
+      }
+    ]
+  },
+  {
+    "name": "unclosed-long-fence",
+    "markdown": "````\n```\nx",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "```\nx"
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": ""
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "x"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "crlf-closer",
+    "markdown": "```js\r\nx\r\n```\r\nAfter",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "x",
+        "lang": "js"
+      },
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "After"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "special-fence-with-four",
+    "markdown": "````tools\nsearch :: x\n```\n````",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "tools",
+        "items": [
+          {
+            "tool": "search",
+            "target": "x"
+          },
+          {
+            "tool": "```"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "code",
+        "text": "search :: x"
+      },
+      {
+        "type": "code",
+        "text": ""
+      }
+    ]
+  },
+  {
+    "name": "two-backticks-are-text",
+    "markdown": "``\nx\n``",
+    "streaming": false,
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "`"
+          },
+          {
+            "text": " x ",
+            "code": true
+          },
+          {
+            "text": "`"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "`"
+          },
+          {
+            "text": " x ",
+            "code": true
+          },
+          {
+            "text": "`"
+          }
+        ]
+      }
+    ]
+  }
+]

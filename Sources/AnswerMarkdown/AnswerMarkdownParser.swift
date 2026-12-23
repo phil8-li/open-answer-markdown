@@ -1,9 +1,11 @@
-import Foundation
-
 public struct AnswerMarkdownOptions: Equatable, Sendable {
   public var streaming: Bool
-  public init(streaming: Bool = false) {
+  /// Close a fence as version 0.1.0 did: at any line that starts with three backticks.
+  /// A rollback switch for hosts that must match an older parser on the other side.
+  public var legacyFences: Bool
+  public init(streaming: Bool = false, legacyFences: Bool = false) {
     self.streaming = streaming
+    self.legacyFences = legacyFences
   }
 }
 
@@ -18,714 +20,1587 @@ public func parseAnswerMarkdown(
   _ text: String, options: AnswerMarkdownOptions = AnswerMarkdownOptions(),
   acceptReference: @escaping (String) -> Bool
 ) -> [AnswerBlock] {
-  AnswerMarkdownParser(streaming: options.streaming, acceptReference: acceptReference).parse(text)
+  text.withAnswerUnits { units in
+    var reader = BlockReader(units, end: units.count, streaming: options.streaming, accept: acceptReference)
+    reader.legacyFences = options.legacyFences
+    _ = reader.read(from: Resume())
+    return reader.drafts.map { draft in
+      guard case .block(let block) = draft.content else { fatalError("A whole parse has no partial block") }
+      return block
+    }
+  }
 }
 
 public func parseAnswerChart(_ source: String) -> AnswerChart? {
-  guard let data = source.data(using: .utf8),
-    let parsed = try? JSONSerialization.jsonObject(with: data)
+  source.withAnswerUnits { readChart($0, 0, $0.count) }
+}
+
+/// `(?:doc|person|plugin)-` and 1 to 128 of `[A-Za-z0-9._:-]`.
+@Sendable func isAnswerContextReference(_ id: String) -> Bool {
+  let bytes = id.utf8
+  for kind in ["doc-", "person-", "plugin-"] where bytes.starts(with: kind.utf8) {
+    let name = bytes.dropFirst(kind.utf8.count)
+    return (1...128).contains(name.count) && name.allSatisfy { byte in
+      byte == 46 || byte == 95 || byte == 58 || byte == 45 || isWordByte(UInt16(byte))
+    }
+  }
+  return false
+}
+
+private func isWordByte(_ unit: UInt16) -> Bool {
+  isDigit(unit) || (unit | 32 >= 97 && unit | 32 <= 122)
+}
+
+// MARK: - Structured fences
+
+/// The deepest `kind` array that Swift accepts. JavaScript has no such limit.
+private let maxKindDepth = 512
+
+private func readChart(_ units: AnswerUnits, _ start: Int, _ end: Int) -> AnswerChart? {
+  guard let json = AnswerJSON(units, start, end), json.isObject(json.root) else { return nil }
+  let fields = json.members(json.root, ["title", "kind", "labels", "series"])
+  guard let title = json.string(fields[0]), isChartText(title) else { return nil }
+  // JavaScript converts `[["bar"]]` to "bar", so the v1 grammar accepts it and keeps the arrays.
+  guard let kindAt = fields[1], let (inner, depth) = json.unwrap(kindAt, limit: maxKindDepth),
+    let kind = json.string(inner), ["bar", "line", "area", "pie"].contains(kind)
   else { return nil }
-  let tree = jsonTree(parsed)
-  guard case .object(let chart) = tree else { return nil }
-  guard case .string(let title) = chart["title"] ?? .null else { return nil }
-  if jsTrim(title).isEmpty || title.unicodeScalars.count > 240 { return nil }
-  let kindValue = chart["kind"] ?? .null
-  let kind = jsString(kindValue)
-  guard ["bar", "line", "area", "pie"].contains(kind) else { return nil }
-  guard case .array(let labelValues) = chart["labels"] ?? .null else { return nil }
-  if labelValues.isEmpty || labelValues.count > 200 { return nil }
+  guard let labelsAt = fields[2], let labelPositions = json.elements(labelsAt, limit: 200), !labelPositions.isEmpty
+  else { return nil }
   var labels: [String] = []
-  for labelValue in labelValues {
-    guard case .string(let label) = labelValue, !jsTrim(label).isEmpty, label.unicodeScalars.count <= 240
-    else { return nil }
+  for at in labelPositions {
+    guard let label = json.string(at), isChartText(label) else { return nil }
     labels.append(label)
   }
-  guard case .array(let seriesValues) = chart["series"] ?? .null else { return nil }
-  if seriesValues.isEmpty || seriesValues.count > 12 { return nil }
+  guard let seriesAt = fields[3], let entries = json.elements(seriesAt, limit: 12), !entries.isEmpty,
+    kind != "pie" || entries.count == 1
+  else { return nil }
   var series: [AnswerChartSeries] = []
-  for item in seriesValues {
-    guard case .object(let entry) = item else { return nil }
-    guard case .string(let label) = entry["label"] ?? .null else { return nil }
-    if jsTrim(label).isEmpty || label.unicodeScalars.count > 240 { return nil }
-    guard case .array(let values) = entry["values"] ?? .null, values.count == labels.count else {
-      return nil
+  for at in entries {
+    let entry = json.members(at, ["label", "values"])
+    guard let label = json.string(entry[0]), isChartText(label) else { return nil }
+    guard let valuesAt = entry[1], let positions = json.elements(valuesAt, limit: labels.count),
+      positions.count == labels.count
+    else { return nil }
+    var values: [Double] = []
+    for position in positions {
+      guard let number = json.number(position), number.isFinite, kind != "pie" || number >= 0 else { return nil }
+      values.append(number)
     }
-    var numbers: [Double] = []
-    for value in values {
-      guard case .number(let number) = value, number.isFinite else { return nil }
-      if kind == "pie", number < 0 { return nil }
-      numbers.append(number)
-    }
-    series.append(AnswerChartSeries(label: label, values: numbers))
+    series.append(AnswerChartSeries(label: label, values: values))
   }
-  if kind == "pie", series.count != 1 { return nil }
-  return AnswerChart(
-    title: title, kind: kind, labels: labels, series: series, encodedKind: kindValue)
+  var encodedKind = JSONTree.string(kind)
+  for _ in 0..<depth { encodedKind = .array([encodedKind]) }
+  return AnswerChart(title: title, kind: kind, labels: labels, series: series, encodedKind: encodedKind)
 }
 
-private struct AnswerRegex: Sendable {
-  let expression: NSRegularExpression
-
-  init(_ pattern: String) {
-    do {
-      expression = try NSRegularExpression(pattern: pattern)
-    } catch {
-      fatalError("Invalid answer markdown pattern \(pattern): \(error)")
-    }
-  }
-
-  func groups(in text: String) -> [String?]? {
-    let ns = text as NSString
-    let range = NSRange(location: 0, length: ns.length)
-    guard let match = expression.firstMatch(in: text, options: [], range: range) else { return nil }
-    return (0..<match.numberOfRanges).map { index in
-      let group = match.range(at: index)
-      guard group.location != NSNotFound else { return nil }
-      return ns.substring(with: group)
-    }
-  }
-
-  func matches(_ text: String) -> Bool {
-    expression.firstMatch(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count)) != nil
-  }
+func isChartText(_ text: String) -> Bool {
+  text.unicodeScalars.count <= 240 && !isBlank(text)
 }
 
-// Compile immutable patterns once. Per-document state belongs to the parser.
-private enum AnswerPatterns {
-  static let heading = AnswerRegex(#"^(#{1,3})\s++(.*)$"#)
-  static let wholeBold = AnswerRegex(#"^\*\*([^*]+)\*\*(:?)$"#)
-  static let fence = AnswerRegex(#"^```\s*([A-Za-z0-9_+#.\-]+)?"#)
-  static let tableSeparator = AnswerRegex(#"^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$"#)
-  static let divider = AnswerRegex(#"^ {0,3}([-*_])( *\1){2,}$"#)
-  static let quote = AnswerRegex(#"^>\s?(.*)$"#)
-  static let bullet = AnswerRegex(#"^[-*•]\s++(.*)$"#)
-  static let numbered = AnswerRegex(#"^[0-9]+[.)]\s++(.*)$"#)
-  static let bulletPrefix = AnswerRegex(#"^[-*•]\s+"#)
-  static let insightAction = AnswerRegex(#"^\[([^\]]+)\]\(([^)]+)\)$"#)
-  static let person = AnswerRegex(#"^(?:person|doc|plugin)-[A-Za-z0-9._:-]{1,128}$"#)
+func isBlank(_ text: String) -> Bool { text.utf16.allSatisfy(isJSWhitespace) }
+
+/// Valid insights, and how many elements were not valid. Nil when the text is not JSON.
+private func readInsights(_ units: AnswerUnits, _ start: Int, _ end: Int) -> (items: [AnswerInsight], dropped: Int)? {
+  let range = units.trimmed(start, end)
+  guard let json = AnswerJSON(units, range.lowerBound, range.upperBound) else { return nil }
+  let values = json.elements(json.root) ?? [json.root]
+  let items = values.compactMap { readInsight(json, $0) }
+  return (items, values.count - items.count)
 }
 
-private struct ListState {
-  var ordered: Bool
-  var items: [String]
+private func readInsight(_ json: AnswerJSON, _ at: Int) -> AnswerInsight? {
+  let fields = json.members(at, ["label", "value", "description", "action"])
+  guard let label = json.string(fields[0]), !isBlank(label),
+    let value = json.string(fields[1]), !isBlank(value)
+  else { return nil }
+  let description = json.string(fields[2])
+  if fields[2] != nil && description == nil { return nil }
+  var action: AnswerInsight.Action?
+  if let actionAt = fields[3] {
+    let parts = json.members(actionAt, ["label", "href"])
+    guard let label = json.string(parts[0]), let href = json.string(parts[1]) else { return nil }
+    action = AnswerInsight.Action(label: label, href: href)
+  }
+  return AnswerInsight(label: label, value: value, description: description, action: action)
 }
 
-private final class AnswerMarkdownParser {
-  let streaming: Bool
-  var blocks: [AnswerBlock] = []
-  var paragraph: [String] = []
-  var list: ListState?
-
-  let acceptReference: (String) -> Bool
-
-  init(streaming: Bool, acceptReference: @escaping (String) -> Bool) {
-    self.acceptReference = acceptReference
-    self.streaming = streaming
+extension UnsafeBufferPointer where Element == UInt16 {
+  /// The trimmed line without a leading `-`, `*` or `•` and its white space.
+  fileprivate func withoutBullet(_ start: Int, _ end: Int) -> Range<Int> {
+    guard start < end, isBullet(self[start]), start + 1 < end, isJSWhitespace(self[start + 1]) else {
+      return trimmed(start, end)
+    }
+    return trimmed(start + 1, end)
   }
 
-  func parse(_ text: String) -> [AnswerBlock] {
-    let normalized = text.utf8.contains(13) ? text.replacingOccurrences(of: "\r\n", with: "\n") : text
-    let lines = normalized.components(separatedBy: "\n")
-    let tailLine = streaming ? lines.count - (jsTrim(lines.last ?? "").isEmpty ? 2 : 1) : -1
-    var index = 0
-    while index < lines.count {
-      let line = jsTrim(lines[index])
-      if let language = fenceLanguage(line) {
-        flushBlock()
-        var body: [String] = []
-        index += 1
-        while index < lines.count && !jsTrim(lines[index]).hasPrefix("```") {
-          body.append(lines[index])
-          index += 1
-        }
-        emitFence(infoToken: fenceInfoToken(line), language: language, body: body)
-        index += 1
-        continue
-      }
-      if line.contains("|"), index + 1 < lines.count,
-        AnswerPatterns.tableSeparator.matches(jsTrim(lines[index + 1]))
-      {
-        flushBlock()
-        let header = splitTableCells(line).map { parseInlineRuns($0, streaming: false) }
-        index += 2
-        var rows: [[[AnswerRun]]] = []
-        while index < lines.count && jsTrim(lines[index]).contains("|") {
-          let row = jsTrim(lines[index])
-          let cells = splitTableCells(row)
-          let healLastCell = index == tailLine && !row.hasSuffix("|")
-          rows.append(
-            cells.enumerated().map { offset, cell in
-              parseInlineRuns(cell, streaming: healLastCell && offset == cells.count - 1)
-            })
-          index += 1
-        }
-        blocks.append(.table(header: header, rows: rows))
-        continue
-      }
-      if line.isEmpty {
-        flushBlock(streaming: streaming && index == lines.count - 1)
-        index += 1
-        continue
-      }
-      let first = line.utf8.first
-      if (first == 45 || first == 42 || first == 95) && AnswerPatterns.divider.matches(line) {
-        flushBlock()
-        blocks.append(.divider)
-        index += 1
-        continue
-      }
-      if first == 62, let quote = AnswerPatterns.quote.groups(in: line) {
-        flushBlock()
-        var quoteLines = [quote.count > 1 ? (quote[1] ?? "") : ""]
-        while index + 1 < lines.count {
-          guard let next = AnswerPatterns.quote.groups(in: jsTrim(lines[index + 1])) else { break }
-          quoteLines.append(next.count > 1 ? (next[1] ?? "") : "")
-          index += 1
-        }
-        blocks.append(
-          .quote(
-            runs: parseInlineRuns(
-              jsTrim(quoteLines.joined(separator: " ")), streaming: index == tailLine)))
-        index += 1
-        continue
-      }
-      let bullet = (first == 45 || first == 42 || first == 0xE2) ? AnswerPatterns.bullet.groups(in: line) : nil
-      let numbered = (48...57).contains(Int(first ?? 0)) ? AnswerPatterns.numbered.groups(in: line) : nil
-      if bullet != nil || numbered != nil {
-        flushParagraph()
-        let ordered = numbered != nil
-        if list == nil || list?.ordered != ordered {
-          flushList()
-          list = ListState(ordered: ordered, items: [])
-        }
-        let item = (bullet ?? numbered).flatMap { $0.count > 1 ? $0[1] : nil } ?? ""
-        list?.items.append(item)
-        index += 1
-        continue
-      }
-      flushList()
-      if let heading = asHeading(line, headingStreaming: false) {
-        flushParagraph()
-        blocks.append(heading)
-        index += 1
-        continue
-      }
-      paragraph.append(line)
-      index += 1
+  /// The first `::` in the range, or its end.
+  fileprivate func findColons(_ range: Range<Int>) -> Int {
+    var i = range.lowerBound
+    while i + 1 < range.upperBound {
+      if self[i] == 58 && self[i + 1] == 58 { return i }
+      i += 1
     }
-    flushBlock(streaming: streaming)
-    return blocks
+    return range.upperBound
   }
 
-  func flushParagraph(streaming: Bool = false) {
-    let joined = jsTrim(paragraph.joined(separator: " "))
-    paragraph = []
-    if joined.isEmpty { return }
-    blocks.append(
-      asHeading(joined, headingStreaming: streaming)
-        ?? .paragraph(runs: parseInlineRuns(joined, streaming: streaming)))
-  }
-
-  func flushList(streaming: Bool = false) {
-    guard let current = list else { return }
-    let last = current.items.count - 1
-    let items = current.items.enumerated().map { index, item in
-      parseInlineRuns(item, streaming: streaming && index == last)
-    }
-    blocks.append(.list(ordered: current.ordered, items: items))
-    list = nil
-  }
-
-  func flushBlock(streaming: Bool = false) {
-    flushParagraph(streaming: streaming)
-    flushList(streaming: streaming)
-  }
-
-  func emitFence(infoToken: String, language: String, body: [String]) {
-    if asciiCaseInsensitiveEquals(infoToken, "chart") {
-      let source = body.joined(separator: "\n")
-      if let chart = parseAnswerChart(source) {
-        blocks.append(.chart(chart))
-      } else {
-        blocks.append(.code(text: source, lang: "chart"))
-      }
-    } else if asciiCaseInsensitiveEquals(infoToken, "options") {
-      let parsed = body.map(jsTrim).filter { !$0.isEmpty }.compactMap(parseOptionLine)
-      var taken = false
-      let options = parsed.map { option -> AnswerOption in
-        guard option.recommended else { return option }
-        if taken {
-          var copy = option
-          copy.recommended = false
-          return copy
-        }
-        taken = true
-        return option
-      }
-      if !options.isEmpty { blocks.append(.options(options)) }
-    } else if asciiCaseInsensitiveEquals(infoToken, "insights") {
-      let items = parseInsights(body)
-      if !items.isEmpty { blocks.append(.insights(items)) }
-    } else if asciiCaseInsensitiveEquals(infoToken, "tools") {
-      let items = body.map(jsTrim).filter { !$0.isEmpty }.compactMap(parseToolLine)
-      if !items.isEmpty { blocks.append(.tools(items)) }
-    } else if asciiCaseInsensitiveEquals(infoToken, "context") {
-      let refs = body.map { jsTrim(stripBullet($0)) }.filter(acceptReference)
-      if !refs.isEmpty { blocks.append(.context(refs: refs)) }
-    } else {
-      blocks.append(
-        .code(
-          text: stripTrailingNewlines(body.joined(separator: "\n")),
-          lang: language.isEmpty ? nil : language))
-    }
-  }
-
-  func asHeading(_ line: String, headingStreaming: Bool) -> AnswerBlock? {
-    if line.utf8.first == 35, let groups = AnswerPatterns.heading.groups(in: line), groups.count > 2 {
-      let marks = groups[1] ?? ""
-      let body = groups[2] ?? ""
-      return .heading(
-        level: (marks as NSString).length, runs: parseInlineRuns(body, streaming: headingStreaming))
-    }
-    if line.utf8.first == 42, let groups = AnswerPatterns.wholeBold.groups(in: line), groups.count > 2,
-      !escapedDelimiter(line as NSString, at: 2 + (groups[1] ?? "").utf16.count)
-    {
-      let text = (groups[1] ?? "") + (groups[2] ?? "")
-      return .heading(level: 3, runs: [AnswerRun(text: text, bold: true)])
-    }
-    return nil
-  }
-
-  func parseInlineRuns(_ source: String, streaming: Bool) -> [AnswerRun] {
-    // Delimiters are ASCII even in a Unicode document. Plain cells need no
-    // bridging, UTF-16 buffer, regex, or stream-healing pass.
-    guard source.utf8.contains(where: { $0 == 42 || $0 == 91 || $0 == 96 }) else {
-      return [AnswerRun(text: source)]
-    }
-    let text = streaming ? beforePendingDestination(source) : source
-    let ns = text as NSString
-    var runs: [AnswerRun] = []
-    var last = 0
-    var italicAt = -1
-    scanInline(text) { start, end, kind, labelEnd in
-      if start > last {
-        runs.append(AnswerRun(text: ns.substring(with: NSRange(location: last, length: start - last))))
-      }
-      italicAt = kind == .italic ? start : -1
-      let width = kind == .bold ? 2 : 1
-      let inner = NSRange(location: start + width, length: end - start - 2 * width)
-      switch kind {
-      case .link:
-        let label = ns.substring(with: NSRange(location: start + 1, length: labelEnd - start - 1))
-        let href = ns.substring(with: NSRange(location: labelEnd + 2, length: end - labelEnd - 3))
-        runs.append(parseLink(label: label, href: href))
-      case .bold: runs.append(AnswerRun(text: ns.substring(with: inner), bold: true))
-      case .italic: runs.append(AnswerRun(text: ns.substring(with: inner), italic: true))
-      case .code: runs.append(AnswerRun(text: ns.substring(with: inner), code: true))
-      }
-      last = end
-    }
-    if !streaming {
-      if last < ns.length { runs.append(AnswerRun(text: ns.substring(from: last))) }
-      return runs.isEmpty ? [AnswerRun(text: text)] : runs
-    }
-    if last == ns.length && italicAt > 0 && ns.character(at: italicAt - 1) == 42 && runs.count >= 2
-      && !escapedDelimiter(ns, at: italicAt - 1) && !escapedDelimiter(ns, at: last - 1)
-    {
-      let before = runs[runs.count - 2]
-      if !before.bold && !before.italic && !before.code && !before.link && before.ref == nil
-        && before.text.hasSuffix("*")
-      {
-        let span = runs.removeLast()
-        let trimmed = (before.text as NSString).substring(to: (before.text as NSString).length - 1)
-        runs.removeLast()
-        if !trimmed.isEmpty { runs.append(AnswerRun(text: trimmed)) }
-        runs.append(AnswerRun(text: span.text, bold: true))
-      }
-    }
-    if last < ns.length {
-      let tail = ns.substring(from: last)
-      let tailNS = tail as NSString
-      if let opener = healOpener(tail) {
-        if opener.at > 0 {
-          runs.append(
-            AnswerRun(text: pendingLabel(tailNS.substring(to: opener.at), streaming: true)))
-        }
-        switch opener.kind {
-        case .code:
-          let body = tailNS.substring(from: opener.at + 1)
-          if !body.isEmpty { runs.append(AnswerRun(text: body, code: true)) }
-        case .bold, .italic:
-          var body = tailNS.substring(from: opener.at + (opener.kind == .bold ? 2 : 1))
-          if opener.kind == .bold {
-            let bodyNS = body as NSString
-            var end = bodyNS.length
-            while end > 0 && bodyNS.character(at: end - 1) == 42
-              && !escapedDelimiter(bodyNS, at: end - 1)
-            { end -= 1 }
-            body = bodyNS.substring(to: end)
-          }
-          if !jsTrim(body).isEmpty {
-            let label = pendingLabel(body, streaming: true)
-            runs.append(
-              opener.kind == .bold
-                ? AnswerRun(text: label, bold: true) : AnswerRun(text: label, italic: true))
-          }
-        }
-      } else {
-        runs.append(AnswerRun(text: pendingLabel(tail, streaming: true)))
-      }
-    }
-    return runs.isEmpty ? [AnswerRun(text: "")] : runs
-  }
-
-  func parseLink(label: String, href: String) -> AnswerRun {
-    if href.hasPrefix("ref:") {
-      let ref = jsTrim(String((href as NSString).substring(from: 4)))
-      if !ref.isEmpty { return AnswerRun(text: label, ref: ref) }
-    }
-    return AnswerRun(text: label, link: true, href: href)
-  }
-
-  private func beforePendingDestination(_ text: String) -> String {
-    guard text.utf8.contains(91), let pending = pendingLink(text), pending.destination else {
-      return text
-    }
-    let ns = text as NSString
-    let prefix = ns.substring(to: pending.start)
-    if prefix.utf8.contains(96) {
-      var inCode = false
-      scanInline(text) { start, end, kind, _ in
-        if kind == .code && start < pending.start && pending.start < end { inCode = true }
-      }
-      if inCode { return text }
-      var last = 0
-      scanInline(prefix) { _, end, _, _ in last = end }
-      if backtickCount((prefix as NSString).substring(from: last)) % 2 != 0 { return text }
-    }
-    return ns.substring(to: pending.end + 1)
-  }
-
-  func pendingLabel(_ tail: String, streaming: Bool) -> String {
-    guard streaming, tail.utf8.contains(91), backtickCount(tail) % 2 == 0,
-      let pending = pendingLink(tail) else { return tail }
-    let ns = tail as NSString
-    let label = NSRange(location: pending.start + 1, length: pending.end - pending.start - 1)
-    return ns.substring(to: pending.start) + ns.substring(with: label)
-  }
-}
-
-// Keep match offsets in NSString's UTF-16 units. The next closing bracket and
-// parenthesis are shared across failed openers, so even 50k '[' is linear.
-private enum InlineKind { case code, link, bold, italic }
-
-private func escapedDelimiter(_ units: [UInt16], at: Int) -> Bool {
-  var start = at
-  while start > 0 && units[start - 1] == 92 { start -= 1 }
-  return (at - start) % 2 == 1
-}
-
-private func scanInline(_ text: String, emit: (Int, Int, InlineKind, Int) -> Void) {
-  let units = Array(text.utf16)
-  let count = units.count
-  var bracket = -1
-  var paren = -1
-  var i = 0
-  while i + 1 < count {
-    let start = i
-    let delimiter = units[i]
-    i += 1
-    if (delimiter == 91 || delimiter == 42 || delimiter == 96) && escapedDelimiter(units, at: start) {
-      continue
-    }
-    switch delimiter {
-    case 91:
-      if bracket < i {
-        bracket = i
-        while bracket < count && (units[bracket] != 93 || escapedDelimiter(units, at: bracket)) {
-          bracket += 1
-        }
-      }
-      guard bracket > i, bracket + 1 < count, units[bracket + 1] == 40 else { continue }
-      if paren < bracket + 2 {
-        paren = bracket + 2
-        while paren < count && (units[paren] != 41 || escapedDelimiter(units, at: paren)) {
-          paren += 1
-        }
-      }
-      guard paren > bracket + 2, paren < count else { continue }
-      i = paren + 1
-      emit(start, i, .link, bracket)
-    case 42, 96:
-      let bold = delimiter == 42 && units[i] == 42
-      if delimiter == 42 && !bold && isJSTrimWhitespace(units[i]) { continue }
-      let body = i + (bold ? 1 : 0)
-      var end = body
-      while end < count && (units[end] != delimiter || escapedDelimiter(units, at: end)) {
-        end += 1
-      }
-      guard end > body, end < count else { continue }
-      if bold && (end + 1 >= count || units[end + 1] != 42) { continue }
-      i = end + (bold ? 2 : 1)
-      emit(start, i, delimiter == 96 ? .code : (bold ? .bold : .italic), -1)
-    default: continue
+  fileprivate func parts(_ range: Range<Int>) -> [Range<Int>] {
+    var found: [Range<Int>] = []
+    var rest = range
+    while true {
+      let split = findColons(rest)
+      found.append(trimmed(rest.lowerBound, split))
+      if split == rest.upperBound { return found }
+      rest = split + 2..<rest.upperBound
     }
   }
 }
 
-private func pendingLink(_ text: String) -> (start: Int, end: Int, destination: Bool)? {
-  let units = Array(text.utf16)
-  let lastClose = units.indices.last { units[$0] == 41 && !escapedDelimiter(units, at: $0) } ?? -1
-  var start = -1
-  for i in units.indices {
-    if (units[i] == 91 || units[i] == 93) && escapedDelimiter(units, at: i) { continue }
-    if units[i] == 91 { start = i }
-    if units[i] == 93 && start >= 0 {
-      if i + 1 == units.count { return (start, i, false) }
-      if i > lastClose && units[i + 1] == 40 { return (start, i, true) }
-      start = -1
-    }
-  }
-  if start >= 0 { return (start, units.count, false) }
-  return nil
-}
+private func isBullet(_ unit: UInt16) -> Bool { unit == 45 || unit == 42 || unit == 0x2022 }
 
-private func fenceLanguage(_ line: String) -> String? {
-  guard line.utf8.first == 96, let groups = AnswerPatterns.fence.groups(in: line) else { return nil }
-  return groups.count > 1 ? (groups[1] ?? "") : ""
-}
-
-private func fenceInfoToken(_ line: String) -> String {
-  let source = line as NSString
-  var start = 3
-  while start < source.length, isJSTrimWhitespace(source.character(at: start)) { start += 1 }
-  var end = start
-  while end < source.length, !isJSTrimWhitespace(source.character(at: end)) { end += 1 }
-  return source.substring(with: NSRange(location: start, length: end - start))
-}
-
-private func splitTableCells(_ line: String) -> [String] {
-  // Both callers trim the row. ASCII pipes cannot occur inside another UTF-8
-  // scalar, so slices also preserve combining marks and empty interior cells.
-  let bytes = line.utf8
-  var row = bytes[...]
-  if row.first == 124 { row = row.dropFirst() }
-  if row.last == 124 { row = row.dropLast() }
-  return row.split(separator: 124, omittingEmptySubsequences: false).map {
-    jsTrim(String(decoding: $0, as: UTF8.self))
-  }
-}
-
-private func stripBullet(_ line: String) -> String {
-  let ns = line as NSString
-  let range = NSRange(location: 0, length: ns.length)
-  guard
-    let match = AnswerPatterns.bulletPrefix.expression.firstMatch(
-      in: line, options: [], range: range), match.range.location == 0
-  else {
-    return line
-  }
-  return ns.substring(from: match.range.length)
-}
-
-private func parseOptionLine(_ line: String) -> AnswerOption? {
-  let body = jsTrim(stripBullet(line))
-  if body.isEmpty { return nil }
-  let parts = body.components(separatedBy: "::")
-  let label = jsTrim(parts[0])
+private func readOption(_ units: AnswerUnits, _ line: Range<Int>) -> AnswerOption? {
+  let body = units.withoutBullet(line.lowerBound, line.upperBound)
+  let first = units.findColons(body)
+  let label = units.string(units.trimmed(body.lowerBound, first))
   if label.isEmpty { return nil }
-  if parts.count == 1 { return AnswerOption(label: label, prompt: label) }
-  let promptPart = jsTrim(parts[1])
-  let prompt = promptPart.isEmpty ? label : promptPart
-  let rationale = jsTrim(parts.dropFirst(2).joined(separator: "::"))
+  if first == body.upperBound { return AnswerOption(label: label, prompt: label) }
+  let rest = first + 2..<body.upperBound
+  let second = units.findColons(rest)
+  let written = units.string(units.trimmed(rest.lowerBound, second))
+  let prompt = written.isEmpty ? label : written
+  let rationale = second == rest.upperBound ? "" : units.string(units.trimmed(second + 2, rest.upperBound))
   if rationale.isEmpty { return AnswerOption(label: label, prompt: prompt) }
   return AnswerOption(label: label, prompt: prompt, recommended: true, rationale: rationale)
 }
 
-private func parseToolLine(_ line: String) -> AnswerToolRun? {
-  let body = jsTrim(stripBullet(line))
-  if body.isEmpty { return nil }
-  guard let split = body.range(of: "::") else { return AnswerToolRun(tool: body) }
-  let tool = jsTrim(String(body[..<split.lowerBound]))
-  let target = jsTrim(String(body[split.upperBound...]))
+private func readTool(_ units: AnswerUnits, _ line: Range<Int>) -> AnswerToolRun? {
+  let body = units.withoutBullet(line.lowerBound, line.upperBound)
+  let split = units.findColons(body)
+  let tool = units.string(units.trimmed(body.lowerBound, split))
   if tool.isEmpty { return nil }
-  if target.isEmpty { return AnswerToolRun(tool: tool) }
-  return AnswerToolRun(tool: tool, target: target)
+  let target = split == body.upperBound ? "" : units.string(units.trimmed(split + 2, body.upperBound))
+  return AnswerToolRun(tool: tool, target: target.isEmpty ? nil : target)
 }
 
-private func parseInsightLine(_ line: String) -> AnswerInsight? {
-  let body = jsTrim(stripBullet(line))
-  if body.isEmpty { return nil }
-  var parts = body.components(separatedBy: "::").map(jsTrim)
-  guard parts.count >= 2 else { return nil }
-  let label = parts.removeFirst()
-  let value = parts.removeFirst()
-  if label.isEmpty || value.isEmpty { return nil }
-  var action: AnswerInsight.Action?
-  if let last = parts.last, let groups = AnswerPatterns.insightAction.groups(in: last),
-    groups.count > 2
-  {
-    let actionLabel = jsTrim(groups[1] ?? "")
-    let href = jsTrim(groups[2] ?? "")
-    if !actionLabel.isEmpty && !href.isEmpty {
-      action = AnswerInsight.Action(label: actionLabel, href: href)
-      parts.removeLast()
+/// The line is not trimmed: only a bullet in the first column is removed.
+private func readInsight(_ units: AnswerUnits, _ line: Range<Int>) -> AnswerInsight? {
+  var parts = units.parts(units.withoutBullet(line.lowerBound, line.upperBound))
+  guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+  let label = units.string(parts.removeFirst())
+  let value = units.string(parts.removeFirst())
+  let action = parts.last.flatMap { readAction(units, $0) }
+  if action != nil { parts.removeLast() }
+  let description = jsTrim(parts.map { units.string($0) }.joined(separator: " :: "))
+  return AnswerInsight(label: label, value: value, description: description.isEmpty ? nil : description, action: action)
+}
+
+/// The whole part is `[label](href)`.
+private func readAction(_ units: AnswerUnits, _ part: Range<Int>) -> AnswerInsight.Action? {
+  let (lo, hi) = (part.lowerBound, part.upperBound)
+  guard hi - lo >= 6, units[lo] == 91, units[hi - 1] == 41 else { return nil }
+  let bracket = units.find(93, lo, hi)
+  guard bracket + 2 < hi - 1, units[bracket + 1] == 40, units.find(41, bracket, hi) == hi - 1 else { return nil }
+  let label = units.trimmed(lo + 1, bracket)
+  let href = units.trimmed(bracket + 2, hi - 1)
+  if label.isEmpty || href.isEmpty { return nil }
+  return AnswerInsight.Action(label: units.string(label), href: units.string(href))
+}
+
+// MARK: - Inline text
+
+/// Reads runs from one range of units. The first complete span wins, without nesting.
+struct InlineReader {
+  let units: AnswerUnits
+  /// Keep `$$...$$`, `\(...\)` and `\[...\]` as one plain run. Only the document grammar does.
+  let math: Bool
+
+  enum Kind { case code, link, bold, italic, math }
+
+  struct Span {
+    var start: Int
+    var end: Int
+    var kind: Kind
+    /// The `]` of a link.
+    var bracket = -1
+  }
+
+  /// Why an opener did not start a span.
+  enum Failure {
+    /// Later text can still complete it.
+    case open
+    /// The same, for a formula.
+    case openMath
+    /// It is literal text for ever.
+    case dead
+    /// It is literal text for the scan, but the healing of an open tail still sees it.
+    case deadButHeals
+  }
+
+  // Each unmatched opener shares the next closing bracket and parenthesis with
+  // the openers before it, so even 50,000 `[` are linear. `failed` returns true to stop.
+  @inline(__always)
+  private func scan(_ lo: Int, _ hi: Int, failed: (Int, Failure) -> Bool, span: (Span) -> Void) {
+    var bracket = -1
+    var paren = -1
+    // Formula closers that the rest of the text does not have.
+    var noDollars = false
+    var noParen = false
+    var noBracket = false
+    var i = lo
+    while i < hi {
+      let start = i
+      let unit = units[i]
+      i += 1
+      guard unit == 42 || unit == 91 || unit == 96 || (math && (unit == 36 || unit == 92)) else { continue }
+      if unit != 92 && units.isEscaped(start, from: lo) { continue }
+      var failure = Failure.dead
+      switch unit {
+      case 96:
+        let close = units.findOpen(96, i, hi, from: lo)
+        if close > i && close < hi {
+          i = close + 1
+          span(Span(start: start, end: i, kind: .code))
+          continue
+        }
+        failure = close == hi ? .open : .deadButHeals
+      case 91:
+        if bracket < i { bracket = units.findOpen(93, i, hi, from: lo) }
+        if bracket + 1 >= hi {
+          failure = .open
+        } else if units[bracket + 1] == 40 {
+          if paren < bracket + 2 { paren = units.findOpen(41, bracket + 2, hi, from: lo) }
+          if paren == hi {
+            failure = .open
+          } else if bracket > i && paren > bracket + 2 {
+            i = paren + 1
+            span(Span(start: start, end: i, kind: .link, bracket: bracket))
+            continue
+          }
+        }
+      case 42:
+        if i == hi {
+          failure = .open
+        } else if units[i] == 42 {
+          let close = units.findOpen(42, i + 1, hi, from: lo)
+          if close == i + 1 && close < hi {
+            failure = .deadButHeals
+          } else if close + 1 >= hi {
+            failure = .open
+          } else if units[close + 1] == 42 {
+            i = close + 2
+            span(Span(start: start, end: i, kind: .bold))
+            continue
+          } else if !isJSWhitespace(units[i + 1]) {
+            failure = .deadButHeals
+          }
+        } else if !isJSWhitespace(units[i]) {
+          let close = units.findOpen(42, i, hi, from: lo)
+          if close < hi {
+            i = close + 1
+            span(Span(start: start, end: i, kind: .italic))
+            continue
+          }
+          failure = .open
+        }
+      case 36:
+        guard i < hi, units[i] == 36 else { continue }
+        let close = noDollars ? hi : findDollars(i + 1, hi, from: lo)
+        noDollars = close == hi
+        if close > i + 1 && close < hi {
+          i = close + 2
+          span(Span(start: start, end: i, kind: .math))
+          continue
+        }
+        failure = close == hi ? .openMath : .dead
+      default:
+        // The scan consumes a backslash with the unit after it, so this one is never escaped.
+        guard i < hi else { continue }
+        i += 1
+        guard units[start + 1] == 40 || units[start + 1] == 91 else { continue }
+        let isInline = units[start + 1] == 40
+        let close = (isInline ? noParen : noBracket) ? hi : findBackslash(isInline ? 41 : 93, i, hi)
+        if isInline { noParen = close == hi } else { noBracket = close == hi }
+        if close > i && close < hi {
+          i = close + 2
+          span(Span(start: start, end: i, kind: .math))
+          continue
+        }
+        failure = close == hi ? .openMath : .dead
+      }
+      if failed(start, failure) { return }
     }
   }
-  let description = jsTrim(parts.joined(separator: " :: "))
-  return AnswerInsight(
-    label: label, value: value, description: description.isEmpty ? nil : description, action: action
-  )
-}
 
-private func parseInsightValue(_ value: JSONTree) -> AnswerInsight? {
-  guard case .object(let item) = value else { return nil }
-  guard case .string(let label) = item["label"] ?? .null, !jsTrim(label).isEmpty else { return nil }
-  guard case .string(let text) = item["value"] ?? .null, !jsTrim(text).isEmpty else { return nil }
-  var description: String?
-  if let rawDescription = item["description"] {
-    guard case .string(let note) = rawDescription else { return nil }
-    description = note
-  }
-  var action: AnswerInsight.Action?
-  if let rawAction = item["action"] {
-    guard case .object(let candidate) = rawAction,
-      case .string(let actionLabel) = candidate["label"] ?? .null,
-      case .string(let href) = candidate["href"] ?? .null
-    else { return nil }
-    action = AnswerInsight.Action(label: actionLabel, href: href)
-  }
-  return AnswerInsight(label: label, value: text, description: description, action: action)
-}
-
-private func parseInsights(_ body: [String]) -> [AnswerInsight] {
-  let source = jsTrim(body.joined(separator: "\n"))
-  if source.isEmpty { return [] }
-  let first = (source as NSString).character(at: 0)
-  if first == 91 || first == 123 {
-    guard let data = source.data(using: .utf8),
-      let parsed = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-    else { return [] }
-    let tree = jsonTree(parsed)
-    let values: [JSONTree]
-    if case .array(let items) = tree { values = items } else { values = [tree] }
-    return values.compactMap(parseInsightValue)
-  }
-  return body.compactMap(parseInsightLine)
-}
-
-private func isAnswerContextReference(_ id: String) -> Bool {
-  AnswerPatterns.person.matches(id)
-}
-
-private enum HealKind { case code, bold, italic }
-
-private func isHealSpace(_ unit: UInt16?) -> Bool {
-  guard let unit else { return false }
-  return isJSTrimWhitespace(unit)
-}
-
-// Match the TS scalar categories, including combining marks and astral emoji.
-private func isHealWord(_ text: NSString, before index: Int) -> Bool {
-  guard index > 0 else { return false }
-  var start = index - 1
-  if start > 0 && (0xDC00...0xDFFF).contains(text.character(at: start)) { start -= 1 }
-  let previous = text.substring(with: NSRange(location: start, length: index - start))
-  guard let scalar = previous.unicodeScalars.first else { return false }
-  switch scalar.properties.generalCategory {
-  case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
-    .nonspacingMark, .spacingMark, .enclosingMark, .decimalNumber, .letterNumber, .otherNumber,
-    .otherSymbol, .modifierSymbol:
-    return true
-  default: return scalar.value == 42 || scalar.value == 0x200D
-  }
-}
-
-private func escapedDelimiter(_ text: NSString, at: Int) -> Bool {
-  var start = at
-  while start > 0 && text.character(at: start - 1) == 92 { start -= 1 }
-  return (at - start) % 2 == 1
-}
-
-private func healOpener(_ tail: String) -> (at: Int, kind: HealKind)? {
-  let ns = tail as NSString
-  let unit: (Int) -> UInt16? = { index in
-    index >= 0 && index < ns.length ? ns.character(at: index) : nil
-  }
-  var code = -1
-  var bold = -1
-  var italic = -1
-  for index in 0..<ns.length {
-    let char = ns.character(at: index)
-    guard char == 42 || char == 96, !escapedDelimiter(ns, at: index) else { continue }
-    if char == 96 {
-      code = code == -1 ? index : -1
-      continue
+  private func findDollars(_ start: Int, _ hi: Int, from lo: Int) -> Int {
+    var i = units.findOpen(36, start, hi, from: lo)
+    while i < hi {
+      if i + 1 < hi && units[i + 1] == 36 { return i }
+      i = units.findOpen(36, i + 1, hi, from: lo)
     }
-    if bold == -1 && unit(index + 1) == 42 && !isHealSpace(unit(index + 2)) { bold = index }
-    let next = unit(index + 1)
-    if italic == -1 && !isHealWord(ns, before: index) && next != 42 && !isHealSpace(next) {
-      italic = index
+    return hi
+  }
+
+  /// An unescaped backslash with `unit` after it. `start` follows an opener, so it is not escaped.
+  private func findBackslash(_ unit: UInt16, _ start: Int, _ hi: Int) -> Int {
+    var i = units.find(92, start, hi)
+    while i + 1 < hi {
+      if units[i + 1] == unit { return i }
+      i = units.find(92, i + 2, hi)
     }
+    return hi
   }
-  var first: (at: Int, kind: HealKind)?
-  for candidate in [(code, HealKind.code), (bold, HealKind.bold), (italic, HealKind.italic)]
-  where candidate.0 != -1 {
-    if first == nil || candidate.0 < first!.at { first = (candidate.0, candidate.1) }
-  }
-  return first
-}
 
-private func backtickCount(_ text: String) -> Int {
-  let ns = text as NSString
-  var count = 0
-  var index = 0
-  while index < ns.length {
-    if ns.character(at: index) == 96 && !escapedDelimiter(ns, at: index) { count += 1 }
-    index += 1
-  }
-  return count
-}
-
-private func stripTrailingNewlines(_ text: String) -> String {
-  let ns = text as NSString
-  var end = ns.length
-  while end > 0 && ns.character(at: end - 1) == 10 { end -= 1 }
-  if end == ns.length { return text }
-  return ns.substring(to: end)
-}
-
-func jsTrim(_ text: String) -> String {
-  let ns = text as NSString
-  let count = ns.length
-  var start = 0
-  var end = count
-  while start < end && isJSTrimWhitespace(ns.character(at: start)) { start += 1 }
-  while end > start && isJSTrimWhitespace(ns.character(at: end - 1)) { end -= 1 }
-  if start == 0 && end == count { return text }
-  return ns.substring(with: NSRange(location: start, length: end - start))
-}
-
-private func isJSTrimWhitespace(_ unit: UInt16) -> Bool {
-  switch unit {
-  case 0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x00A0, 0x1680, 0x2028, 0x2029, 0x202F,
-    0x205F, 0x3000, 0xFEFF:
-    return true
-  case 0x2000...0x200A:
-    return true
-  default:
+  private func hasMarker(_ lo: Int, _ hi: Int) -> Bool {
+    for i in lo..<hi {
+      let unit = units[i]
+      if unit == 42 || unit == 91 || unit == 96 || (math && (unit == 36 || unit == 92)) { return true }
+    }
     return false
   }
+
+  func runs(_ range: Range<Int>, streaming: Bool) -> [AnswerRun] {
+    runs(range.lowerBound, range.upperBound, streaming: streaming, continues: false).runs
+  }
+
+  /// `continues`: runs exist before this range, so an empty result is valid.
+  /// `opensWithText`: the first run is ordinary text, which joins ordinary text before it.
+  func runs(_ lo: Int, _ hi: Int, streaming: Bool, continues: Bool) -> (runs: [AnswerRun], opensWithText: Bool) {
+    guard hasMarker(lo, hi) else {
+      return continues && lo == hi ? ([], false) : ([AnswerRun(text: units.string(lo, hi))], true)
+    }
+    var out = Output(last: lo)
+    if !streaming {
+      scan(lo, hi, failed: { _, _ in false }, span: { add($0, to: &out) })
+      if out.last < hi { out.runs.append(AnswerRun(text: units.string(out.last, hi))) }
+    } else {
+      let body = beforeOpenFormula(lo, hi)
+      if body > lo { heal(lo, body, isEnd: body == hi, into: &out) }
+      if body < hi {
+        if out.runs.isEmpty { out.opensWithMath = true }
+        out.runs.append(AnswerRun(text: units.string(body, hi)))
+      }
+    }
+    if out.runs.isEmpty && !continues { out.runs.append(AnswerRun(text: "")) }
+    return (out.runs, !out.opensWithMath && out.runs.first.map(isPlain) == true)
+  }
+
+  /// An open formula hides every marker after it: from here the text is one raw run.
+  private func beforeOpenFormula(_ lo: Int, _ hi: Int) -> Int {
+    var body = hi
+    if math {
+      scan(lo, hi, failed: { at, why in
+        if why == .openMath { body = at }
+        return why == .openMath
+      }, span: { _ in })
+    }
+    return body
+  }
+
+  private struct Output {
+    var runs: [AnswerRun] = []
+    var last: Int
+    var opensWithMath = false
+  }
+
+  private func add(_ span: Span, to out: inout Output) {
+    if span.start > out.last { out.runs.append(AnswerRun(text: units.string(out.last, span.start))) }
+    if span.kind == .math && out.runs.isEmpty { out.opensWithMath = true }
+    out.runs.append(run(span))
+    out.last = span.end
+  }
+
+  private func isPlain(_ run: AnswerRun) -> Bool {
+    !run.bold && !run.italic && !run.code && !run.link && run.ref == nil
+  }
+
+  private func run(_ span: Span) -> AnswerRun {
+    switch span.kind {
+    case .code: return AnswerRun(text: units.string(span.start + 1, span.end - 1), code: true)
+    case .bold: return AnswerRun(text: units.string(span.start + 2, span.end - 2), bold: true)
+    case .italic: return AnswerRun(text: units.string(span.start + 1, span.end - 1), italic: true)
+    case .math: return AnswerRun(text: units.string(span.start, span.end))
+    case .link:
+      let label = units.string(span.start + 1, span.bracket)
+      let target = span.bracket + 2..<span.end - 1
+      if units.hasPrefix("ref:", at: target.lowerBound, target.upperBound) {
+        let ref = units.trimmed(target.lowerBound + 4, target.upperBound)
+        if !ref.isEmpty { return AnswerRun(text: label, ref: units.string(ref)) }
+      }
+      return AnswerRun(text: label, link: true, href: units.string(target))
+    }
+  }
+
+  /// Runs of a text that is still arriving: an opener without its closer already has its style.
+  private func heal(_ lo: Int, _ end: Int, isEnd: Bool, into out: inout Output) {
+    let hi = beforePendingDestination(lo, end)
+    var final: Span?
+    scan(lo, hi, failed: { _, _ in false }, span: { span in
+      add(span, to: &out)
+      final = span
+    })
+    // `**bold*` waits for its last star: the scan sees a star and an italic span.
+    if isEnd, let span = final, span.end == hi, span.kind == .italic, span.start > lo, units[span.start - 1] == 42,
+      !units.isEscaped(span.start - 1, from: lo), !units.isEscaped(hi - 1, from: lo), out.runs.count >= 2,
+      isPlain(out.runs[out.runs.count - 2])
+    {
+      let text = out.runs.removeLast().text
+      out.runs[out.runs.count - 1].text.removeLast(utf8Bytes: 1)
+      if out.runs[out.runs.count - 1].text.isEmpty { out.runs.removeLast() }
+      out.runs.append(AnswerRun(text: text, bold: true))
+    }
+    let last = out.last
+    guard last < hi else { return }
+    guard let opener = healOpener(last, hi) else {
+      out.runs.append(AnswerRun(text: pendingLabel(last, hi)))
+      return
+    }
+    if opener.at > last { out.runs.append(AnswerRun(text: pendingLabel(last, opener.at))) }
+    switch opener.kind {
+    case .code:
+      if opener.at + 1 < hi { out.runs.append(AnswerRun(text: units.string(opener.at + 1, hi), code: true)) }
+    case .bold:
+      let start = opener.at + 2
+      var stop = hi
+      while stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
+      if !units.trimmed(start, stop).isEmpty { out.runs.append(AnswerRun(text: pendingLabel(start, stop), bold: true)) }
+    default:
+      if !units.trimmed(opener.at + 1, hi).isEmpty {
+        out.runs.append(AnswerRun(text: pendingLabel(opener.at + 1, hi), italic: true))
+      }
+    }
+  }
+
+  private func healOpener(_ lo: Int, _ hi: Int) -> (at: Int, kind: Kind)? {
+    var code = -1
+    var bold = -1
+    var italic = -1
+    for i in lo..<hi where units[i] == 42 || units[i] == 96 {
+      if units.isEscaped(i, from: lo) { continue }
+      if units[i] == 96 {
+        code = code == -1 ? i : -1
+        continue
+      }
+      let next = i + 1 < hi ? units[i + 1] : 0
+      if bold == -1 && next == 42 && !(i + 2 < hi && isJSWhitespace(units[i + 2])) { bold = i }
+      if italic == -1 && next != 42 && !isJSWhitespace(next) && !isHealWord(before: i, from: lo) { italic = i }
+    }
+    let found = [(code, Kind.code), (bold, .bold), (italic, .italic)].filter { $0.0 != -1 }
+    return found.min { $0.0 < $1.0 }.map { (at: $0.0, kind: $0.1) }
+  }
+
+  /// `[\p{L}\p{M}\p{N}\p{So}\p{Sk}\u200d*]` on the scalar before `at`. Marks and emoji belong to the word before them.
+  private func isHealWord(before at: Int, from lo: Int) -> Bool {
+    guard at > lo else { return false }
+    var value = UInt32(units[at - 1])
+    if value < 0x80 {
+      return isWordByte(units[at - 1]) || value == 42 || value == 94 || value == 96
+    }
+    if isLowSurrogate(units[at - 1]) && at - 2 >= lo && isHighSurrogate(units[at - 2]) {
+      value = 0x10000 + (UInt32(units[at - 2] & 0x3FF) << 10 | UInt32(units[at - 1] & 0x3FF))
+    }
+    guard let scalar = Unicode.Scalar(value) else { return false }
+    switch scalar.properties.generalCategory {
+    case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+      .nonspacingMark, .spacingMark, .enclosingMark, .decimalNumber, .letterNumber, .otherNumber,
+      .otherSymbol, .modifierSymbol:
+      return true
+    default: return value == 0x200D
+    }
+  }
+
+  /// The earliest label whose `]` or destination can still arrive. One pass, however many brackets there are.
+  private func pendingLink(_ lo: Int, _ hi: Int) -> (start: Int, end: Int)? {
+    var lastClose = hi - 1
+    while lastClose >= lo && (units[lastClose] != 41 || units.isEscaped(lastClose, from: lo)) { lastClose -= 1 }
+    var start = -1
+    for i in lo..<hi where units[i] == 91 || units[i] == 93 {
+      if units.isEscaped(i, from: lo) { continue }
+      if units[i] == 91 {
+        start = i
+      } else if start >= 0 {
+        if i == hi - 1 || (i > lastClose && units[i + 1] == 40) { return (start, i) }
+        start = -1
+      }
+    }
+    return start >= 0 ? (start, hi) : nil
+  }
+
+  private func hasOddBackticks(_ lo: Int, _ hi: Int, from start: Int) -> Bool {
+    var odd = false
+    var i = units.findOpen(96, start, hi, from: lo)
+    while i < hi {
+      odd.toggle()
+      i = units.findOpen(96, i + 1, hi, from: lo)
+    }
+    return odd
+  }
+
+  /// Hides a destination that is still arriving. Returns the new end.
+  private func beforePendingDestination(_ lo: Int, _ hi: Int) -> Int {
+    guard let pending = pendingLink(lo, hi), pending.end + 1 < hi, units[pending.end + 1] == 40 else { return hi }
+    let prefix = pending.start
+    if units.find(96, lo, prefix) < prefix || math {
+      var inside = false
+      scan(lo, hi, failed: { at, _ in at >= prefix }, span: { span in
+        if (span.kind == .code || span.kind == .math) && span.start < prefix && prefix < span.end { inside = true }
+      })
+      if inside { return hi }
+      var last = lo
+      scan(lo, prefix, failed: { _, _ in false }, span: { last = $0.end })
+      if hasOddBackticks(lo, prefix, from: last) { return hi }
+    }
+    return pending.end + 1
+  }
+
+  /// The text without the `[` of a label that is still open.
+  private func pendingLabel(_ lo: Int, _ hi: Int) -> String {
+    guard units.find(91, lo, hi) < hi, !hasOddBackticks(lo, hi, from: lo), let pending = pendingLink(lo, hi)
+    else { return units.string(lo, hi) }
+    return units.string(lo, pending.start) + units.string(pending.start + 1, pending.end)
+  }
+
+  /// What no later text can change in a paragraph that is still arriving.
+  struct Decided {
+    /// Closed runs, with the text between them.
+    var runs = 0
+    /// End of the last closed span.
+    var last: Int
+    /// End of the ordinary text after it that is final.
+    var end: Int
+  }
+
+  /// The full parse is the judge of this rule: a prefix is decided only when no opener in it is open,
+  /// and none is left that the healing of the tail would read. Two units stay back, because
+  /// a marker looks at the scalar before it, and a run of backslashes is never cut.
+  func decided(_ lo: Int, _ end: Int, afterText: Bool) -> Decided {
+    var found = Decided(last: lo, end: lo)
+    let hi = beforeOpenFormula(lo, end)
+    let bracket = openBracket(lo, hi)
+    var blocker = bracket
+    var stopped = false
+    scan(lo, hi, failed: { at, why in
+      if stopped || at > bracket { return true }
+      if why != .dead && at < blocker { blocker = at }
+      return why == .open || why == .openMath
+    }, span: { span in
+      if stopped { return }
+      if span.end > bracket {
+        blocker = min(blocker, span.start)
+        stopped = true
+        return
+      }
+      let text = span.start > found.last || (found.runs == 0 && afterText)
+      found.runs += text ? 2 : 1
+      found.last = span.end
+      blocker = bracket
+    })
+    if blocker == found.last {
+      found.end = blocker
+      return found
+    }
+    found.end = max(found.last, blocker - 2)
+    while found.end > found.last && units[found.end - 1] == 92 { found.end -= 1 }
+    if found.end > found.last && isLowSurrogate(units[found.end]) { found.end -= 1 }
+    // The healing reads the text before an opener as if it ended there, so a label is never cut either.
+    found.end = openBracket(found.last, found.end)
+    return found
+  }
+
+  /// The first `[` that `pendingLink` can still find in a longer text, also inside a closed span, or `hi`.
+  private func openBracket(_ lo: Int, _ hi: Int) -> Int {
+    var start = -1
+    var waiting = -1
+    for i in lo..<hi {
+      let unit = units[i]
+      guard unit == 91 || unit == 93 || unit == 41, !units.isEscaped(i, from: lo) else { continue }
+      if unit == 91 {
+        start = i
+      } else if unit == 41 {
+        waiting = -1
+      } else if start >= 0 {
+        if waiting < 0 && (i + 1 == hi || units[i + 1] == 40) { waiting = start }
+        start = -1
+      }
+    }
+    return waiting >= 0 ? waiting : (start >= 0 ? start : hi)
+  }
 }
 
-private func asciiCaseInsensitiveEquals(_ word: String, _ expected: String) -> Bool {
-  let left = Array(word.utf8)
-  let right = Array(expected.utf8)
-  if left.count != right.count { return false }
-  for index in left.indices {
-    let a = left[index] >= 65 && left[index] <= 90 ? left[index] + 32 : left[index]
-    let b = right[index] >= 65 && right[index] <= 90 ? right[index] + 32 : right[index]
-    if a != b { return false }
+extension String {
+  mutating func removeLast(utf8Bytes count: Int) {
+    removeSubrange(utf8.index(endIndex, offsetBy: -count)..<endIndex)
   }
-  return true
+}
+
+// MARK: - Blocks
+
+/// Text of a node that is final, in the two units that Swift needs.
+struct Kept: Sendable {
+  var units = 0
+  var bytes = 0
+}
+
+/// Where a parse starts again, and what the open block already has.
+struct Resume: Sendable {
+  enum Context: Sendable {
+    case none
+    /// At a row; the table has `keep` rows before it.
+    case rows(keep: Int)
+    /// At an item; the list has `keep` items before it.
+    case items(ordered: Bool, keep: Int)
+    case prose(Prose)
+    case fence(Fence)
+  }
+  var offset = 0
+  /// Index of the first node that the parse can change.
+  var node = 0
+  var context = Context.none
+}
+
+/// An open paragraph or quote. Its lines are one text, joined with spaces.
+struct Prose: Sendable {
+  let quote: Bool
+  let start: Int
+  let indent: Int
+  /// Joined text after the part that is final.
+  var tail: [UInt16] = []
+  /// Runs that are final, and the final part of the ordinary run after them.
+  var runs = 0
+  var text = Kept()
+  /// Where the source goes on: after the last text of a line, or at the start of the next one.
+  var at: Int
+  var lineStart: Int
+  var insideLine = false
+  /// The current line, or the last complete one, has a pipe: a separator line after it makes it a table header.
+  var pipe = false
+  var firstLine = true
+}
+
+/// An open fence or formula block.
+struct Fence: Sendable {
+  enum Kind: Sendable { case code, math, chart, options, insights, tools, context, custom }
+  let kind: Kind
+  let width: Int
+  /// The language of the text form. The built-in tag for a structured fence.
+  let lang: String?
+  /// The first word after the backticks, as written.
+  let tag: String
+  let info: String?
+  let start: Int
+  let indent: Int
+  let body: Int
+  /// Where the source goes on: the start of a line, or a point inside a line that cannot close the fence.
+  var at: Int
+  var insideLine = false
+  /// Source offset where the final part of the text form ends.
+  var textEnd: Int
+  var text = Kept()
+  /// The node shows the text form now.
+  var showsText = false
+
+  /// Nil until the first text of an `insights` body: it can be lines or JSON.
+  var isJSON: Bool?
+  var json = JSONProgress()
+  var jsonBlock: AnswerBlock?
+
+  var hasText = false
+  var options: [AnswerOption] = []
+  var recommended = false
+  var insights: [AnswerInsight] = []
+  var tools: [AnswerToolRun] = []
+  var refs: [String] = []
+  var dropped = 0
+
+  /// Its lines are entries. The other kinds have one body text.
+  var hasEntries: Bool {
+    switch kind {
+    case .options, .tools, .context: return true
+    case .insights: return isJSON != true
+    default: return false
+    }
+  }
+}
+
+/// Finds the end of a JSON value without a parse, so an open chart is parsed once and not for each update.
+struct JSONProgress: Sendable {
+  private var depth = 0
+  private var string = false
+  private var escaped = false
+  private var complete = false
+  /// It can never be JSON again, for example because more text follows a complete value.
+  private var failed = false
+  var isComplete: Bool { complete && !failed }
+
+  mutating func fail() { failed = true }
+
+  mutating func read(_ units: AnswerUnits, _ start: Int, _ end: Int, anySpace: Bool) {
+    for i in start..<end {
+      if failed { return }
+      let unit = units[i]
+      if string {
+        if escaped { escaped = false } else if unit == 92 { escaped = true } else if unit == 34 { string = false }
+        continue
+      }
+      switch unit {
+      case 9, 10, 13, 32: continue
+      case _ where complete || depth == 0 && unit != 123 && unit != 91:
+        failed = !(anySpace && isJSWhitespace(unit))
+      case 34: string = true
+      case 123, 91: depth += 1
+      case 125, 93:
+        depth -= 1
+        complete = depth == 0
+      default: continue
+      }
+    }
+  }
+}
+
+/// One block of a parse. A block that continues an open node has only its new part.
+struct Draft {
+  enum Content {
+    case block(AnswerBlock)
+    case rows(keep: Int, [[[AnswerRun]]])
+    case items(keep: Int, [[AnswerRun]])
+    /// `text` units of run number `keep` are final. The first new run goes on with them when `joins`.
+    case runs(keep: Int, text: Kept, [AnswerRun], joins: Bool)
+    case text(Kept, String)
+  }
+  var start: Int
+  var content: Content
+  var indent = 0
+  var marks: [AnswerItemMark] = []
+  var info: String?
+  var dropped = 0
+}
+
+/// A place where every block before it is final, so a parse can start there.
+struct Boundary: Sendable {
+  var offset = 0
+  /// Number of nodes before it.
+  var nodes = 0
+  /// The text up to here proves it: the end of the line that started the next block.
+  var proof = 0
+  var withheld = 0
+}
+
+/// The one grammar for a whole answer and for the open end of a document.
+struct BlockReader {
+  struct Line {
+    var start: Int
+    /// The text without white space at both ends.
+    var lo: Int
+    var hi: Int
+    /// The end of the source line without its CR or LF.
+    var end: Int
+    var next: Int
+    /// The line has its LF.
+    var complete: Bool
+    var isBlank: Bool { lo == hi }
+  }
+
+  private enum LineKind {
+    case fence(width: Int)
+    case math
+    case divider
+    case quote(text: Int)
+    case item(ordered: Bool, text: Int)
+    case heading
+    case text
+  }
+
+  private struct OpenList {
+    var ordered: Bool
+    var keep: Int
+    var start: Int
+    var items: [Range<Int>] = []
+    var marks: [AnswerItemMark] = []
+    var lastItem = 0
+  }
+
+  private let units: AnswerUnits
+  private let end: Int
+  private let streaming: Bool
+  private let accept: (String) -> Bool
+  var legacyFences = false
+
+  /// The grammar of `AnswerDocument`: formulas, readable rejected fences, counts, boundaries.
+  private var document = false
+  private var customFences: [String: @Sendable (String, String) -> AnswerBlock?] = [:]
+  private var firstNode = 0
+  private(set) var boundaries: [Boundary] = []
+  private var lastBoundary = Boundary()
+  private(set) var withheld = 0
+
+  private(set) var drafts: [Draft] = []
+  private var list: OpenList?
+  /// A paragraph ended at the line that the reader looks at now.
+  private var afterParagraph = false
+
+  /// Where the next parse can start, whatever arrives.
+  private(set) var safe = Resume()
+  /// A shorter restart.
+  private(set) var fast: Resume?
+  /// Another open block is before `fast`: a pipe or a line break in the rest of its line can change that block.
+  private(set) var fastIsGuarded = false
+
+  /// Ends the parse at the first boundary with this property. Set for a rewrite only.
+  var stopsAt: ((Int) -> Bool)?
+  private(set) var isStopped = false
+
+  init(_ units: AnswerUnits, end: Int, streaming: Bool, accept: @escaping (String) -> Bool) {
+    self.units = units
+    self.end = end
+    self.streaming = streaming
+    self.accept = accept
+  }
+
+  init(
+    _ units: AnswerUnits, end: Int, streaming: Bool, options: AnswerDocumentOptions,
+    after boundary: Boundary, withheld: Int, safe: Resume
+  ) {
+    self.init(units, end: end, streaming: streaming, accept: options.acceptReference)
+    customFences = options.customFences
+    document = true
+    lastBoundary = boundary
+    self.withheld = withheld
+    self.safe = safe
+  }
+
+  /// Later text can still change what the last line means.
+  private var provisional: Bool { document && streaming }
+  private var node: Int { firstNode + drafts.count }
+
+  /// Returns false when the new text changes a block before `resume`. Nothing was reported then: read from `safe`.
+  mutating func read(from resume: Resume) -> Bool {
+    firstNode = resume.node
+    var at = resume.offset
+    switch resume.context {
+    case .none: break
+    case .rows(let keep):
+      let table = readRows(at, keep: keep)
+      drafts.append(Draft(start: -1, content: .rows(keep: keep, table.rows)))
+      at = table.next
+    case .items(let ordered, let keep):
+      list = OpenList(ordered: ordered, keep: keep, start: -1)
+    case .prose(let prose):
+      guard let next = readProse(prose, fresh: false) else { return false }
+      at = next
+    case .fence(let fence): at = readFence(fence, fresh: false)
+    }
+    while at <= end && !isStopped {
+      let line = self.line(at)
+      let joinsParagraph = afterParagraph
+      afterParagraph = false
+      if line.isBlank {
+        flushList(open: !line.complete)
+        if line.complete { settle(line.next, proof: line.next) }
+        at = line.next
+        continue
+      }
+      let kind = self.kind(line)
+      switch kind {
+      case .fence, .math:
+        flushList()
+        if line.complete { settle(line.start, proof: line.next) }
+        if isStopped { return true }
+        at = readFence(openFence(line, kind), fresh: true)
+        continue
+      default: break
+      }
+      let hasPipe = units.find(124, line.lo, line.hi) < line.hi
+      if hasPipe && line.complete {
+        let separator = self.line(line.next)
+        if isSeparator(separator) {
+          flushList()
+          // A separator that is still open can turn back into text, which would join the paragraph before it.
+          if !joinsParagraph { settle(line.start, proof: line.next) }
+          if separator.complete { settle(line.start, proof: separator.next) }
+          if isStopped { return true }
+          at = readTable(line, separator)
+          continue
+        }
+      }
+      switch kind {
+      case .divider:
+        flushList()
+        if line.complete { settle(line.start, proof: line.next) }
+        if isStopped { return true }
+        drafts.append(Draft(start: line.start, content: .block(.divider), indent: indent(line)))
+        if line.complete { settle(line.next, proof: line.next) }
+        at = line.next
+      case .item(let ordered, let text):
+        if list?.ordered != ordered {
+          flushList()
+          startLine(line)
+          if isStopped { return true }
+          list = OpenList(ordered: ordered, keep: 0, start: line.start)
+        }
+        list?.items.append(text..<line.hi)
+        list?.lastItem = line.start
+        if document {
+          let mark = mark(line, ordered: ordered)
+          list?.marks.append(mark)
+        }
+        at = line.next
+      case .heading:
+        flushList()
+        startLine(line)
+        if isStopped { return true }
+        if let heading = heading(units, line.lo, line.hi, streaming: false) {
+          drafts.append(Draft(start: line.start, content: .block(heading), indent: indent(line)))
+        }
+        if line.complete && !hasPipe { settle(line.next, proof: line.next) }
+        at = line.next
+      default:
+        flushList()
+        let quote = if case .quote = kind { true } else { false }
+        let prose = Prose(
+          quote: quote, start: line.start, indent: indent(line), at: line.start, lineStart: line.start)
+        at = readProse(prose, fresh: true) ?? end + 1
+      }
+    }
+    flushList(open: true)
+    return true
+  }
+
+  // MARK: Lines
+
+  private func line(_ start: Int) -> Line {
+    let feed = units.find(10, start, end)
+    let complete = feed < end
+    let last = complete && feed > start && units[feed - 1] == 13 ? feed - 1 : feed
+    let text = units.trimmed(start, last)
+    return Line(start: start, lo: text.lowerBound, hi: text.upperBound, end: last, next: feed + 1, complete: complete)
+  }
+
+  private func kind(_ line: Line) -> LineKind {
+    let (lo, hi) = (line.lo, line.hi)
+    let first = units[lo]
+    switch first {
+    case 96:
+      if let width = fenceWidth(lo, hi) { return .fence(width: width) }
+    case 36, 92:
+      if document && line.complete && (units.equals("$$", lo, hi) || units.equals("\\[", lo, hi)) { return .math }
+    case 45, 42, 95, 0x2022:
+      if first != 0x2022 && isDivider(lo, hi) { return .divider }
+      if first != 95, let text = itemText(lo + 1, hi) { return .item(ordered: false, text: text) }
+      // The next character can end a bold line or go on with it, so it waits for its newline.
+      if first == 42 && !(provisional && !line.complete) && boldEnd(units, lo, hi) != nil { return .heading }
+    case 62:
+      let text = lo + 1 < hi && isJSWhitespace(units[lo + 1]) ? lo + 2 : lo + 1
+      if !units.hasLineBreak(text, hi) { return .quote(text: text) }
+    case 48...57:
+      var i = lo + 1
+      while i < hi && isDigit(units[i]) { i += 1 }
+      if i < hi, units[i] == 46 || units[i] == 41, let text = itemText(i + 1, hi) {
+        return .item(ordered: true, text: text)
+      }
+    case 35:
+      if headingText(units, lo, hi) != nil { return .heading }
+    default: break
+    }
+    return .text
+  }
+
+  private func itemText(_ start: Int, _ hi: Int) -> Int? {
+    guard start < hi, isJSWhitespace(units[start]) else { return nil }
+    var text = start
+    while isJSWhitespace(units[text]) { text += 1 }
+    return units.hasLineBreak(text, hi) ? nil : text
+  }
+
+  /// `^([-*_])( *\1){2,}$`
+  private func isDivider(_ lo: Int, _ hi: Int) -> Bool {
+    var count = 0
+    for i in lo..<hi {
+      if units[i] == units[lo] { count += 1 } else if units[i] != 32 { return false }
+    }
+    return count >= 3
+  }
+
+  private func fenceWidth(_ lo: Int, _ hi: Int) -> Int? {
+    if legacyFences { return units.hasPrefix("```", at: lo, hi) ? 3 : nil }
+    return units.fenceWidth(lo, hi)
+  }
+
+  private func isSeparator(_ line: Line) -> Bool { units.isTableSeparator(line.lo, line.hi) }
+
+  /// More text can make this last line start another block, or make it a table separator.
+  private func isUndecided(_ line: Line, afterPipe: Bool) -> Bool {
+    let (lo, hi) = (line.lo, line.hi)
+    if line.complete { return false }
+    if afterPipe && (lo..<hi).allSatisfy({ isSeparatorUnit(units[$0]) }) { return true }
+    switch units[lo] {
+    case 35: return hi - lo <= 3 && (lo..<hi).allSatisfy { units[$0] == 35 }
+    case 36: return units.equals("$", lo, hi) || units.equals("$$", lo, hi)
+    case 92: return units.equals("\\", lo, hi) || units.equals("\\[", lo, hi)
+    case 96: return hi - lo <= 2 && units[hi - 1] == 96
+    case 45, 42, 95: return (lo..<hi).allSatisfy { units[$0] == units[lo] || units[$0] == 32 }
+    case 0x2022: return hi - lo == 1
+    case 48...57:
+      var i = lo
+      while i < hi && isDigit(units[i]) { i += 1 }
+      return i == hi || (i == hi - 1 && (units[i] == 46 || units[i] == 41))
+    default: return false
+    }
+  }
+
+  private func isSeparatorUnit(_ unit: UInt16) -> Bool { unit == 45 || unit == 124 || unit == 58 || isJSWhitespace(unit) }
+
+  /// Columns of white space before the text. A tab goes to the next multiple of 4.
+  private func indent(_ line: Line) -> Int {
+    guard document else { return 0 }
+    var columns = 0
+    for i in line.start..<line.lo { columns = units[i] == 9 ? (columns / 4 + 1) * 4 : columns + 1 }
+    return columns
+  }
+
+  private func mark(_ line: Line, ordered: Bool) -> AnswerItemMark {
+    var number: Int?
+    if ordered {
+      let digits = units.string(line.lo..<(line.lo..<line.hi).first { !isDigit(units[$0]) }!)
+      number = digits.utf8.count <= 9 ? Int(digits) : nil
+    }
+    return AnswerItemMark(indent: indent(line), number: number)
+  }
+
+  // MARK: Boundaries
+
+  private mutating func settle(_ offset: Int, proof: Int) {
+    guard document, offset > lastBoundary.offset else { return }
+    lastBoundary = Boundary(offset: offset, nodes: node, proof: proof, withheld: withheld)
+    boundaries.append(lastBoundary)
+    safe = Resume(offset: offset, node: node)
+    fast = nil
+    if let stopsAt, stopsAt(offset) { isStopped = true }
+  }
+
+  /// A list or heading starts here. Its first line ends every block before it, once the line is complete.
+  private mutating func startLine(_ line: Line) {
+    if line.complete {
+      settle(line.start, proof: line.next)
+    } else if provisional && node > lastBoundary.nodes {
+      fast = Resume(offset: line.start, node: node)
+      fastIsGuarded = true
+    }
+  }
+
+  // MARK: Tables and lists
+
+  private mutating func readTable(_ line: Line, _ separator: Line) -> Int {
+    let header = cells(line, healLast: false)
+    let table = readRows(separator.next, keep: 0, separatorIsComplete: separator.complete)
+    drafts.append(Draft(start: line.start, content: .block(.table(header: header, rows: table.rows)), indent: indent(line)))
+    return table.next
+  }
+
+  /// Every line with a pipe is a row. Reports where the last row starts, before the draft of the table is added.
+  private mutating func readRows(
+    _ start: Int, keep: Int, separatorIsComplete: Bool = true
+  ) -> (rows: [[[AnswerRun]]], next: Int) {
+    var rows: [[[AnswerRun]]] = []
+    var last = start
+    var at = start
+    while at <= end {
+      let line = self.line(at)
+      if units.find(124, line.lo, line.hi) == line.hi { break }
+      rows.append(cells(line, healLast: units[line.hi - 1] != 124 && isTail(line)))
+      last = at
+      at = line.next
+    }
+    if separatorIsComplete && node == lastBoundary.nodes {
+      safe = Resume(offset: last, node: node, context: .rows(keep: keep + max(0, rows.count - 1)))
+    }
+    return (rows, at)
+  }
+
+  /// The last line with text in an answer that is still arriving.
+  private func isTail(_ line: Line) -> Bool {
+    guard streaming else { return false }
+    var i = line.next
+    while i < end && units[i] != 10 && isJSWhitespace(units[i]) { i += 1 }
+    return i >= end
+  }
+
+  private func cells(_ line: Line, healLast: Bool) -> [[AnswerRun]] {
+    let inline = InlineReader(units: units, math: document)
+    var start = units[line.lo] == 124 ? line.lo + 1 : line.lo
+    let stop = max(start, units[line.hi - 1] == 124 ? line.hi - 1 : line.hi)
+    var cells: [[AnswerRun]] = []
+    while true {
+      let next = units.find(124, start, stop)
+      cells.append(inline.runs(units.trimmed(start, next), streaming: healLast && next == stop))
+      if next == stop { return cells }
+      start = next + 1
+    }
+  }
+
+  private mutating func flushList(open: Bool = false) {
+    guard let list else { return }
+    self.list = nil
+    let inline = InlineReader(units: units, math: document)
+    let last = list.items.count - 1
+    let items = list.items.enumerated().map { inline.runs($1, streaming: open && streaming && $0 == last) }
+    if node == lastBoundary.nodes && list.keep + last > 0 && last >= 0 {
+      let context = Resume.Context.items(ordered: list.ordered, keep: list.keep + last)
+      safe = Resume(offset: list.lastItem, node: node, context: context)
+    }
+    let content = list.keep > 0 ? Draft.Content.items(keep: list.keep, items) : .block(.list(ordered: list.ordered, items: items))
+    drafts.append(Draft(start: list.start, content: content, marks: list.marks))
+  }
+
+  // MARK: Paragraphs and quotes
+
+  /// Reads lines until another block starts. Returns nil when the new text changes what the block was.
+  private mutating func readProse(_ from: Prose, fresh: Bool) -> Int? {
+    var prose = from
+    var at = prose.at
+    if prose.insideLine {
+      let feed = units.find(10, at, end)
+      let text = units.trimmed(at, feed)
+      if !text.isEmpty {
+        if prose.quote && units.hasLineBreak(at, text.upperBound) { return nil }
+        prose.tail.append(contentsOf: units[at..<text.upperBound])
+        if !prose.quote || prose.firstLine, units.find(124, at, text.upperBound) < text.upperBound { prose.pipe = true }
+        prose.at = text.upperBound
+      }
+      let whole = units.trimmed(prose.lineStart, feed)
+      if feed == end && provisional {
+        flushProse(prose, from, fresh: fresh, saved: prose)
+        return end + 1
+      }
+      if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound) != nil { return nil }
+      if feed == end {
+        flushProse(prose, from, fresh: fresh, saved: nil)
+        return end + 1
+      }
+      if prose.firstLine { settle(prose.start, proof: feed + 1) }
+      prose.firstLine = false
+      prose.insideLine = false
+      at = feed + 1
+      prose.at = at
+    }
+    while true {
+      let line = self.line(at)
+      if line.isBlank {
+        if line.complete { break }
+        prose.at = line.start
+        flushProse(prose, from, fresh: fresh, saved: prose)
+        return end + 1
+      }
+      if prose.pipe && isSeparator(line) { return nil }
+      let text: Int
+      let pipe = units.find(124, line.lo, line.hi) < line.hi
+      if prose.quote {
+        guard case .quote(let start) = kind(line) else { break }
+        text = start
+      } else {
+        guard case .text = kind(line) else {
+          afterParagraph = true
+          break
+        }
+        if pipe && line.complete && isSeparator(self.line(line.next)) {
+          afterParagraph = true
+          break
+        }
+        text = line.lo
+      }
+      let isFirst = prose.firstLine
+      if isFirst && line.complete { settle(prose.start, proof: line.next) }
+      if isStopped { return line.start }
+      let undecided = prose.quote ? !line.complete && line.hi - line.lo == 1 : isUndecided(line, afterPipe: prose.pipe)
+      let before = undecided ? prose : nil
+      if prose.hasText { prose.tail.append(32) }
+      prose.add(units, text, line.hi)
+      prose.pipe = pipe && (!prose.quote || isFirst)
+      prose.lineStart = line.start
+      if !line.complete {
+        prose.insideLine = true
+        prose.at = line.hi
+        flushProse(prose, from, fresh: fresh, saved: before ?? prose)
+        return end + 1
+      }
+      prose.firstLine = false
+      at = line.next
+      prose.at = at
+    }
+    flushProse(prose, from, fresh: fresh, saved: nil)
+    return at
+  }
+
+  /// `saved` is the state for the next parse of a block that is still open.
+  private mutating func flushProse(_ prose: Prose, _ from: Prose, fresh: Bool, saved: Prose?) {
+    let open = saved != nil
+    let math = document
+    let continues = from.runs > 0 || from.text.units > 0
+    // A bold line waits for its newline before it becomes a heading.
+    let canBeBold = !(provisional && prose.insideLine)
+    let content = prose.tail.withUnsafeBufferPointer { tail -> Draft.Content in
+      let hi = tail.trimmedEnd(0, tail.count)
+      if fresh && !prose.quote && (canBeBold || boldEnd(tail, 0, hi) == nil),
+        let heading = heading(tail, 0, hi, streaming: open && streaming)
+      {
+        return .block(heading)
+      }
+      let read = InlineReader(units: tail, math: math).runs(0, hi, streaming: open && streaming, continues: continues)
+      if fresh { return .block(prose.quote ? .quote(runs: read.runs) : .paragraph(runs: read.runs)) }
+      return .runs(keep: from.runs, text: from.text, read.runs, joins: read.opensWithText && from.text.units > 0)
+    }
+    if provisional, var saved, saved.hasText, !fresh || prose.quote || !saved.canBeHeading {
+      saved.commit()
+      fast = Resume(offset: saved.at, node: node, context: .prose(saved))
+      fastIsGuarded = node > lastBoundary.nodes
+    }
+    drafts.append(Draft(start: prose.start, content: content, indent: prose.indent))
+  }
+
+  private func heading(_ text: AnswerUnits, _ lo: Int, _ hi: Int, streaming: Bool) -> AnswerBlock? {
+    if let (level, start) = headingText(text, lo, hi) {
+      return .heading(
+        level: level, runs: InlineReader(units: text, math: document).runs(start..<hi, streaming: streaming))
+    }
+    guard let close = boldEnd(text, lo, hi) else { return nil }
+    return .heading(
+      level: 3, runs: [AnswerRun(text: text.string(lo + 2, close) + text.string(close + 2, hi), bold: true)])
+  }
+
+  // MARK: Fences
+
+  private func openFence(_ line: Line, _ kind: LineKind) -> Fence {
+    guard case .fence(let width) = kind else {
+      return Fence(
+        kind: .math, width: 0, lang: "math", tag: "", info: nil, start: line.start, indent: indent(line),
+        body: line.next, at: line.next, textEnd: line.next)
+    }
+    let info = units.trimmed(line.lo + width, line.hi)
+    let tagEnd = info.first { isJSWhitespace(units[$0]) } ?? info.upperBound
+    let tag = units.string(info.lowerBound, tagEnd)
+    var type = Fence.Kind.code
+    var lang: String?
+    let structured: [(StaticString, Fence.Kind)] = [
+      ("chart", .chart), ("options", .options), ("insights", .insights), ("tools", .tools), ("context", .context),
+    ]
+    if let (name, known) = structured.first(where: { units.equalsIgnoringCase($0.0, info.lowerBound, tagEnd) }) {
+      type = known
+      lang = "\(name)"
+    } else {
+      if !tag.isEmpty && customFences[tag] != nil { type = .custom }
+      let end = (info.lowerBound..<tagEnd).first { !isLanguageUnit(units[$0]) } ?? tagEnd
+      if end > info.lowerBound { lang = units.string(info.lowerBound, end) }
+    }
+    let text = document && !info.isEmpty ? units.string(info) : nil
+    return Fence(
+      kind: type, width: width, lang: lang, tag: tag, info: sameText(text, lang) ? nil : text, start: line.start,
+      indent: indent(line), body: line.next, at: line.next, textEnd: line.next)
+  }
+
+  private func isLanguageUnit(_ unit: UInt16) -> Bool {
+    isWordByte(unit) || unit == 95 || unit == 43 || unit == 35 || unit == 46 || unit == 45
+  }
+
+  private func closes(_ fence: Fence, _ line: Line) -> Bool {
+    let (lo, hi) = (line.lo, line.hi)
+    if fence.kind == .math { return units.equals("$$", lo, hi) || units.equals("\\]", lo, hi) }
+    if legacyFences { return units.hasPrefix("```", at: lo, hi) }
+    return hi - lo >= fence.width && (lo..<hi).allSatisfy { units[$0] == 96 }
+  }
+
+  /// More text can still make this last line close the fence.
+  private func mayClose(_ fence: Fence, _ line: Line) -> Bool {
+    let (lo, hi) = (line.lo, line.hi)
+    if fence.kind == .math {
+      return hi == lo || units.equals("$", lo, hi) || units.equals("\\", lo, hi) || closes(fence, line)
+    }
+    return (lo..<hi).allSatisfy { units[$0] == 96 }
+  }
+
+  private mutating func readFence(_ from: Fence, fresh: Bool) -> Int {
+    var fence = from
+    var at = fence.at
+    var saved: Fence?
+    var closer: Line?
+    if fence.insideLine {
+      let feed = units.find(10, at, end)
+      fence.addText(units, at, feed < end && feed > at && units[feed - 1] == 13 ? feed - 1 : feed)
+      fence.at = feed
+      at = feed + 1
+      if feed < end {
+        fence.insideLine = false
+        fence.at = at
+      }
+    }
+    while at <= end {
+      let line = self.line(at)
+      if !line.complete && provisional && mayClose(fence, line) { saved = fence }
+      if closes(fence, line) {
+        closer = line
+        break
+      }
+      if fence.kind == .insights && fence.isJSON == nil && !line.isBlank {
+        fence.isJSON = units[line.lo] == 91 || units[line.lo] == 123
+      }
+      if fence.hasEntries {
+        if !line.complete { saved = saved ?? fence }
+        addEntry(line, to: &fence)
+        fence.addText(units, line.start, line.end)
+        fence.at = line.next
+      } else {
+        fence.addText(units, line.start, line.end)
+        fence.insideLine = !line.complete
+        fence.at = line.complete ? line.next : end
+      }
+      at = line.next
+    }
+
+    var bodyEnd = end
+    if let closer {
+      bodyEnd = max(fence.body, closer.start - 1)
+      if bodyEnd > fence.body && units[bodyEnd - 1] == 13 { bodyEnd -= 1 }
+    }
+    let isClosed = closer.map { $0.complete || !provisional } == true
+    let block = block(of: &fence, bodyEnd: bodyEnd, isClosed: isClosed)
+    let showsText = block == nil && fence.kind != .context && (!fence.hasEntries && fence.isJSON == nil || document && fence.hasText)
+    if let block {
+      // A host block has no language, so its tag says what the info line says.
+      let info = fence.kind == .custom && sameText(from.info, from.tag) ? nil : from.info
+      drafts.append(
+        Draft(start: from.start, content: .block(block), indent: from.indent, info: info, dropped: fence.dropped))
+    } else if showsText {
+      // An invalid chart keeps its last newlines, as in version 0.1.0.
+      let text = bodyText(from.showsText ? from.textEnd : from.body, bodyEnd, strip: fence.kind != .chart)
+      let content = from.showsText ? Draft.Content.text(from.text, text) : .block(.code(text: text, lang: from.lang))
+      drafts.append(Draft(start: from.start, content: content, indent: from.indent, info: from.info))
+    }
+    if let closer, closer.complete { settle(closer.next, proof: closer.next) }
+    if provisional && !isClosed && from.body <= end {
+      var state = saved ?? fence
+      state.showsText = showsText
+      let added = measure(from.textEnd, state.textEnd)
+      state.text.units += added.units
+      state.text.bytes += added.bytes
+      safe = Resume(offset: state.at, node: lastBoundary.nodes, context: .fence(state))
+    }
+    return closer?.next ?? end + 1
+  }
+
+  private mutating func addEntry(_ line: Line, to fence: inout Fence) {
+    if line.isBlank && document { return }
+    fence.hasText = true
+    switch fence.kind {
+    case .options:
+      guard !line.isBlank else { return }
+      guard var option = readOption(units, line.lo..<line.hi) else {
+        fence.dropped += 1
+        return
+      }
+      if option.recommended && fence.recommended { option.recommended = false }
+      fence.recommended = fence.recommended || option.recommended
+      fence.options.append(option)
+    case .tools:
+      guard !line.isBlank else { return }
+      if let tool = readTool(units, line.lo..<line.hi) { fence.tools.append(tool) } else { fence.dropped += 1 }
+    case .context:
+      let id = units.string(units.withoutBullet(line.start, line.end))
+      if document && id.isEmpty { return }
+      if accept(id) { fence.refs.append(id) } else { withheld += 1 }
+    default:
+      if let insight = readInsight(units, line.start..<line.end) { fence.insights.append(insight) } else { fence.dropped += 1 }
+    }
+  }
+
+  /// The structured form of the body so far, or nil when only its text can be shown.
+  private func block(of fence: inout Fence, bodyEnd: Int, isClosed: Bool) -> AnswerBlock? {
+    switch fence.kind {
+    case .code, .math: return nil
+    case .options: return fence.options.isEmpty ? nil : .options(fence.options)
+    case .tools: return fence.tools.isEmpty ? nil : .tools(fence.tools)
+    case .context: return fence.refs.isEmpty ? nil : .context(refs: fence.refs)
+    case .insights where fence.isJSON != true: return fence.insights.isEmpty ? nil : .insights(fence.insights)
+    case .chart, .insights:
+      guard fence.json.isComplete else { return nil }
+      if fence.jsonBlock == nil {
+        if fence.kind == .chart {
+          fence.jsonBlock = readChart(units, fence.body, bodyEnd).map { .chart($0) }
+        } else if let read = readInsights(units, fence.body, bodyEnd), !read.items.isEmpty {
+          fence.jsonBlock = .insights(read.items)
+          fence.dropped = read.dropped
+        }
+        if fence.jsonBlock == nil { fence.json.fail() }
+      }
+      return fence.jsonBlock
+    case .custom:
+      guard isClosed, let block = customFences[fence.tag]?(bodyText(fence.body, bodyEnd, strip: false), fence.tag),
+        isValid(block)
+      else { return nil }
+      return block
+    }
+  }
+
+  /// The lines of a fence, joined with LF. `strip` removes the empty lines at the end.
+  private func bodyText(_ start: Int, _ stop: Int, strip: Bool) -> String {
+    var hi = stop
+    while strip && hi > start && units[hi - 1] == 10 {
+      hi -= 1
+      if hi > start && units[hi - 1] == 13 { hi -= 1 }
+    }
+    if start >= hi { return "" }
+    if units.find(13, start, hi) == hi { return units.string(start, hi) }
+    var text: [UInt16] = []
+    text.reserveCapacity(hi - start)
+    for i in start..<hi where !isLineEnd(i, hi) { text.append(units[i]) }
+    return text.withUnsafeBufferPointer { $0.string(0, $0.count) }
+  }
+
+  /// A CR before the LF of its line.
+  private func isLineEnd(_ at: Int, _ hi: Int) -> Bool { units[at] == 13 && at + 1 < hi && units[at + 1] == 10 }
+
+  private func measure(_ start: Int, _ stop: Int) -> Kept {
+    var size = Kept()
+    var i = start
+    while i < stop {
+      if !isLineEnd(i, stop) {
+        size.units += 1
+        size.bytes += units.utf8Width(i)
+      }
+      i += 1
+    }
+    return size
+  }
+}
+
+extension UnsafeBufferPointer where Element == UInt16 {
+  /// Bytes that this unit adds in UTF-8: a surrogate pair is 2 + 2.
+  fileprivate func utf8Width(_ at: Int) -> Int {
+    let unit = self[at]
+    return unit < 0x80 ? 1 : unit < 0x800 || unit & 0xF800 == 0xD800 ? 2 : 3
+  }
+
+  /// Three or more backticks at the start of a trimmed line, and no other backtick in it.
+  func fenceWidth(_ lo: Int, _ hi: Int) -> Int? {
+    var i = lo
+    while i < hi && self[i] == 96 { i += 1 }
+    return i - lo >= 3 && find(96, i, hi) == hi ? i - lo : nil
+  }
+
+  /// At least two cells of `:?-{2,}:?` with pipes between them, and an optional pipe at both ends.
+  func isTableSeparator(_ lo: Int, _ hi: Int) -> Bool {
+    var i = lo
+    func space() { while i < hi && isJSWhitespace(self[i]) { i += 1 } }
+    if i < hi && self[i] == 124 { i += 1 }
+    var cells = 0
+    while true {
+      space()
+      if i < hi && self[i] == 58 { i += 1 }
+      let dashes = i
+      while i < hi && self[i] == 45 { i += 1 }
+      if i - dashes < 2 { return false }
+      if i < hi && self[i] == 58 { i += 1 }
+      space()
+      cells += 1
+      if i < hi {
+        guard self[i] == 124 else { return false }
+        i += 1
+      }
+      if i == hi { return cells >= 2 }
+    }
+  }
+}
+
+/// `^\*\*([^*]+)\*\*(:?)$`. Returns the position of the closing stars.
+private func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int) -> Int? {
+  guard hi - lo >= 5, units[lo] == 42, units[lo + 1] == 42 else { return nil }
+  let close = units.find(42, lo + 2, hi)
+  guard close > lo + 2, close + 1 < hi, units[close + 1] == 42, !units.isEscaped(close, from: lo) else { return nil }
+  return close + 2 == hi || (close + 3 == hi && units[close + 2] == 58) ? close : nil
+}
+
+/// `^(#{1,3})\s+(.+)$`
+private func headingText(_ units: AnswerUnits, _ lo: Int, _ hi: Int) -> (level: Int, start: Int)? {
+  var i = lo
+  while i < hi && units[i] == 35 { i += 1 }
+  let level = i - lo
+  guard (1...3).contains(level), i < hi, isJSWhitespace(units[i]) else { return nil }
+  while i < hi && isJSWhitespace(units[i]) { i += 1 }
+  return i == hi || units.hasLineBreak(i, hi) ? nil : (level, i)
+}
+
+extension Fence {
+  /// Counts text that is final, unless more text can still close the fence there.
+  fileprivate mutating func addText(_ units: AnswerUnits, _ start: Int, _ end: Int) {
+    if start >= end { return }
+    textEnd = end
+    if kind == .chart || isJSON == true {
+      hasText = true
+      json.read(units, start, end, anySpace: kind == .insights)
+    }
+  }
+}
+
+extension Prose {
+  var hasText: Bool { runs > 0 || text.units > 0 || !tail.isEmpty }
+
+  fileprivate mutating func add(_ units: AnswerUnits, _ start: Int, _ end: Int) {
+    var start = start
+    if !hasText { while start < end && isJSWhitespace(units[start]) { start += 1 } }
+    tail.append(contentsOf: units[start..<end])
+  }
+
+  /// The joined text can still become a heading: `**` around all of it, or `#` alone on the first line.
+  fileprivate var canBeHeading: Bool {
+    tail.withUnsafeBufferPointer { text in
+      let hi = text.count
+      if hi == 0 { return true }
+      if text[0] == 35 {
+        let level = text.indices.first { text[$0] != 35 } ?? hi
+        return level <= 3 && (level == hi || isJSWhitespace(text[level]))
+      }
+      guard text[0] == 42, hi < 2 || text[1] == 42 else { return false }
+      if hi <= 2 { return true }
+      let close = text.find(42, 2, hi)
+      if close == hi { return true }
+      if close == 2 || text.isEscaped(close, from: 0) { return false }
+      if close + 1 == hi { return true }
+      return text[close + 1] == 42 && (close + 2 == hi || (close + 3 == hi && text[close + 2] == 58))
+    }
+  }
+
+  /// Moves what is final out of `tail`.
+  fileprivate mutating func commit() {
+    let start = text
+    let runsBefore = runs
+    let decided = tail.withUnsafeBufferPointer { units -> InlineReader.Decided in
+      let hi = units.trimmedEnd(0, units.count)
+      let decided = InlineReader(units: units, math: true).decided(0, hi, afterText: start.units > 0)
+      if decided.runs > 0 { text = Kept() }
+      text.units += decided.end - decided.last
+      for i in decided.last..<decided.end { text.bytes += units.utf8Width(i) }
+      return decided
+    }
+    runs = runsBefore + decided.runs
+    tail.removeFirst(decided.end)
+  }
+}
+
+/// The rules of block schema version 1 that a host value can break.
+func isValid(_ block: AnswerBlock) -> Bool {
+  func hasRuns(_ values: [[AnswerRun]]) -> Bool { values.allSatisfy { !$0.isEmpty } }
+  switch block {
+  case .paragraph(let runs), .quote(let runs): return !runs.isEmpty
+  case .heading(let level, let runs): return (1...3).contains(level) && !runs.isEmpty
+  case .list(_, let items): return !items.isEmpty && hasRuns(items)
+  case .table(let header, let rows): return !header.isEmpty && hasRuns(header) && rows.allSatisfy(hasRuns)
+  case .code, .divider: return true
+  case .options(let options): return !options.isEmpty
+  case .insights(let items): return !items.isEmpty
+  case .tools(let items): return !items.isEmpty
+  case .context(let refs): return !refs.isEmpty
+  case .chart(let chart):
+    return ["bar", "line", "area", "pie"].contains(chart.kind) && isChartText(chart.title)
+      && (1...200).contains(chart.labels.count) && chart.labels.allSatisfy(isChartText)
+      && (1...12).contains(chart.series.count) && (chart.kind != "pie" || chart.series.count == 1)
+      && chart.series.allSatisfy { series in
+        isChartText(series.label) && series.values.count == chart.labels.count
+          && series.values.allSatisfy { $0.isFinite && (chart.kind != "pie" || $0 >= 0) }
+      }
+  }
 }
