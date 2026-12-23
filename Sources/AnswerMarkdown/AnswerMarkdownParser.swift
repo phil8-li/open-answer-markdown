@@ -28,7 +28,7 @@ public func parseAnswerChart(_ source: String) -> AnswerChart? {
   let tree = jsonTree(parsed)
   guard case .object(let chart) = tree else { return nil }
   guard case .string(let title) = chart["title"] ?? .null else { return nil }
-  if jsTrim(title).isEmpty || jsLength(title) > 240 { return nil }
+  if jsTrim(title).isEmpty || title.unicodeScalars.count > 240 { return nil }
   let kindValue = chart["kind"] ?? .null
   let kind = jsString(kindValue)
   guard ["bar", "line", "area", "pie"].contains(kind) else { return nil }
@@ -36,7 +36,7 @@ public func parseAnswerChart(_ source: String) -> AnswerChart? {
   if labelValues.isEmpty || labelValues.count > 200 { return nil }
   var labels: [String] = []
   for labelValue in labelValues {
-    guard case .string(let label) = labelValue, !jsTrim(label).isEmpty, jsLength(label) <= 240
+    guard case .string(let label) = labelValue, !jsTrim(label).isEmpty, label.unicodeScalars.count <= 240
     else { return nil }
     labels.append(label)
   }
@@ -46,7 +46,7 @@ public func parseAnswerChart(_ source: String) -> AnswerChart? {
   for item in seriesValues {
     guard case .object(let entry) = item else { return nil }
     guard case .string(let label) = entry["label"] ?? .null else { return nil }
-    if jsTrim(label).isEmpty || jsLength(label) > 240 { return nil }
+    if jsTrim(label).isEmpty || label.unicodeScalars.count > 240 { return nil }
     guard case .array(let values) = entry["values"] ?? .null, values.count == labels.count else {
       return nil
     }
@@ -287,7 +287,9 @@ private final class AnswerMarkdownParser {
       return .heading(
         level: (marks as NSString).length, runs: parseInlineRuns(body, streaming: headingStreaming))
     }
-    if line.utf8.first == 42, let groups = AnswerPatterns.wholeBold.groups(in: line), groups.count > 2 {
+    if line.utf8.first == 42, let groups = AnswerPatterns.wholeBold.groups(in: line), groups.count > 2,
+      !escapedDelimiter(line as NSString, at: 2 + (groups[1] ?? "").utf16.count)
+    {
       let text = (groups[1] ?? "") + (groups[2] ?? "")
       return .heading(level: 3, runs: [AnswerRun(text: text, bold: true)])
     }
@@ -417,6 +419,12 @@ private final class AnswerMarkdownParser {
 // parenthesis are shared across failed openers, so even 50k '[' is linear.
 private enum InlineKind { case code, link, bold, italic }
 
+private func escapedDelimiter(_ units: [UInt16], at: Int) -> Bool {
+  var start = at
+  while start > 0 && units[start - 1] == 92 { start -= 1 }
+  return (at - start) % 2 == 1
+}
+
 private func scanInline(_ text: String, emit: (Int, Int, InlineKind, Int) -> Void) {
   let units = Array(text.utf16)
   let count = units.count
@@ -427,16 +435,23 @@ private func scanInline(_ text: String, emit: (Int, Int, InlineKind, Int) -> Voi
     let start = i
     let delimiter = units[i]
     i += 1
+    if (delimiter == 91 || delimiter == 42 || delimiter == 96) && escapedDelimiter(units, at: start) {
+      continue
+    }
     switch delimiter {
     case 91:
       if bracket < i {
         bracket = i
-        while bracket < count && units[bracket] != 93 { bracket += 1 }
+        while bracket < count && (units[bracket] != 93 || escapedDelimiter(units, at: bracket)) {
+          bracket += 1
+        }
       }
       guard bracket > i, bracket + 1 < count, units[bracket + 1] == 40 else { continue }
       if paren < bracket + 2 {
         paren = bracket + 2
-        while paren < count && units[paren] != 41 { paren += 1 }
+        while paren < count && (units[paren] != 41 || escapedDelimiter(units, at: paren)) {
+          paren += 1
+        }
       }
       guard paren > bracket + 2, paren < count else { continue }
       i = paren + 1
@@ -446,7 +461,9 @@ private func scanInline(_ text: String, emit: (Int, Int, InlineKind, Int) -> Voi
       if delimiter == 42 && !bold && isJSTrimWhitespace(units[i]) { continue }
       let body = i + (bold ? 1 : 0)
       var end = body
-      while end < count && units[end] != delimiter { end += 1 }
+      while end < count && (units[end] != delimiter || escapedDelimiter(units, at: end)) {
+        end += 1
+      }
       guard end > body, end < count else { continue }
       if bold && (end + 1 >= count || units[end + 1] != 42) { continue }
       i = end + (bold ? 2 : 1)
@@ -458,9 +475,10 @@ private func scanInline(_ text: String, emit: (Int, Int, InlineKind, Int) -> Voi
 
 private func pendingLink(_ text: String) -> (start: Int, end: Int, destination: Bool)? {
   let units = Array(text.utf16)
-  let lastClose = units.lastIndex(of: 41) ?? -1
+  let lastClose = units.indices.last { units[$0] == 41 && !escapedDelimiter(units, at: $0) } ?? -1
   var start = -1
   for i in units.indices {
+    if (units[i] == 91 || units[i] == 93) && escapedDelimiter(units, at: i) { continue }
     if units[i] == 91 { start = i }
     if units[i] == 93 && start >= 0 {
       if i + 1 == units.count { return (start, i, false) }
@@ -604,16 +622,23 @@ private enum HealKind { case code, bold, italic }
 
 private func isHealSpace(_ unit: UInt16?) -> Bool {
   guard let unit else { return false }
-  switch unit {
-  case 0x20, 0x09, 0x0A, 0x0D, 0x0C, 0x0B: return true
-  default: return false
-  }
+  return isJSTrimWhitespace(unit)
 }
 
-private func isHealWord(_ unit: UInt16?) -> Bool {
-  guard let unit else { return false }
-  return (unit >= 48 && unit <= 57) || (unit >= 65 && unit <= 90) || (unit >= 97 && unit <= 122)
-    || unit == 42
+// Match the TS scalar categories, including combining marks and astral emoji.
+private func isHealWord(_ text: NSString, before index: Int) -> Bool {
+  guard index > 0 else { return false }
+  var start = index - 1
+  if start > 0 && (0xDC00...0xDFFF).contains(text.character(at: start)) { start -= 1 }
+  let previous = text.substring(with: NSRange(location: start, length: index - start))
+  guard let scalar = previous.unicodeScalars.first else { return false }
+  switch scalar.properties.generalCategory {
+  case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+    .nonspacingMark, .spacingMark, .enclosingMark, .decimalNumber, .letterNumber, .otherNumber,
+    .otherSymbol, .modifierSymbol:
+    return true
+  default: return scalar.value == 42 || scalar.value == 0x200D
+  }
 }
 
 private func escapedDelimiter(_ text: NSString, at: Int) -> Bool {
@@ -639,7 +664,7 @@ private func healOpener(_ tail: String) -> (at: Int, kind: HealKind)? {
     }
     if bold == -1 && unit(index + 1) == 42 && !isHealSpace(unit(index + 2)) { bold = index }
     let next = unit(index + 1)
-    if italic == -1 && !isHealWord(unit(index - 1)) && next != 42 && !isHealSpace(next) {
+    if italic == -1 && !isHealWord(ns, before: index) && next != 42 && !isHealSpace(next) {
       italic = index
     }
   }
@@ -656,7 +681,7 @@ private func backtickCount(_ text: String) -> Int {
   var count = 0
   var index = 0
   while index < ns.length {
-    if ns.character(at: index) == 96 { count += 1 }
+    if ns.character(at: index) == 96 && !escapedDelimiter(ns, at: index) { count += 1 }
     index += 1
   }
   return count
@@ -668,10 +693,6 @@ private func stripTrailingNewlines(_ text: String) -> String {
   while end > 0 && ns.character(at: end - 1) == 10 { end -= 1 }
   if end == ns.length { return text }
   return ns.substring(to: end)
-}
-
-private func jsLength(_ text: String) -> Int {
-  (text as NSString).length
 }
 
 func jsTrim(_ text: String) -> String {

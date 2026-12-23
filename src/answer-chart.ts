@@ -8,22 +8,25 @@ export type AnswerChart = {
   series: { label: string; values: number[] }[]
 }
 
+/** JSON Schema maxLength counts Unicode code points, not UTF-16 units. */
+export function validChartText(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 480 && !!value.trim() &&
+    (value.length <= 240 || Array.from(value).length <= 240)
+}
+
 export function parseAnswerChart(source: string): AnswerChart | null {
   try {
     const value: unknown = JSON.parse(source)
     if (!value || typeof value !== "object") return null
     const chart = value as Record<string, unknown>
-    if (typeof chart.title !== "string" || !chart.title.trim() || chart.title.length > 240)
-      return null
+    if (!validChartText(chart.title)) return null
     const canonicalKind = String(chart.kind)
     if (!["bar", "line", "area", "pie"].includes(canonicalKind)) return null
     if (
       !Array.isArray(chart.labels) ||
       !chart.labels.length ||
       chart.labels.length > 200 ||
-      !chart.labels.every(
-        (label) => typeof label === "string" && label.trim() && label.length <= 240,
-      )
+      !chart.labels.every(validChartText)
     )
       return null
     const labels = chart.labels as string[]
@@ -34,9 +37,7 @@ export function parseAnswerChart(source: string): AnswerChart | null {
       if (!item || typeof item !== "object") return null
       const entry = item as Record<string, unknown>
       if (
-        typeof entry.label !== "string" ||
-        !entry.label.trim() ||
-        entry.label.length > 240 ||
+        !validChartText(entry.label) ||
         !Array.isArray(entry.values) ||
         entry.values.length !== labels.length ||
         !entry.values.every((number) => typeof number === "number" && Number.isFinite(number))

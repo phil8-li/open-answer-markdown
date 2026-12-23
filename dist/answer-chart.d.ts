@@ -9,5 +9,7 @@ export type AnswerChart = {
         values: number[];
     }[];
 };
+/** JSON Schema maxLength counts Unicode code points, not UTF-16 units. */
+export declare function validChartText(value: unknown): value is string;
 export declare function parseAnswerChart(source: string): AnswerChart | null;
 export declare function answerBlockIsObject(block: AnswerBlock): boolean;

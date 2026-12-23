@@ -75,7 +75,7 @@ function matchesJsonSchema(value, schema, defs = SCHEMA_V1.$defs) {
 
 test("shared cases.json includes all 117 baseline fixtures plus additions", () => {
   assert.ok(CASES.length >= 117)
-  assert.equal(CASES.length, 122)
+  assert.equal(CASES.length, 139)
 })
 
 for (const { name, markdown, streaming, blocks } of CASES) {
@@ -96,6 +96,68 @@ for (const { name, markdown, streaming, blocks } of CASES) {
     }
   })
 }
+
+test("literal Unicode and escaped delimiters preserve the raw text", () => {
+  for (const literal of [
+    "café*bar", "東京*bar", "cafe\u0301*bar", "🚀*bar", "𐐀*bar", "Read *\u3000bar", "Read *\u00a0bar",
+    "2*3=6 and \\*literal\\*", "\\*not italic\\*", "\\`not code\\`", "\\[label](https://example.com)",
+    "\\[label](partial",
+  ]) {
+    for (const streaming of [false, true]) {
+      const expected = [{ type: "p", runs: [{ text: literal }] }]
+      assert.deepEqual(parseAnswerMarkdown(literal, { streaming }), expected)
+      assert.deepEqual(createAnswerMarkdownStream({ streaming }).append(literal).blocks, expected)
+    }
+  }
+})
+
+test("Unicode space after a line-initial star remains a list marker", () => {
+  for (const streaming of [false, true]) {
+    assert.deepEqual(parseAnswerMarkdown("*\u3000bar", { streaming }), [
+      { type: "list", ordered: undefined, items: [[{ text: "bar" }]] },
+    ])
+  }
+})
+
+test("an escaped closing star is not a whole-line bold heading", () => {
+  for (const streaming of [false, true]) {
+    assert.equal(parseAnswerMarkdown("**not closed\\**:", { streaming })[0].type, "p")
+  }
+})
+
+test("chart text limits count Unicode code points, not UTF-16 units or graphemes", () => {
+  for (const field of ["title", "label", "series"]) {
+    for (const size of [239, 240, 241]) {
+      const value = "🚀".repeat(size - 2) + "e\u0301"
+      const chart = { type: "chart", title: "Report", kind: "bar", labels: ["Q"], series: [{ label: "N", values: [1] }] }
+      if (field === "title") chart.title = value
+      if (field === "label") chart.labels[0] = value
+      if (field === "series") chart.series[0].label = value
+      assert.equal(matchesJsonSchema([chart], SCHEMA_V1), size <= 240)
+      assert.equal(validateAnswerBlocks([chart]).valid, size <= 240)
+      assert.deepEqual(parseAnswerChart(JSON.stringify(chart)), size <= 240 ? chart : null)
+    }
+  }
+})
+
+test("bounded active work on uninterrupted blocks", () => {
+  for (const [head, part] of [
+    ["", "An **important** result with *more* evidence and `code`. "],
+    ["", "**bold** with *italic* and `code`. "],
+    ["", "2*3=6 and \\*literal\\* "],
+    ["", "`code` at start 👩🏽‍💻. "],
+    ["A|B\n--|--\n", "| **alpha** | beta |\n"],
+    ["", "- bullet **one**\n"], ["", "> quote *item*\n"],
+    ["```ts\n", "  const test = 1;\n"],
+  ]) {
+    const stream = createAnswerMarkdownStream({ streaming: true })
+    const text = head + part.repeat(Math.ceil(102400 / part.length))
+    let result
+    for (let i = 0; i < text.length; i += 1024) result = stream.append(text.slice(i, i + 1024))
+    assert.deepEqual(result.blocks, parseAnswerMarkdown(text, { streaming: true }))
+    assert.ok(stream.stats().reparsedChars < text.length * 2, JSON.stringify(stream.stats()))
+  }
+})
 
 test("the host can replace the context policy in both parsing modes", () => {
   const options = { acceptReference: (id) => id === "custom" }
@@ -630,9 +692,9 @@ test("ANSWER_BLOCK_SCHEMA_VERSION, schema/answer-blocks.v1.json, and validateAns
   }
 })
 
-test("deterministic differential corpus (250 cases): streaming vs full parse and schema validity", () => {
-  const corpus = generateDifferentialCorpus(250)
-  assert.equal(corpus.length, 250)
+test("deterministic differential corpus (1000 cases): streaming vs full parse and schema validity", () => {
+  const corpus = generateDifferentialCorpus(1000)
+  assert.equal(corpus.length, 1000)
 
   const customPolicy = (id) => id.startsWith("custom:")
 
@@ -779,6 +841,107 @@ test("every shared fixture supports delta replay with ranges across every code p
       const expected = parseAnswerMarkdown(prefix, options)
       assert.deepEqual(blocks, expected, name)
       assert.deepEqual(blocks.map(b => b.range), expected.map(b => b.range), name)
+    }
+  }
+})
+
+function checkByteStream(markdown, streaming, step, exhaustive) {
+  const options = { streaming, includeRanges: true }
+  const bytes = new TextEncoder().encode(markdown)
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+  const stream = createAnswerMarkdownStream(options)
+  let prefix = ""
+  const compare = (update) => {
+    const expected = parseAnswerMarkdown(prefix, options)
+    assert.deepEqual(update.blocks, expected)
+    assert.deepEqual(update.blocks.map(b => b.range), expected.map(b => b.range))
+  }
+  for (let i = 0; i < bytes.length;) {
+    const end = i + step()
+    const delta = decoder.decode(bytes.subarray(i, end), { stream: true })
+    prefix += delta
+    const update = stream.append(delta)
+    if (exhaustive) compare(update)
+    i = end
+  }
+  const flush = decoder.decode()
+  prefix += flush
+  assert.equal(prefix, markdown)
+  compare(stream.append(flush))
+  return stream.stats()
+}
+
+test("every UTF-8 byte boundary in short fixtures preserves the decoded prefix", () => {
+  for (const { markdown, streaming } of CASES) {
+    if (markdown.length < 512) checkByteStream(markdown, streaming, () => 1, true)
+  }
+})
+
+test("random UTF-8 boundaries in large active blocks preserve the AST and ranges", () => {
+  let seed = 12345
+  const step = () => 128 + ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % 1792)
+  for (const [head, part] of [
+    ["", "Data 👩🏽‍💻 **東京** *cafe\u0301* `abc` \\*literal\\* [音](ref:doc-sound). "],
+    ["| X | Y |\r\n| -- | -- |\r\n", "| **東京** | *cafe\u0301* 👩🏽‍💻 |\r\n"],
+    ["", "- 🚀 **東京** e\u0301 with [notes](ref:doc-x)\n"], ["", "> 東京 *如意* e\u0301 🚀 `code`\r\n"],
+    ["```js\r\n", "  const sample = '🚀 東京';\r\n\r\n"],
+  ]) {
+    for (const size of [102400, 1048576]) {
+      const text = head + part.repeat(Math.ceil(size / Buffer.byteLength(part)))
+      const stats = checkByteStream(text, size === 1048576, step, false)
+      assert.ok(stats.reparsedChars < text.length * 2, JSON.stringify(stats))
+    }
+  }
+})
+
+test("large active snapshots deeply freeze and share only stable data", () => {
+  for (const [input, next, field] of [
+    ["word **bold** ".repeat(80), "text", "runs"],
+    ["- item\n".repeat(120), "- another", "items"],
+    ["A|B\n--|--\n" + "one|two\n".repeat(120), "three|four", "rows"],
+  ]) {
+    const stream = createAnswerMarkdownStream({ streaming: true })
+    const first = stream.push(input)[0]
+    const second = stream.append(next).blocks[0]
+    assert.equal(first[field][0], second[field][0])
+    assert.ok(Object.isFrozen(first[field]))
+    assert.ok(Object.isFrozen(first[field][0]))
+    assert.throws(() => first[field].push(null), TypeError)
+    assert.deepEqual(first, parseAnswerMarkdown(input, { streaming: true })[0])
+    const copy = stream(input + next)
+    copy[0][field].pop()
+    assert.deepEqual(stream.append("").blocks[0], second)
+  }
+})
+
+test("active checkpoints preserve early snapshots, exact edits, ranges and closure", () => {
+  for (const [head, part, end] of [
+    ["", "plain \u0301 🚀 ", "*italic* and [a](ref:doc-x)"],
+    ["", "word **bold** text `code` ", "**open*"],
+    ["", "abc **hi** ", "(`code`]()**中***ok**"],
+    ["", "> 中文 `x` and **y**\r\n", "> *note"],
+    ["", "- *data\r\n", "- **note"],
+    ["A|B\n--|--\n", "x|*data\r\n", "last|**note"],
+    ["```ts\r\n", "text\r\n\n", "  data\r\n```"],
+  ]) {
+    for (const streaming of [false, true]) {
+      const options = { streaming, includeRanges: true }
+      const stream = createAnswerMarkdownStream(options)
+      const start = "# Hello\n\n" + head + part.repeat(80)
+      const old = stream.append(start)
+      let text = start
+      for (const char of end + "\r\n\r\n# Done\n") {
+        text += char
+        const result = stream.append(char)
+        const expected = parseAnswerMarkdown(text, options)
+        assert.deepEqual(result.blocks, expected)
+        assert.deepEqual(result.blocks.map(b => b.range), expected.map(b => b.range))
+        assert.deepEqual(stream.append("").patches, [])
+      }
+      assert.deepEqual(old.blocks, parseAnswerMarkdown(start, options))
+      const edit = start.replace("Hello", "World")
+      assert.deepEqual(stream.diff(edit).blocks, parseAnswerMarkdown(edit, options))
+      assert.deepEqual(stream.append(end).blocks, parseAnswerMarkdown(edit + end, options))
     }
   }
 })

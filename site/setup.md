@@ -24,7 +24,7 @@ node example.mjs
 npm pack --dry-run
 ```
 
-The tests build the package first. Expect 141 Node tests, including the 122 shared fixtures and a 250-case generated corpus. The example prints a Forecast heading and a Rain list. Check that the archive contains dist and schema. Keep site assets out of the package.
+The tests build the package first. Expect 167 Node tests, including the 139 shared fixtures and a 1000-case generated corpus. The example prints a Forecast heading and a Rain list. Check that the archive contains dist and schema. Keep site assets out of the package.
 
 For a local install, run `npm install ../open-answer-markdown` from a sibling npm project **after** building. For a distribution test, follow the [clean archive install](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md#distribution-check). The ESM entry point is `@phil8-li/open-answer-markdown` and the JSON Schema export is `@phil8-li/open-answer-markdown/schema/v1`.
 

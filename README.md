@@ -8,7 +8,7 @@ Open Answer Markdown is an MIT-licensed streaming Markdown parser for TypeScript
 
 ## Who is it for?
 
-Use it for chat or report views where a web app and a Swift app need the same data from a reply. Both parsers share a versioned block schema and 122 test fixtures. TypeScript can also emit patches as text arrives; Swift parses the accumulated text. Your app renders the blocks, checks links and authorizes document access.
+Use it for chat or report views where a web app and a Swift app need the same data from a reply. Both parsers share a versioned block schema and 139 test fixtures. TypeScript can also emit patches as text arrives; Swift parses the accumulated text. Your app renders the blocks, checks links and authorizes document access.
 
 For ready-made HTML or full CommonMark coverage, choose a renderer or parser for that dialect instead.
 
@@ -88,7 +88,7 @@ applyAnswerBlockPatches(visible, correction.patches)
 
 Each update contains `settledCount`, `patches` and a lazy, stable, immutable `blocks` snapshot. Skip `blocks` for patch-only work. Indices are zero-based relative to the previous call on **the same stream**, including any calls to `push` or the legacy callable. Apply every update in order: `append` adds a block at the end, `replace` changes one at its index, and `truncate` drops all blocks from its index onward. Unchanged positions emit nothing. `applyAnswerBlockPatches` returns the same mutable array, copies changed blocks and throws `RangeError` on an invalid position. For a missed update, rebuild from a fresh full parse or snapshot rather than replaying out of order.
 
-Full text calls reject boundary mismatches quickly but must still compare the settled prefix exactly before reuse; arbitrary edits cannot safely be detected by sampling. Delta calls skip that comparison and reparse only the active suffix plus new text. Long unterminated paragraphs, tables or fences may still require reparsing a large tail. Materializing a snapshot copies an array of references; only the legacy API deep-copies the entire tree. `stats()` returns `chunks` (all text calls), `settledBlocks` (current), `invalidations` (settled-prefix resets), `reparsedChars` (cumulative input to the suffix parser), and `totalChars` (current document length). Counts use UTF-16 code units.
+Full text calls reject boundary mismatches quickly but must still compare the settled prefix exactly before reuse; arbitrary edits cannot safely be detected by sampling. Delta calls skip that comparison. The parser caches complete rows, list items, closed inline spans and ordinary code-fence text inside long active blocks. Ambiguous delimiters, structural changes and custom policies can still require a long reparse. Immutable snapshots materialize the block list and large run, row or item arrays on first access. The legacy callable deep-copies the entire tree, so use `append` rather than full mutable snapshots on long answers. `stats()` returns `chunks` (all text calls), `settledBlocks` (current), `invalidations` (settled-prefix resets), `reparsedChars` (cumulative input to the suffix parser), and `totalChars` (current document length). Counts use UTF-16 code units.
 
 ## Try Swift
 
@@ -111,6 +111,12 @@ The shared cases live in [cases.json](Tests/AnswerMarkdownTests/cases.json). Add
 
 ## API, Outputs, Errors & Recovery
 
+### Inline delimiters in both languages
+
+An odd number of immediately preceding backslashes makes an inline star, backtick, opening or closing square bracket, or closing destination parenthesis literal. An even number permits matching. Backslashes stay in the returned text, label or destination; there is no unescaping or Unicode normalization. For example, `\*not italic\*` remains one plain run and `\[report](url)` is not a link. These are inline rules, not escapes for table separators or fence syntax.
+
+Streaming mode won't invent italic emphasis after a Unicode letter, mark, number, emoji symbol or joiner, or before whitespace recognized by JavaScript `trim`. A line-initial `*` followed by whitespace and content still introduces a list item. Completed spans retain the existing grammar. For final output parse again with streaming disabled.
+
 ### Exports (TypeScript)
 
 - `parseAnswerMarkdown(text: string, options?: AnswerMarkdownOptions): AnswerBlock[]`
@@ -123,7 +129,7 @@ The shared cases live in [cases.json](Tests/AnswerMarkdownTests/cases.json). Add
 - `applyAnswerBlockPatches(target: AnswerBlock[], patches: readonly AnswerBlockPatch[]): AnswerBlock[]`
   - Applies `append`, `replace` and `truncate` in place to a mutable consumer array, not a frozen snapshot.
 - `parseAnswerChart(source: string): AnswerChart | null`
-  - Validates JSON chart payloads: non-blank `title` (`<= 240` UTF-16 units), canonical `String(kind)` in `bar | line | area | pie`, `1..200` non-blank `labels` (`<= 240` UTF-16 units each), `1..12` `series` with non-blank `label` (`<= 240` UTF-16 units) and finite numeric `values` matching `labels.length`; canonical `"pie"` charts (including legacy single-element array form `["pie"]`) must have exactly 1 series with non-negative values.
+  - Validates JSON chart payloads: non-blank `title` (`<= 240` Unicode code points), canonical `String(kind)` in `bar | line | area | pie`, `1..200` non-blank `labels` (`<= 240` Unicode code points each), `1..12` `series` with non-blank `label` (`<= 240` Unicode code points) and finite numeric `values` matching `labels.length`; canonical `"pie"` charts (including legacy single-element array form `["pie"]`) must have exactly 1 series with non-negative values.
   - **Legacy v1 array-kind compatibility & normalization:** To stay backward compatible with v1 fixtures (`chart-kind-array-coercion` and Swift `answerBlocksJSON`), `parseAnswerChart` and `schema/answer-blocks.v1.json` accept single-element arrays wrapping a canonical kind (e.g. `["bar"]`, `["pie"]`) and preserve the input value on the emitted block in TypeScript (`chart.kind`). Consumers reading raw JSON or TypeScript `AnswerChart` blocks should normalize with `String(block.kind)` before switching on the kind; Swift `AnswerChart.kind` is already normalized to a `String` while `answerBlocksJSON` preserves the original wire shape.
 - `answerBlockIsObject(block: AnswerBlock): boolean`
   - Returns `true` for structured object blocks (`table`, `chart`, `options`, `insights`) and `false` for prose/metadata blocks.
@@ -180,7 +186,7 @@ Treat all parsed output as untrusted data:
 
 The 500 KiB single-shot parse measured 12.824 → 10.181 ms (1.26×). These are workload-specific TypeScript measurements, not guarantees for Swift or every Markdown shape.
 
-Generate a deterministic JSON differential corpus with `node scripts/generate-corpus.mjs --count 250 --out /tmp/corpus.json` (also exercised automatically inside `npm test`).
+Run `node scripts/bench-active.mjs` for 256-byte continuations and a 16 KiB–1 MiB scaling curve. Generate a deterministic JSON differential corpus with `node scripts/generate-corpus.mjs --count 1000 --out /tmp/corpus.json` (also exercised automatically inside `npm test`).
 
 ## License
 

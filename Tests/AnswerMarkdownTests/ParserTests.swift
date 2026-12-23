@@ -8,7 +8,21 @@ final class ParserTests: XCTestCase {
     let cases = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
     XCTAssertGreaterThanOrEqual(cases.count, 117)
-    XCTAssertEqual(cases.count, 122)
+    XCTAssertEqual(cases.count, 139)
+    try checkFixtures(cases)
+  }
+
+  func testGeneratedCorpus() throws {
+    guard let path = ProcessInfo.processInfo.environment["ANSWER_MARKDOWN_CORPUS"] else {
+      throw XCTSkip("Set ANSWER_MARKDOWN_CORPUS to the generated JSON file")
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+    let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    XCTAssertGreaterThanOrEqual(cases.count, 1000)
+    try checkFixtures(cases)
+  }
+
+  private func checkFixtures(_ cases: [[String: Any]]) throws {
     for row in cases {
       let text = try XCTUnwrap(row["markdown"] as? String)
       let streaming = try XCTUnwrap(row["streaming"] as? Bool)

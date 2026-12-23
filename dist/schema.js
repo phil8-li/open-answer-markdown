@@ -1,3 +1,4 @@
+import { validChartText } from "./answer-chart.js";
 export const ANSWER_BLOCK_SCHEMA_VERSION = 1;
 const CHART_KINDS = new Set(["bar", "line", "area", "pie"]);
 const RUN_KEYS = new Set(["text", "link", "href", "bold", "italic", "code", "ref"]);
@@ -90,9 +91,6 @@ function resolveChartKind(value) {
         return current;
     }
     return null;
-}
-function isNonBlankBoundedString(value, maxLength) {
-    return typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 }
 function validateBlock(block, path, errors) {
     if (!isPlainRecord(block)) {
@@ -274,8 +272,8 @@ function validateBlock(block, path, errors) {
             }
             return;
         case "chart": {
-            if (!isNonBlankBoundedString(block.title, 240)) {
-                errors.push({ path: `${path}.title`, message: "Expected non-blank string (<= 240 UTF-16 units)" });
+            if (!validChartText(block.title)) {
+                errors.push({ path: `${path}.title`, message: "Expected non-blank string (<= 240 Unicode code points)" });
             }
             const canonicalKind = resolveChartKind(block.kind);
             if (!canonicalKind) {
@@ -288,10 +286,10 @@ function validateBlock(block, path, errors) {
             else {
                 labelCount = block.labels.length;
                 for (let i = 0; i < block.labels.length; i++) {
-                    if (!isNonBlankBoundedString(block.labels[i], 240)) {
+                    if (!validChartText(block.labels[i])) {
                         errors.push({
                             path: `${path}.labels[${i}]`,
-                            message: "Expected non-blank string (<= 240 UTF-16 units)",
+                            message: "Expected non-blank string (<= 240 Unicode code points)",
                         });
                     }
                 }
@@ -311,10 +309,10 @@ function validateBlock(block, path, errors) {
                         continue;
                     }
                     checkAllowedKeys(entry, SERIES_KEYS, entryPath, errors);
-                    if (!isNonBlankBoundedString(entry.label, 240)) {
+                    if (!validChartText(entry.label)) {
                         errors.push({
                             path: `${entryPath}.label`,
-                            message: "Expected non-blank string (<= 240 UTF-16 units)",
+                            message: "Expected non-blank string (<= 240 Unicode code points)",
                         });
                     }
                     if (!Array.isArray(entry.values)) {

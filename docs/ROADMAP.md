@@ -21,8 +21,8 @@ Add an equivalent Swift reference policy without changing default results. Verif
   - Swift `parseAnswerMarkdown(_:options:acceptReference:)` in [`Sources/AnswerMarkdown/AnswerMarkdownParser.swift`](../Sources/AnswerMarkdown/AnswerMarkdownParser.swift) (preserving default `isAnswerContextReference` policy).
   - Chart dimension and fence fallback validation in [`src/answer-chart.ts`](../src/answer-chart.ts), [`src/answer-markdown.ts`](../src/answer-markdown.ts), and [`Sources/AnswerMarkdown/AnswerMarkdownParser.swift`](../Sources/AnswerMarkdown/AnswerMarkdownParser.swift).
 - **Tests:**
-  - [`Tests/AnswerMarkdownTests/ParserTests.swift`](../Tests/AnswerMarkdownTests/ParserTests.swift): `testFixtures` (`>= 117` and exact count `122`), `testHostReferencePolicyInSettledAndStreamingModes`, `testMultipleBoldSpansOnOneLineAreNotHeading`, `testInvalidChartDimensionsAndIncompleteFences`.
-  - [`test.mjs`](../test.mjs): all 122 shared fixtures (`shared cases.json includes all 117 baseline fixtures plus additions`), `the host can replace the context policy in both parsing modes`, `invalid chart dimensions and incomplete fences degrade cleanly without throwing`.
+  - [`Tests/AnswerMarkdownTests/ParserTests.swift`](../Tests/AnswerMarkdownTests/ParserTests.swift): `testFixtures` (`>= 117` and exact count `139`), `testHostReferencePolicyInSettledAndStreamingModes`, `testMultipleBoldSpansOnOneLineAreNotHeading`, `testInvalidChartDimensionsAndIncompleteFences`.
+  - [`test.mjs`](../test.mjs): all 139 shared fixtures (`shared cases.json includes all 117 baseline fixtures plus additions`), `the host can replace the context policy in both parsing modes`, `invalid chart dimensions and incomplete fences degrade cleanly without throwing`.
 - **Remaining limitations:**
   - `swift test` could not be executed on Linux (no Swift toolchain installed locally); macOS CI (`macos-15` in [`.github/workflows/test.yml`](../.github/workflows/test.yml)) must confirm Swift compilation and test pass.
 
@@ -35,10 +35,10 @@ Publish a versioned block schema and a differential test corpus. Measure increme
   - Deterministic differential corpus generator in [`scripts/generate-corpus.mjs`](../scripts/generate-corpus.mjs).
   - 100/500 KiB streaming and retained-heap benchmark in [`bench.mjs`](../bench.mjs).
 - **Tests & verification:**
-  - [`test.mjs`](../test.mjs): `ANSWER_BLOCK_SCHEMA_VERSION, schema/answer-blocks.v1.json, and validateAnswerBlocks contract`, `deterministic differential corpus (250 cases): streaming vs full parse and schema validity`, plus per-fixture validation against both `validateAnswerBlocks` and `schema/answer-blocks.v1.json`.
+  - [`test.mjs`](../test.mjs): `ANSWER_BLOCK_SCHEMA_VERSION, schema/answer-blocks.v1.json, and validateAnswerBlocks contract`, `deterministic differential corpus (1000 cases): streaming vs full parse and schema validity`, plus per-fixture validation against both `validateAnswerBlocks` and `schema/answer-blocks.v1.json`.
   - Clean-directory tarball install check in [`.github/workflows/test.yml`](../.github/workflows/test.yml).
 - **Remaining limitations:**
-  - Swift does not yet ship an automated harness that consumes `scripts/generate-corpus.mjs` JSON output directly during `swift test` (can be added in a future Swift-side milestone once verified on macOS).
+  - Run the optional `ANSWER_MARKDOWN_CORPUS` test on Swift 6 with a freshly generated corpus; see [testing](TESTING.md).
   - Legacy `chart.kind` single-element array coercion (`chart-kind-array-coercion`) is preserved in schema v1 for backward compatibility; stricter string-only normalization is deferred to a future v2 opt-in/schema bump.
 
 For each milestone, link the implementation, tests, and remaining limitations. The list describes targets and does not certify completion.
@@ -48,4 +48,4 @@ For each milestone, link the implementation, tests, and remaining limitations. T
 - **Shipped in TypeScript:** [parser and stream](../src/answer-markdown.ts) with delta input, immutable snapshots, structural `append`/`replace`/`truncate` patches, source ranges, host custom fences, and per-stream metrics. The [default v1 schema](../schema/answer-blocks.v1.json) is unchanged.
 - **Both parsers:** linear delimiter scans, Unicode-safe slicing, and table row fast paths. Swift keeps immutable static compiled Foundation patterns and a per-call parser.
 - **Verification:** [Node tests](../test.mjs) compare replay at all fixture prefixes, same-length edits, and 10,000-block documents. [Swift tests](../Tests/AnswerMarkdownTests/ParserTests.swift) cover adversarial delimiters and Unicode tables. [Benchmark](../bench.mjs) compares a supplied previous build with each input mode.
-- **Remaining work:** Swift incremental patches and range metadata are not part of the current Swift API. Evaluate native performance on macOS. Investigate incremental tokenization *inside* a single unbounded active block before promising bounded latency there. Full snapshots still require exact prefix comparison.
+- **Remaining work:** Swift incremental patches and range metadata are not part of the current Swift API. Evaluate native performance on macOS. Measure worst-case tails with unmatched delimiters and custom callbacks separately from ordinary active-block checkpoints. Full snapshots still require exact prefix comparison.

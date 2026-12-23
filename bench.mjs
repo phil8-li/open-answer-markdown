@@ -109,7 +109,11 @@ function benchmark(name, api, mode, text, inputs, expected, before) {
   const median = percentile(totals, 0.5)
   const stats = {
     case: name, mode, p50Ms: +median.toFixed(3), p95Ms: +percentile(totals, 0.95).toFixed(3),
-    chunkP99Ms: latencies.length ? +percentile(latencies, 0.99).toFixed(3) : undefined,
+    n: latencies.length || totals.length,
+    chunkP50Ms: latencies.length ? +percentile(latencies, 0.5).toFixed(4) : undefined,
+    chunkP95Ms: latencies.length ? +percentile(latencies, 0.95).toFixed(4) : undefined,
+    chunkP99Ms: latencies.length ? +percentile(latencies, 0.99).toFixed(4) : undefined,
+    chunkMaxMs: latencies.length ? +Math.max(...latencies).toFixed(4) : undefined,
     speedup: before ? +(before / median).toFixed(2) : undefined,
   }
   console.log(JSON.stringify(stats))

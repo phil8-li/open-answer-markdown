@@ -1,10 +1,15 @@
+/** JSON Schema maxLength counts Unicode code points, not UTF-16 units. */
+export function validChartText(value) {
+    return typeof value === "string" && value.length <= 480 && !!value.trim() &&
+        (value.length <= 240 || Array.from(value).length <= 240);
+}
 export function parseAnswerChart(source) {
     try {
         const value = JSON.parse(source);
         if (!value || typeof value !== "object")
             return null;
         const chart = value;
-        if (typeof chart.title !== "string" || !chart.title.trim() || chart.title.length > 240)
+        if (!validChartText(chart.title))
             return null;
         const canonicalKind = String(chart.kind);
         if (!["bar", "line", "area", "pie"].includes(canonicalKind))
@@ -12,7 +17,7 @@ export function parseAnswerChart(source) {
         if (!Array.isArray(chart.labels) ||
             !chart.labels.length ||
             chart.labels.length > 200 ||
-            !chart.labels.every((label) => typeof label === "string" && label.trim() && label.length <= 240))
+            !chart.labels.every(validChartText))
             return null;
         const labels = chart.labels;
         if (!Array.isArray(chart.series) || !chart.series.length || chart.series.length > 12)
@@ -22,9 +27,7 @@ export function parseAnswerChart(source) {
             if (!item || typeof item !== "object")
                 return null;
             const entry = item;
-            if (typeof entry.label !== "string" ||
-                !entry.label.trim() ||
-                entry.label.length > 240 ||
+            if (!validChartText(entry.label) ||
                 !Array.isArray(entry.values) ||
                 entry.values.length !== labels.length ||
                 !entry.values.every((number) => typeof number === "number" && Number.isFinite(number)))

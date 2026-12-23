@@ -18,6 +18,10 @@ function mulberry32(seed) {
 
 const UNICODE_WORDS = [
   "café",
+  "cafe\u0301",
+  "报告*open",
+  "\\[escaped](https://example.org)",
+  "👨🏽‍💻",
   "résumé",
   "naïve",
   "東京",
