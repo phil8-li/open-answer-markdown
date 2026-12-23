@@ -223,8 +223,23 @@ function cloneNodeShell(node: MutableNode, block: Record<string, unknown>, marks
 }
 
 function sliceAndAppend<T>(source: readonly T[], keep: number, add: readonly T[]): T[] {
-  const next = keep === source.length ? source.slice() : source.slice(0, keep)
-  for (let i = 0; i < add.length; i++) next.push(add[i])
+  const addLen = add.length
+  if (addLen === 0) return source.slice(0, keep)
+  if (keep === source.length) return source.concat(add)
+  const total = keep + addLen
+  if (total <= source.length) {
+    const next = source.slice(0, total)
+    for (let i = 0; i < addLen; i++) next[keep + i] = add[i]
+    return next
+  }
+  const drop = source.length - keep
+  if (drop <= 32) {
+    const next = source.concat(add.slice(drop))
+    for (let i = 0; i < drop; i++) next[keep + i] = add[i]
+    return next
+  }
+  const next = source.slice(0, keep)
+  for (let i = 0; i < addLen; i++) next.push(add[i])
   return next
 }
 
@@ -331,6 +346,28 @@ export function applyAnswerChange(snapshot: AnswerSnapshot, change: AnswerChange
       finished: finished !== undefined ? finished : snapshot.finished,
       withheld: withheld !== undefined ? withheld : snapshot.withheld,
       nodes: snapshot.nodes,
+    }
+  }
+
+  // Fast path for a single tail-append splice: allocate the new nodes array once via concat.
+  if (ops.length === 1) {
+    const rawOp = ops[0] as unknown
+    if (isPlainObject(rawOp) && rawOp.op === "splice") {
+      const op = rawOp as Extract<AnswerChangeOp, { op: "splice" }>
+      if (
+        op.at === snapshot.nodes.length &&
+        op.remove === 0 &&
+        Array.isArray(op.nodes)
+      ) {
+        for (let i = 0; i < op.nodes.length; i++) validateNode(op.nodes[i], i)
+        return {
+          v: ANSWER_CHANGE_VERSION,
+          revision: to,
+          finished: finished !== undefined ? finished : snapshot.finished,
+          withheld: withheld !== undefined ? withheld : snapshot.withheld,
+          nodes: op.nodes.length === 0 ? snapshot.nodes : snapshot.nodes.concat(op.nodes),
+        }
+      }
     }
   }
 

@@ -114,6 +114,137 @@ private func validateNode(_ node: AnswerNode, at index: Int) throws {
   }
 }
 
+private enum ChildBlockKind {
+  case runs, list, table
+}
+
+private func validateChildrenOp(
+  node: AnswerNode, keep: Int, add: AnswerChildren, newMarks: [AnswerItemMark]
+) throws -> ChildBlockKind {
+  switch node.block {
+  case .paragraph(let runs), .heading(_, let runs), .quote(let runs):
+    if !newMarks.isEmpty {
+      throw invalid("children marks is only allowed on list nodes")
+    }
+    guard case .runs(let addedRuns) = add else {
+      throw invalid("children add type does not match run-bearing block")
+    }
+    if keep > runs.count {
+      throw invalid("children keep \(keep) out of range (length \(runs.count))")
+    }
+    if keep + addedRuns.count == 0 {
+      throw invalid("Block cannot become empty")
+    }
+    return .runs
+
+  case .list(_, let items):
+    guard case .items(let addedItems) = add else {
+      throw invalid("children add type does not match list block")
+    }
+    if keep > items.count || keep > node.marks.count {
+      throw invalid("children keep \(keep) out of range (length \(items.count))")
+    }
+    if newMarks.count != addedItems.count {
+      throw invalid("children on list requires marks matching add length")
+    }
+    if keep + addedItems.count == 0 {
+      throw invalid("List block cannot become empty")
+    }
+    for item in addedItems {
+      if item.isEmpty { throw invalid("List item cannot be empty") }
+    }
+    for mark in newMarks { try validateMark(mark) }
+    return .list
+
+  case .table(_, let rows):
+    if !newMarks.isEmpty {
+      throw invalid("children marks is only allowed on list nodes")
+    }
+    switch add {
+    case .rows(let addedRows):
+      for row in addedRows {
+        for cell in row {
+          if cell.isEmpty { throw invalid("Table cell cannot be empty") }
+        }
+      }
+    case .runs(let emptyRuns) where emptyRuns.isEmpty:
+      // JSON encodes empty add as `[]` with no child tag; accept empty truncation on tables.
+      break
+    default:
+      throw invalid("children add type does not match table block")
+    }
+    if keep > rows.count {
+      throw invalid("children keep \(keep) out of range (length \(rows.count))")
+    }
+    return .table
+
+  default:
+    throw invalid("children op is not supported on this block type")
+  }
+}
+
+private func validateRunTextOp(block: AnswerBlock, run: Int, keep: Int) throws -> String.Index? {
+  if run < 0 {
+    throw invalid("text run \(run) must be non-negative")
+  }
+  switch block {
+  case .paragraph(let runs), .heading(_, let runs), .quote(let runs):
+    if run >= runs.count {
+      throw invalid("text run \(run) out of range (length \(runs.count))")
+    }
+    return try utf16CutIndex(in: runs[run].text, keep: keep)
+  default:
+    throw invalid("text op with run requires paragraph, heading, or quote")
+  }
+}
+
+private func validateCodeTextOp(block: AnswerBlock, keep: Int) throws -> String.Index? {
+  guard case .code(let currentText, _) = block else {
+    throw invalid("text op without run requires code block")
+  }
+  return try utf16CutIndex(in: currentText, keep: keep)
+}
+
+private func takeRuns(_ slot: inout AnswerBlock) -> (kind: Int, runs: [AnswerRun]) {
+  var block = AnswerBlock.divider
+  swap(&slot, &block)
+  switch block {
+  case .paragraph(let runs): return (0, runs)
+  case .heading(let level, let runs): return (level, runs)
+  case .quote(let runs): return (4, runs)
+  default: fatalError("validated above")
+  }
+}
+
+private func putRuns(_ slot: inout AnswerBlock, kind: Int, runs: [AnswerRun]) {
+  switch kind {
+  case 0: slot = .paragraph(runs: runs)
+  case 1...3: slot = .heading(level: kind, runs: runs)
+  default: slot = .quote(runs: runs)
+  }
+}
+
+private func takeList(_ slot: inout AnswerBlock) -> (ordered: Bool, items: [[AnswerRun]]) {
+  var block = AnswerBlock.divider
+  swap(&slot, &block)
+  guard case .list(let ordered, let items) = block else { fatalError("validated above") }
+  return (ordered, items)
+}
+
+private func takeTable(_ slot: inout AnswerBlock) -> (header: [[AnswerRun]], rows: [[[AnswerRun]]]) {
+  var block = AnswerBlock.divider
+  swap(&slot, &block)
+  guard case .table(let header, let rows) = block else { fatalError("validated above") }
+  return (header, rows)
+}
+
+private func takeCode(_ slot: inout AnswerBlock) -> (text: String, lang: String?) {
+  var block = AnswerBlock.divider
+  swap(&slot, &block)
+  guard case .code(let text, let lang) = block else { fatalError("validated above") }
+  return (text, lang)
+}
+
 /// Validates a UTF-16 cut offset and returns the scalar-aligned index when `keep < utf16.count`,
 /// or `nil` when `keep == utf16.count` (pure append).
 private func utf16CutIndex(in text: String, keep: Int) throws -> String.Index? {
@@ -267,106 +398,25 @@ extension AnswerSnapshot {
     at: Int, keep: Int, add: AnswerChildren, newMarks: [AnswerItemMark],
     trackUndo: Bool, undo: inout [UndoEntry]
   ) throws {
-    // Validate against current block before taking payload out so errors never require reassembly.
-    switch nodes[at].block {
-    case .paragraph(let runs), .heading(_, let runs), .quote(let runs):
-      if !newMarks.isEmpty {
-        throw invalid("children marks is only allowed on list nodes")
-      }
-      guard case .runs(let addedRuns) = add else {
-        throw invalid("children add type does not match run-bearing block")
-      }
-      if keep > runs.count {
-        throw invalid("children keep \(keep) out of range (length \(runs.count))")
-      }
-      if keep + addedRuns.count == 0 {
-        throw invalid("Block cannot become empty")
-      }
+    // Validate in a separate call so no borrow/retain on nodes[at].block survives into mutation.
+    let blockKind = try validateChildrenOp(
+      node: nodes[at], keep: keep, add: add, newMarks: newMarks)
 
-    case .list(_, let items):
-      guard case .items(let addedItems) = add else {
-        throw invalid("children add type does not match list block")
-      }
-      if keep > items.count || keep > nodes[at].marks.count {
-        throw invalid("children keep \(keep) out of range (length \(items.count))")
-      }
-      if newMarks.count != addedItems.count {
-        throw invalid("children on list requires marks matching add length")
-      }
-      if keep + addedItems.count == 0 {
-        throw invalid("List block cannot become empty")
-      }
-      for item in addedItems {
-        if item.isEmpty { throw invalid("List item cannot be empty") }
-      }
-      for mark in newMarks { try validateMark(mark) }
-
-    case .table(_, let rows):
-      if !newMarks.isEmpty {
-        throw invalid("children marks is only allowed on list nodes")
-      }
-      switch add {
-      case .rows(let addedRows):
-        for row in addedRows {
-          for cell in row {
-            if cell.isEmpty { throw invalid("Table cell cannot be empty") }
-          }
-        }
-      case .runs(let emptyRuns) where emptyRuns.isEmpty:
-        // JSON encodes empty add as `[]` with no child tag; accept empty truncation on tables.
-        break
-      default:
-        throw invalid("children add type does not match table block")
-      }
-      if keep > rows.count {
-        throw invalid("children keep \(keep) out of range (length \(rows.count))")
-      }
-
-    default:
-      throw invalid("children op is not supported on this block type")
-    }
-
-    // Extract payload out of the enum so Copy-on-Write sees refcount 1.
-    var block = AnswerBlock.divider
-    swap(&nodes[at].block, &block)
-
-    switch block {
-    case .paragraph(var runs):
-      block = .divider
+    switch blockKind {
+    case .runs:
       guard case .runs(let addedRuns) = add else { fatalError("validated above") }
+      var (kind, runs) = takeRuns(&nodes[at].block)
       if trackUndo {
         let removed = keep < runs.count ? Array(runs[keep...]) : []
         undo.append(.childrenRuns(at: at, added: addedRuns.count, removed: removed))
       }
       if keep < runs.count { runs.removeSubrange(keep...) }
       runs.append(contentsOf: addedRuns)
-      nodes[at].block = .paragraph(runs: runs)
+      putRuns(&nodes[at].block, kind: kind, runs: runs)
 
-    case .heading(let level, var runs):
-      block = .divider
-      guard case .runs(let addedRuns) = add else { fatalError("validated above") }
-      if trackUndo {
-        let removed = keep < runs.count ? Array(runs[keep...]) : []
-        undo.append(.childrenRuns(at: at, added: addedRuns.count, removed: removed))
-      }
-      if keep < runs.count { runs.removeSubrange(keep...) }
-      runs.append(contentsOf: addedRuns)
-      nodes[at].block = .heading(level: level, runs: runs)
-
-    case .quote(var runs):
-      block = .divider
-      guard case .runs(let addedRuns) = add else { fatalError("validated above") }
-      if trackUndo {
-        let removed = keep < runs.count ? Array(runs[keep...]) : []
-        undo.append(.childrenRuns(at: at, added: addedRuns.count, removed: removed))
-      }
-      if keep < runs.count { runs.removeSubrange(keep...) }
-      runs.append(contentsOf: addedRuns)
-      nodes[at].block = .quote(runs: runs)
-
-    case .list(let ordered, var items):
-      block = .divider
+    case .list:
       guard case .items(let addedItems) = add else { fatalError("validated above") }
+      var (ordered, items) = takeList(&nodes[at].block)
       if trackUndo {
         let removedItems = keep < items.count ? Array(items[keep...]) : []
         let removedMarks = keep < nodes[at].marks.count ? Array(nodes[at].marks[keep...]) : []
@@ -381,14 +431,14 @@ extension AnswerSnapshot {
       nodes[at].marks.append(contentsOf: newMarks)
       nodes[at].block = .list(ordered: ordered, items: items)
 
-    case .table(let header, var rows):
-      block = .divider
+    case .table:
       let addedRows: [[[AnswerRun]]]
       if case .rows(let r) = add {
         addedRows = r
       } else {
         addedRows = []
       }
+      var (header, rows) = takeTable(&nodes[at].block)
       if trackUndo {
         let removed = keep < rows.count ? Array(rows[keep...]) : []
         undo.append(.childrenRows(at: at, added: addedRows.count, removed: removed))
@@ -396,9 +446,6 @@ extension AnswerSnapshot {
       if keep < rows.count { rows.removeSubrange(keep...) }
       if !addedRows.isEmpty { rows.append(contentsOf: addedRows) }
       nodes[at].block = .table(header: header, rows: rows)
-
-    default:
-      fatalError("validated above")
     }
   }
 
@@ -406,54 +453,15 @@ extension AnswerSnapshot {
     at: Int, run: Int?, keep: Int, add: String, trackUndo: Bool, undo: inout [UndoEntry]
   ) throws {
     if let run {
-      if run < 0 {
-        throw invalid("text run \(run) must be non-negative")
-      }
-      let cutIndex: String.Index?
-      switch nodes[at].block {
-      case .paragraph(let runs), .heading(_, let runs), .quote(let runs):
-        if run >= runs.count {
-          throw invalid("text run \(run) out of range (length \(runs.count))")
-        }
-        cutIndex = try utf16CutIndex(in: runs[run].text, keep: keep)
-      default:
-        throw invalid("text op with run requires paragraph, heading, or quote")
-      }
-
-      var block = AnswerBlock.divider
-      swap(&nodes[at].block, &block)
-      switch block {
-      case .paragraph(var runs):
-        block = .divider
-        if trackUndo { undo.append(.textRun(at: at, run: run, oldText: runs[run].text)) }
-        if let cutIndex { runs[run].text.removeSubrange(cutIndex...) }
-        if !add.isEmpty { runs[run].text.append(add) }
-        nodes[at].block = .paragraph(runs: runs)
-      case .heading(let level, var runs):
-        block = .divider
-        if trackUndo { undo.append(.textRun(at: at, run: run, oldText: runs[run].text)) }
-        if let cutIndex { runs[run].text.removeSubrange(cutIndex...) }
-        if !add.isEmpty { runs[run].text.append(add) }
-        nodes[at].block = .heading(level: level, runs: runs)
-      case .quote(var runs):
-        block = .divider
-        if trackUndo { undo.append(.textRun(at: at, run: run, oldText: runs[run].text)) }
-        if let cutIndex { runs[run].text.removeSubrange(cutIndex...) }
-        if !add.isEmpty { runs[run].text.append(add) }
-        nodes[at].block = .quote(runs: runs)
-      default:
-        fatalError("validated above")
-      }
+      let cutIndex = try validateRunTextOp(block: nodes[at].block, run: run, keep: keep)
+      var (kind, runs) = takeRuns(&nodes[at].block)
+      if trackUndo { undo.append(.textRun(at: at, run: run, oldText: runs[run].text)) }
+      if let cutIndex { runs[run].text.removeSubrange(cutIndex...) }
+      if !add.isEmpty { runs[run].text.append(add) }
+      putRuns(&nodes[at].block, kind: kind, runs: runs)
     } else {
-      guard case .code(let currentText, _) = nodes[at].block else {
-        throw invalid("text op without run requires code block")
-      }
-      let cutIndex = try utf16CutIndex(in: currentText, keep: keep)
-
-      var block = AnswerBlock.divider
-      swap(&nodes[at].block, &block)
-      guard case .code(var text, let lang) = block else { fatalError("validated above") }
-      block = .divider
+      let cutIndex = try validateCodeTextOp(block: nodes[at].block, keep: keep)
+      var (text, lang) = takeCode(&nodes[at].block)
       let removedTail = (trackUndo && cutIndex != nil) ? String(text[cutIndex!...]) : ""
       if let cutIndex { text.removeSubrange(cutIndex...) }
       if !add.isEmpty { text.append(add) }
@@ -471,92 +479,42 @@ extension AnswerSnapshot {
         nodes.replaceSubrange(at..<(at + inserted), with: removed)
 
       case .childrenRuns(let at, let added, let removed):
-        var block = AnswerBlock.divider
-        swap(&nodes[at].block, &block)
-        switch block {
-        case .paragraph(var runs):
-          block = .divider
-          if added > 0 { runs.removeLast(added) }
-          if !removed.isEmpty { runs.append(contentsOf: removed) }
-          nodes[at].block = .paragraph(runs: runs)
-        case .heading(let level, var runs):
-          block = .divider
-          if added > 0 { runs.removeLast(added) }
-          if !removed.isEmpty { runs.append(contentsOf: removed) }
-          nodes[at].block = .heading(level: level, runs: runs)
-        case .quote(var runs):
-          block = .divider
-          if added > 0 { runs.removeLast(added) }
-          if !removed.isEmpty { runs.append(contentsOf: removed) }
-          nodes[at].block = .quote(runs: runs)
-        default:
-          nodes[at].block = block
-        }
+        var (kind, runs) = takeRuns(&nodes[at].block)
+        if added > 0 { runs.removeLast(added) }
+        if !removed.isEmpty { runs.append(contentsOf: removed) }
+        putRuns(&nodes[at].block, kind: kind, runs: runs)
 
       case .childrenItems(let at, let added, let removedItems, let removedMarks):
-        var block = AnswerBlock.divider
-        swap(&nodes[at].block, &block)
-        if case .list(let ordered, var items) = block {
-          block = .divider
-          if added > 0 {
-            items.removeLast(added)
-            nodes[at].marks.removeLast(added)
-          }
-          if !removedItems.isEmpty {
-            items.append(contentsOf: removedItems)
-            nodes[at].marks.append(contentsOf: removedMarks)
-          }
-          nodes[at].block = .list(ordered: ordered, items: items)
-        } else {
-          nodes[at].block = block
+        var (ordered, items) = takeList(&nodes[at].block)
+        if added > 0 {
+          items.removeLast(added)
+          nodes[at].marks.removeLast(added)
         }
+        if !removedItems.isEmpty {
+          items.append(contentsOf: removedItems)
+          nodes[at].marks.append(contentsOf: removedMarks)
+        }
+        nodes[at].block = .list(ordered: ordered, items: items)
 
       case .childrenRows(let at, let added, let removed):
-        var block = AnswerBlock.divider
-        swap(&nodes[at].block, &block)
-        if case .table(let header, var rows) = block {
-          block = .divider
-          if added > 0 { rows.removeLast(added) }
-          if !removed.isEmpty { rows.append(contentsOf: removed) }
-          nodes[at].block = .table(header: header, rows: rows)
-        } else {
-          nodes[at].block = block
-        }
+        var (header, rows) = takeTable(&nodes[at].block)
+        if added > 0 { rows.removeLast(added) }
+        if !removed.isEmpty { rows.append(contentsOf: removed) }
+        nodes[at].block = .table(header: header, rows: rows)
 
       case .textCode(let at, let addedUTF8Count, let removedTail):
-        var block = AnswerBlock.divider
-        swap(&nodes[at].block, &block)
-        if case .code(var text, let lang) = block {
-          block = .divider
-          if addedUTF8Count > 0 {
-            let cut = text.utf8.index(text.utf8.endIndex, offsetBy: -addedUTF8Count)
-            text.removeSubrange(cut...)
-          }
-          if !removedTail.isEmpty { text.append(removedTail) }
-          nodes[at].block = .code(text: text, lang: lang)
-        } else {
-          nodes[at].block = block
+        var (text, lang) = takeCode(&nodes[at].block)
+        if addedUTF8Count > 0 {
+          let cut = text.utf8.index(text.utf8.endIndex, offsetBy: -addedUTF8Count)
+          text.removeSubrange(cut...)
         }
+        if !removedTail.isEmpty { text.append(removedTail) }
+        nodes[at].block = .code(text: text, lang: lang)
 
       case .textRun(let at, let run, let oldText):
-        var block = AnswerBlock.divider
-        swap(&nodes[at].block, &block)
-        switch block {
-        case .paragraph(var runs):
-          block = .divider
-          runs[run].text = oldText
-          nodes[at].block = .paragraph(runs: runs)
-        case .heading(let level, var runs):
-          block = .divider
-          runs[run].text = oldText
-          nodes[at].block = .heading(level: level, runs: runs)
-        case .quote(var runs):
-          block = .divider
-          runs[run].text = oldText
-          nodes[at].block = .quote(runs: runs)
-        default:
-          nodes[at].block = block
-        }
+        var (kind, runs) = takeRuns(&nodes[at].block)
+        runs[run].text = oldText
+        putRuns(&nodes[at].block, kind: kind, runs: runs)
 
       case .settle(let indices):
         for i in indices { nodes[i].settled = false }
