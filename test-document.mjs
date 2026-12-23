@@ -260,6 +260,20 @@ test("a rewrite reads only the changed part and keeps the keys and objects of th
   }
 })
 
+test("a table row that starts with backticks does not confuse the hold rule after an edit", () => {
+  const table = "| A | B |\n|--|--|\n| 1 | 2 |\n````|--|--|\n\n"
+  for (const [before, after] of [[table + "- - - - x", table + "- - -"], [table + "- one\n\n- two\n- ", table.replace("````", "x") + "- one\n\n- two\n- "],
+    [table.replace("````", "x") + "- one\n\n- two\n- ", table + "- one\n\n- two\n- "], ["> x\n> a|b\n--|--\n> c|d\n--|-- x", "> x\n> a|b\n--|--\n> c|d\n--|"]]) {
+    const { document, take } = follow()
+    for (const text of [before, after, before + "\n", after]) {
+      take(document.sync(text))
+      const { withheld, nodes } = plain(document.snapshot())
+      assert.deepEqual({ withheld, nodes: nodes.map(({ key, ...node }) => node) }, { withheld, nodes: oracle(text, false).nodes.map(({ key, ...node }) => node) }, JSON.stringify(text))
+      assert.equal(document.stats().held, text.length - shownLength(text))
+    }
+  }
+})
+
 test("a call that throws changes nothing, and the same call can be made again", () => {
   let failing = false, seenIds = []
   const { document, take } = follow({

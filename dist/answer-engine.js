@@ -1956,6 +1956,10 @@ function advanceHold(before, input) {
     hold.shown = end;
     return { hold, visible };
 }
+const holdAt = (from, text, offset) => offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset)).hold, offset } : from;
+// Inside a fence, a formula or a table nobody reads `pipe`.
+const sameHold = (a, b) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
+    (a.width > 0 || a.math || a.table || (a.pipe === b.pipe && a.header < 0 === b.header < 0));
 export const newState = (g) => ({
     all: newText(), hold: provisional(g) ? newHold(0) : undefined, start: 0, line: 1, region: "", cache: undefined,
     count: 0, v1: { count: 0, end: 0 }, boundaries: { offsets: [], counts: [], withheld: [], size: 0 }, withheld: 0, openWithheld: 0,
@@ -2169,8 +2173,11 @@ export function rewrite(old, text, g) {
     if (g.ranges)
         for (let i = text.indexOf("\n"); i >= 0 && i < start; i = text.indexOf("\n", i + 1))
             line++;
+    // The hold state here, in the new and in the old text. Both follow the search for the place where the old blocks go on.
+    let newHeld = old.hold && holdAt({ hold: newHold(0), offset: 0 }, text, start);
+    let oldHeld = newHeld;
     let state = {
-        ...newState(g), all: newText(text.slice(0, start)), hold: old.hold && newHold(start), start, line, count: kept,
+        ...newState(g), all: newText(text.slice(0, start)), hold: newHeld && { ...newHeld.hold, shown: start, held: "" }, start, line, count: kept,
         v1: lastV1 ? { count: counts[lastV1 - 1] >> 1, end: offsets[lastV1 - 1] } : { count: 0, end: 0 },
         boundaries: { offsets: offsets.slice(0, known), counts: counts.slice(0, known), withheld: withheld.slice(0, known), size: known },
         withheld: known && g.document ? withheld[known - 1] : 0,
@@ -2191,11 +2198,17 @@ export function rewrite(old, text, g) {
             else
                 high = middle;
         }
-        if (was === 0)
-            resume = 0;
-        else if (low < size && offsets[low] === was)
-            resume = low + 1;
-        return resume >= 0;
+        if (was !== 0 && (low === size || offsets[low] !== was))
+            return false;
+        if (newHeld && oldHeld) {
+            // The first line after the boundary decides what the line before it still means.
+            newHeld = holdAt(newHeld, text, text.indexOf("\n", offset) + 1 || offset);
+            oldHeld = holdAt(oldHeld, before, before.indexOf("\n", was) + 1 || was);
+            if (!sameHold(newHeld.hold, oldHeld.hold))
+                return false;
+        }
+        resume = was === 0 ? 0 : low + 1;
+        return true;
     };
     const out = reading();
     let finals = 0;

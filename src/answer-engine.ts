@@ -1989,6 +1989,16 @@ function advanceHold(before: Hold, input: string): { hold: Hold; visible: string
   return { hold, visible }
 }
 
+/** The hold state at the start of a line, read from `from` on. The rule and the grammar can see a line in two ways, for example
+ * a table row that starts with backticks, so a boundary of the grammar says nothing about this state. */
+type HoldAt = { hold: Hold; offset: number }
+const holdAt = (from: HoldAt, text: string, offset: number): HoldAt =>
+  offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset)).hold, offset } : from
+
+// Inside a fence, a formula or a table nobody reads `pipe`.
+const sameHold = (a: Hold, b: Hold) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
+  (a.width > 0 || a.math || a.table || (a.pipe === b.pipe && a.header < 0 === b.header < 0))
+
 // ---- The engine ----
 
 // One record for each settled boundary: offset, blocks before it (doubled, plus 1 when 0.1.0 counts the boundary)
@@ -2230,8 +2240,11 @@ export function rewrite(old: State, text: string, g: Grammar): Rewrite {
   const kept = known ? counts[known - 1] >> 1 : 0
   let line = 1
   if (g.ranges) for (let i = text.indexOf("\n"); i >= 0 && i < start; i = text.indexOf("\n", i + 1)) line++
+  // The hold state here, in the new and in the old text. Both follow the search for the place where the old blocks go on.
+  let newHeld: HoldAt | undefined = old.hold && holdAt({ hold: newHold(0), offset: 0 }, text, start)
+  let oldHeld = newHeld
   let state: State = {
-    ...newState(g), all: newText(text.slice(0, start)), hold: old.hold && newHold(start), start, line, count: kept,
+    ...newState(g), all: newText(text.slice(0, start)), hold: newHeld && { ...newHeld.hold, shown: start, held: "" }, start, line, count: kept,
     v1: lastV1 ? { count: counts[lastV1 - 1] >> 1, end: offsets[lastV1 - 1] } : { count: 0, end: 0 },
     boundaries: { offsets: offsets.slice(0, known), counts: counts.slice(0, known), withheld: withheld.slice(0, known), size: known },
     withheld: known && g.document ? withheld[known - 1] : 0,
@@ -2250,9 +2263,15 @@ export function rewrite(old: State, text: string, g: Grammar): Rewrite {
       if (offsets[middle] < was) low = middle + 1
       else high = middle
     }
-    if (was === 0) resume = 0
-    else if (low < size && offsets[low] === was) resume = low + 1
-    return resume >= 0
+    if (was !== 0 && (low === size || offsets[low] !== was)) return false
+    if (newHeld && oldHeld) {
+      // The first line after the boundary decides what the line before it still means.
+      newHeld = holdAt(newHeld, text, text.indexOf("\n", offset) + 1 || offset)
+      oldHeld = holdAt(oldHeld, before, before.indexOf("\n", was) + 1 || was)
+      if (!sameHold(newHeld.hold, oldHeld.hold)) return false
+    }
+    resume = was === 0 ? 0 : low + 1
+    return true
   }
 
   const out = reading()
