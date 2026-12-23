@@ -69,15 +69,35 @@ function matchInlineMath(text: string): { source: string; display: boolean } | n
   if (len < 5) return null
   const u0 = text.charCodeAt(0)
   const u1 = text.charCodeAt(1)
-  const last = text.charCodeAt(len - 1)
-  if (u0 === 36 && u1 === 36 && text.charCodeAt(len - 2) === 36 && last === 36) {
-    return { source: text.slice(2, len - 2), display: true }
+  if (u0 === 36 && u1 === 36) {
+    if (text.charCodeAt(len - 2) !== 36 || text.charCodeAt(len - 1) !== 36) return null
+    for (let i = 2; i + 1 < len; ) {
+      const u = text.charCodeAt(i)
+      if (u === 92) {
+        i += 2
+        continue
+      }
+      if (u === 36 && text.charCodeAt(i + 1) === 36) {
+        return i > 2 && i === len - 2 ? { source: text.slice(2, len - 2), display: true } : null
+      }
+      i++
+    }
+    return null
   }
-  if (u0 === 92 && ((u1 === 91 && last === 93) || (u1 === 40 && last === 41))) {
-    let k = len - 2
-    while (k >= 2 && text.charCodeAt(k) === 92) k--
-    if (((len - 2 - k) & 1) === 1) {
-      return { source: text.slice(2, len - 2), display: u1 === 91 }
+  if (u0 === 92 && (u1 === 91 || u1 === 40)) {
+    const close = u1 === 91 ? 93 : 41
+    if (text.charCodeAt(len - 2) !== 92 || text.charCodeAt(len - 1) !== close) return null
+    for (let i = 2; i + 1 < len; ) {
+      if (text.charCodeAt(i) === 92) {
+        if (text.charCodeAt(i + 1) === close) {
+          return i > 2 && i === len - 2
+            ? { source: text.slice(2, len - 2), display: u1 === 91 }
+            : null
+        }
+        i += 2
+        continue
+      }
+      i++
     }
   }
   return null

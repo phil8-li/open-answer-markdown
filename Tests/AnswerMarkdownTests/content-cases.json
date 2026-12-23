@@ -2633,5 +2633,248 @@
       2,
       0
     ]
+  },
+  {
+    "name": "inline-math-two-dollar-formulas-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$a$$ and $$b$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$a$$ and $$b$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-two-paren-formulas-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\(a\\) and \\(b\\)"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\(a\\) and \\(b\\)"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-two-bracket-formulas-preserves-citation",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[x\\] was shown in [1], and so was \\[y\\]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\[x\\] was shown in "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": ", and so was \\[y\\]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-prose-between-dollars-preserves-citation",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$5 to $$6 per unit [2], or 7$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$5 to $$6 per unit "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "2",
+        "run": {
+          "text": "[2]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": ", or 7$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-empty-bracket-then-formula-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[\\] and \\[y\\]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\[\\] and \\[y\\]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-escaped-dollar-closer-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x\\$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$x\\$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-double-backslash-before-dollar-closer",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x\\\\$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "x\\\\",
+        "display": true,
+        "run": {
+          "text": "$$x\\\\$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-escaped-dollar-then-closer",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x\\$$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "x\\$",
+        "display": true,
+        "run": {
+          "text": "$$x\\$$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "diff-near-miss-headers-stay-context",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "index.html\ndifferent\n@name"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": " ",
+          "text": "index.html"
+        },
+        {
+          "sign": " ",
+          "text": "different"
+        },
+        {
+          "sign": " ",
+          "text": "@name"
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-empty-middle-note",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: a [^2]: [^3]: c"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "id": "2",
+          "runs": [
+            {
+              "text": ""
+            }
+          ]
+        },
+        {
+          "id": "3",
+          "runs": [
+            {
+              "text": "c"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "embed-media-control-char-null",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: e-1\nkind: ui.card\ntitle: Card\nmedia: image/\u0007png"
+    },
+    "expected": null
   }
 ]

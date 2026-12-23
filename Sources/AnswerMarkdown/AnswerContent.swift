@@ -166,15 +166,37 @@ private func matchInlineMath(_ units: [UInt16]) -> (source: String, display: Boo
   if len < 5 { return nil }
   let u0 = units[0]
   let u1 = units[1]
-  let last = units[len - 1]
-  if u0 == 0x0024 && u1 == 0x0024 && units[len - 2] == 0x0024 && last == 0x0024 {
-    return (decodeUnits(units, 2, len - 2), true)
+  if u0 == 0x0024 && u1 == 0x0024 {
+    if units[len - 2] != 0x0024 || units[len - 1] != 0x0024 { return nil }
+    var i = 2
+    while i + 1 < len {
+      let u = units[i]
+      if u == 0x005C {
+        i += 2
+        continue
+      }
+      if u == 0x0024 && units[i + 1] == 0x0024 {
+        return i > 2 && i == len - 2 ? (decodeUnits(units, 2, len - 2), true) : nil
+      }
+      i += 1
+    }
+    return nil
   }
-  if u0 == 0x005C && ((u1 == 0x005B && last == 0x005D) || (u1 == 0x0028 && last == 0x0029)) {
-    var k = len - 2
-    while k >= 2 && units[k] == 0x005C { k -= 1 }
-    if ((len - 2 - k) & 1) == 1 {
-      return (decodeUnits(units, 2, len - 2), u1 == 0x005B)
+  if u0 == 0x005C && (u1 == 0x005B || u1 == 0x0028) {
+    let close: UInt16 = u1 == 0x005B ? 0x005D : 0x0029
+    if units[len - 2] != 0x005C || units[len - 1] != close { return nil }
+    var i = 2
+    while i + 1 < len {
+      if units[i] == 0x005C {
+        if units[i + 1] == close {
+          return i > 2 && i == len - 2
+            ? (decodeUnits(units, 2, len - 2), u1 == 0x005B)
+            : nil
+        }
+        i += 2
+        continue
+      }
+      i += 1
     }
   }
   return nil
@@ -342,70 +364,81 @@ private func readFootnotes(_ runs: [AnswerRun]) -> AnswerContent? {
   return .footnotes(notes: notes)
 }
 
-private let prefixAtAt: [UInt16] = [0x0040, 0x0040]
-private let prefixDiff: [UInt16] = [0x0064, 0x0069, 0x0066, 0x0066, 0x0020]
-private let prefixIndex: [UInt16] = [0x0069, 0x006E, 0x0064, 0x0065, 0x0078, 0x0020]
-private let prefixDash3: [UInt16] = [0x002D, 0x002D, 0x002D, 0x0020]
-private let prefixPlus3: [UInt16] = [0x002B, 0x002B, 0x002B, 0x0020]
-
-private func startsWithAt(
-  _ units: [UInt16], _ start: Int, _ end: Int, _ prefix: [UInt16]
-) -> Bool {
-  if end - start < prefix.count { return false }
-  for i in 0..<prefix.count {
-    if units[start + i] != prefix[i] { return false }
-  }
-  return true
-}
-
 private func readDiff(_ text: String) -> AnswerContent {
-  let units = Array(text.utf16)
-  if units.isEmpty { return .diff(lines: []) }
-  var starts: [Int] = []
-  var ends: [Int] = []
-  var pos = 0
-  let len = units.count
-  while true {
-    var nl = pos
-    while nl < len && units[nl] != 0x000A { nl += 1 }
-    let end = nl > pos && units[nl - 1] == 0x000D ? nl - 1 : nl
-    starts.append(pos)
-    ends.append(end)
-    if nl == len { break }
-    pos = nl + 1
-  }
-  let count = starts.count
-  var lines: [AnswerDiffLine] = []
-  lines.reserveCapacity(count)
-  for i in 0..<count {
-    let s = starts[i]
-    let e = ends[i]
-    let isHeader =
-      startsWithAt(units, s, e, prefixAtAt)
-      || startsWithAt(units, s, e, prefixDiff)
-      || startsWithAt(units, s, e, prefixIndex)
-      || (startsWithAt(units, s, e, prefixDash3) && i + 1 < count
-        && startsWithAt(units, starts[i + 1], ends[i + 1], prefixPlus3))
-      || (startsWithAt(units, s, e, prefixPlus3) && i > 0
-        && startsWithAt(units, starts[i - 1], ends[i - 1], prefixDash3))
-    if isHeader {
-      lines.append(AnswerDiffLine(sign: "@", text: decodeUnits(units, s, e)))
-    } else if e > s {
-      let first = units[s]
-      if first == 0x002B {
-        lines.append(AnswerDiffLine(sign: "+", text: decodeUnits(units, s + 1, e)))
-      } else if first == 0x002D {
-        lines.append(AnswerDiffLine(sign: "-", text: decodeUnits(units, s + 1, e)))
-      } else if first == 0x0020 {
-        lines.append(AnswerDiffLine(sign: " ", text: decodeUnits(units, s + 1, e)))
-      } else {
-        lines.append(AnswerDiffLine(sign: " ", text: decodeUnits(units, s, e)))
-      }
-    } else {
-      lines.append(AnswerDiffLine(sign: " ", text: ""))
+  if text.isEmpty { return .diff(lines: []) }
+  var copy = text
+  return copy.withUTF8 { buf in
+    let len = buf.count
+    var starts: [Int] = []
+    var ends: [Int] = []
+    var pos = 0
+    while true {
+      var nl = pos
+      while nl < len && buf[nl] != 0x0A { nl += 1 }
+      let end = nl > pos && buf[nl - 1] == 0x0D ? nl - 1 : nl
+      starts.append(pos)
+      ends.append(end)
+      if nl == len { break }
+      pos = nl + 1
     }
+    let count = starts.count
+    var lines: [AnswerDiffLine] = []
+    lines.reserveCapacity(count)
+    for i in 0..<count {
+      let s = starts[i]
+      let e = ends[i]
+      if e == s {
+        lines.append(AnswerDiffLine(sign: " ", text: ""))
+        continue
+      }
+      let first = buf[s]
+      let lineLen = e - s
+      if first == 0x2B {
+        if lineLen >= 4 && buf[s + 1] == 0x2B && buf[s + 2] == 0x2B && buf[s + 3] == 0x20
+          && i > 0
+        {
+          let ps = starts[i - 1]
+          let pe = ends[i - 1]
+          if pe - ps >= 4 && buf[ps] == 0x2D && buf[ps + 1] == 0x2D && buf[ps + 2] == 0x2D
+            && buf[ps + 3] == 0x20
+          {
+            lines.append(AnswerDiffLine(sign: "@", text: String(decoding: buf[s..<e], as: UTF8.self)))
+            continue
+          }
+        }
+        lines.append(
+          AnswerDiffLine(sign: "+", text: String(decoding: buf[(s + 1)..<e], as: UTF8.self)))
+      } else if first == 0x2D {
+        if lineLen >= 4 && buf[s + 1] == 0x2D && buf[s + 2] == 0x2D && buf[s + 3] == 0x20
+          && i + 1 < count
+        {
+          let ns = starts[i + 1]
+          let ne = ends[i + 1]
+          if ne - ns >= 4 && buf[ns] == 0x2B && buf[ns + 1] == 0x2B && buf[ns + 2] == 0x2B
+            && buf[ns + 3] == 0x20
+          {
+            lines.append(AnswerDiffLine(sign: "@", text: String(decoding: buf[s..<e], as: UTF8.self)))
+            continue
+          }
+        }
+        lines.append(
+          AnswerDiffLine(sign: "-", text: String(decoding: buf[(s + 1)..<e], as: UTF8.self)))
+      } else if first == 0x20 {
+        lines.append(
+          AnswerDiffLine(sign: " ", text: String(decoding: buf[(s + 1)..<e], as: UTF8.self)))
+      } else if (first == 0x40 && lineLen >= 2 && buf[s + 1] == 0x40)
+        || (first == 0x64 && lineLen >= 5 && buf[s + 1] == 0x69 && buf[s + 2] == 0x66
+          && buf[s + 3] == 0x66 && buf[s + 4] == 0x20)
+        || (first == 0x69 && lineLen >= 6 && buf[s + 1] == 0x6E && buf[s + 2] == 0x64
+          && buf[s + 3] == 0x65 && buf[s + 4] == 0x78 && buf[s + 5] == 0x20)
+      {
+        lines.append(AnswerDiffLine(sign: "@", text: String(decoding: buf[s..<e], as: UTF8.self)))
+      } else {
+        lines.append(AnswerDiffLine(sign: " ", text: String(decoding: buf[s..<e], as: UTF8.self)))
+      }
+    }
+    return .diff(lines: lines)
   }
-  return .diff(lines: lines)
 }
 
 private func readEmbed(_ text: String) -> AnswerContent? {

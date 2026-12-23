@@ -138,6 +138,28 @@ test("readAnswerInline is lossless and pure across 5,000 generated documents", (
   }
 })
 
+test("readAnswerInline does not merge two formulas in one v1 paragraph", () => {
+  const cases = [
+    ["$$a$$ and $$b$$", []],
+    ["\\(a\\) and \\(b\\)", []],
+    ["\\[x\\] was shown in [1], and so was \\[y\\]", ["1"]],
+    ["$$5 to $$6 per unit [2], or 7$$", ["2"]],
+  ]
+  for (const [text, expectedCitationIds] of cases) {
+    const [block] = parseAnswerMarkdown(text)
+    assert.equal(block.type, "p")
+    const items = readAnswerInline(block.runs)
+    assert.equal(
+      items.some((item) => item.kind === "math"),
+      false,
+      `unexpected math item for ${JSON.stringify(text)}: ${JSON.stringify(items)}`,
+    )
+    const citationIds = items.filter((item) => item.kind === "citation").map((item) => item.id)
+    assert.deepEqual(citationIds, expectedCitationIds)
+    assert.equal(items.map((item) => item.run.text).join(""), block.runs.map((r) => r.text).join(""))
+  }
+})
+
 test("readAnswerInline swallows throwing accept callback and stays lossless", () => {
   const runs = deepFreeze([{ text: "Before [1] and [^a] after" }])
   const actual = readAnswerInline(runs, () => {

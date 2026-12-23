@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 @testable import AnswerMarkdown
@@ -63,20 +64,58 @@ final class ContentTests: XCTestCase {
 
   func testHostileInputsStayFast() {
     let brackets = [AnswerRun(text: String(repeating: "[", count: 50_000) + "[1]")]
+    let carets = [AnswerRun(text: String(repeating: "[^a", count: 20_000) + "[^ok]")]
     let slashes = [AnswerRun(text: String(repeating: "\\", count: 50_000) + "[1]")]
     let diffChunk = "+added line with payload 0123456789abcdef\n-removed line with payload 0123456789abcdef\n context line\n"
     let diffText = String(repeating: diffChunk, count: (1024 * 1024 / diffChunk.utf8.count) + 1)
+    let diffBlock = AnswerBlock.code(text: diffText, lang: "diff")
 
-    let r1 = readAnswerInline(brackets)
+    // Warmup once
+    _ = readAnswerInline([AnswerRun(text: String(repeating: "[", count: 1_000))])
+    _ = readAnswerContent(.code(text: String(repeating: diffChunk, count: 10), lang: "diff"))
+
+    func bestMs(_ work: () -> Void) -> Double {
+      var best = Double.infinity
+      for _ in 0..<5 {
+        let start = ProcessInfo.processInfo.systemUptime
+        work()
+        let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000.0
+        if elapsed < best { best = elapsed }
+      }
+      return best
+    }
+
+    var r1: [AnswerInline] = []
+    var r2: [AnswerInline] = []
+    var r3: [AnswerInline] = []
+    let inlineMs = bestMs {
+      r1 = readAnswerInline(brackets)
+      r2 = readAnswerInline(carets)
+      r3 = readAnswerInline(slashes)
+    }
     XCTAssertEqual(r1.count, 2)
-    let r2 = readAnswerInline(slashes)
     XCTAssertEqual(r2.count, 2)
-    let diff = readAnswerContent(.code(text: diffText, lang: "diff"))
+    XCTAssertEqual(r3.count, 2)
+
+    var diff: AnswerContent? = nil
+    let diffMs = bestMs {
+      diff = readAnswerContent(diffBlock)
+    }
     if case .diff(let lines) = diff {
       XCTAssertGreaterThan(lines.count, 20_000)
     } else {
       XCTFail("Expected diff content")
     }
+
+    // Best of 5 runs must stay bounded in both debug (-Onone, default for `swift test`)
+    // and optimized (-O) builds; any quadratic regression exceeds seconds.
+    let limitMs = 250.0
+    XCTAssertLessThan(
+      inlineMs, limitMs,
+      String(format: "hostile inline scan best took %.2f ms (>= %.0f ms)", inlineMs, limitMs))
+    XCTAssertLessThan(
+      diffMs, limitMs,
+      String(format: "1 MB diff best took %.2f ms (>= %.0f ms)", diffMs, limitMs))
   }
 
   // MARK: - Fixture decoding and UTF-16 comparison
