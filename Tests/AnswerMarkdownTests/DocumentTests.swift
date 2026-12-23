@@ -364,6 +364,24 @@ final class DocumentTests: XCTestCase {
     XCTAssertFalse(exact(live.document.snapshot).contains("report-1\""))
   }
 
+  /// Ordinary text after an open marker extends the last run without a scan, unless that run hides a destination.
+  func testLongTextAfterAnOpenMarker() throws {
+    let plain = String(repeating: "plain text ", count: 40)
+    for opener in ["*", "**", "`", "[", "\\(", "$$", "[a](", "`[](]`[a](", "`[](]`*x [a](", "`[](]`**[a](", "[a] *", "\\\\*"] {
+      for prefix in ["Words ", "> Words ", "- a\nWords "] {
+        var live = Live()
+        var text = ""
+        for piece in [prefix + opener, plain, plain, "🚀 é", "", " ", "more\n", plain, "a ) b", plain, "] * ` $$ \\) ** end"] {
+          text += piece
+          try live.append(piece)
+          var whole = AnswerDocument()
+          _ = try whole.append(text)
+          assertSame(tree(live.document.snapshot), tree(whole.snapshot), opener)
+        }
+      }
+    }
+  }
+
   func testUnfinishedReferenceIsJudgedAtTheEnd() throws {
     var live = Live()
     try live.append("```context\nreport-1\ndoc-")

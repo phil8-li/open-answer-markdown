@@ -471,7 +471,7 @@ struct InlineReader {
     guard last < hi else { return false }
     guard let opener = healOpener(last, hi) else {
       out.runs.append(AnswerRun(text: pendingLabel(last, hi)))
-      return hi == end
+      return hi == end && labelStaysOpen(last, hi)
     }
     if opener.at > last { out.runs.append(AnswerRun(text: pendingLabel(last, opener.at))) }
     var run = AnswerRun(text: "")
@@ -491,7 +491,7 @@ struct InlineReader {
     if units.trimmed(start, stop).isEmpty { return false }
     run.text = pendingLabel(start, stop)
     out.runs.append(run)
-    return hi == end
+    return hi == end && labelStaysOpen(start, stop)
   }
 
   private func healOpener(_ lo: Int, _ hi: Int) -> (at: Int, kind: Kind)? {
@@ -576,12 +576,18 @@ struct InlineReader {
     return pending.end + 1
   }
 
-  /// The text without the `[` of a label that is still open.
+  /// The text without the `[` of a label that is still open, and without its destination.
   private func pendingLabel(_ lo: Int, _ hi: Int) -> String {
-    guard units.find(91, lo, hi) < hi, !hasOddBackticks(lo, hi, from: lo), let pending = pendingLink(lo, hi)
-    else { return units.string(lo, hi) }
+    guard let pending = hiddenLink(lo, hi) else { return units.string(lo, hi) }
     return units.string(lo, pending.start) + units.string(pending.start + 1, pending.end)
   }
+
+  private func hiddenLink(_ lo: Int, _ hi: Int) -> (start: Int, end: Int)? {
+    units.find(91, lo, hi) < hi && !hasOddBackticks(lo, hi, from: lo) ? pendingLink(lo, hi) : nil
+  }
+
+  /// Text after `hi` goes into the last run, not into a destination that `pendingLabel` hides.
+  private func labelStaysOpen(_ lo: Int, _ hi: Int) -> Bool { hiddenLink(lo, hi).map { $0.end == hi } ?? true }
 
   /// What no later text can change in a paragraph that is still arriving.
   struct Decided {
