@@ -1024,7 +1024,11 @@ type Lead = { at: number; id: object; length: number; loose: string; from: numbe
 const leadOf = (at: number, { id, length, from, added }: Text, loose: string): Lead => ({ at, id, length, loose, from, added })
 
 type Parts = Shared<unknown> & { leads?: Lead[] }
-const parts = new WeakMap<AnswerBlock, Parts>()
+// Kept on the block, out of sight of copies, comparisons and JSON. A WeakMap would keep a table for every block
+// that lived between two collections, which is megabytes when an answer arrives one character at a time.
+const PARTS = Symbol("parts")
+const knownParts = (block: AnswerBlock) => (block as { [PARTS]?: Parts })[PARTS]
+const setParts = (block: AnswerBlock, value: Parts) => Object.defineProperty(block, PARTS, { value })
 
 const childKey = (block: AnswerBlock) =>
   block.type === "p" || block.type === "heading" || block.type === "quote" ? "runs"
@@ -1034,12 +1038,12 @@ const childKey = (block: AnswerBlock) =>
 
 function shareBlock(block: AnswerBlock, values: Parts): AnswerBlock {
   defineShared(block, childKey(block)!, values)
-  parts.set(block, values)
+  setParts(block, values)
   return block
 }
 
 function partsOf(block: AnswerBlock): Parts {
-  const known = parts.get(block)
+  const known = knownParts(block)
   if (known) return known
   const key = childKey(block)
   return ownList(key ? (block as unknown as Record<string, unknown[]>)[key] : [])
@@ -1047,7 +1051,7 @@ function partsOf(block: AnswerBlock): Parts {
 
 /** Make a finished block immutable. The final part of a shared array is frozen when it is written. */
 export function freezeBlock(block: AnswerBlock) {
-  const shared = parts.get(block)
+  const shared = knownParts(block)
   if (block.range) Object.freeze(block.range)
   if (!shared) return freezeTree(block)
   for (const value of shared.tail) freezeTree(value)
@@ -1058,7 +1062,7 @@ export function freezeBlock(block: AnswerBlock) {
 
 /** Forget how the text of a final block grew. */
 export function closeBlock(block: AnswerBlock) {
-  const shared = parts.get(block)
+  const shared = knownParts(block)
   if (shared) shared.leads = undefined
 }
 
@@ -1103,7 +1107,7 @@ export function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt = true): BlockDi
   if (a.type === "code") {
     const other = b as typeof a
     if (a.lang !== other.lang) return undefined
-    const text = diffText(a.text, other.text, parts.get(a)?.leads?.[0], parts.get(b)?.leads?.[0])
+    const text = diffText(a.text, other.text, knownParts(a)?.leads?.[0], knownParts(b)?.leads?.[0])
     return text && { keep: 0, text }
   }
   if (a.type === "heading" && a.level !== (b as typeof a).level) return undefined
@@ -1711,7 +1715,7 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
     const value = textOf(state.text) + loose
     block = tag === "chart" ? { type: "code", lang: "chart", text: value }
       : { type: "code", text: value, lang: isBuiltIn(tag) ? tag : fence.lang }
-    parts.set(block, { list: [], size: 0, tail: [], leads: [leadOf(-1, state.text, loose)] })
+    setParts(block, { list: [], size: 0, tail: [], leads: [leadOf(-1, state.text, loose)] })
   }
   const line = cache.line + 1 + state.lines
   if (block) {

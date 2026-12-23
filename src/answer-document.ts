@@ -67,22 +67,25 @@ function checkLength(length: number, options: AnswerDocumentOptions) {
   }
 }
 
-const marksOf = new WeakMap<AnswerNode, Shared<AnswerItemMark>>()
+// The growing list behind `marks`, kept on the node out of sight of copies, comparisons and JSON.
+const MARKS = Symbol("marks")
+const marksOf = (node: AnswerNode) => (node as { [MARKS]?: Shared<AnswerItemMark> })[MARKS]
 
 function newNode(key: string, isSettled: boolean, block: AnswerBlock, facts: BlockFacts): AnswerNode {
   const node: Record<string, unknown> = { key, settled: isSettled, block }
   if (facts.indent) node.indent = facts.indent
-  if (facts.marks) defineShared(node, "marks", facts.marks)
+  if (facts.marks) {
+    defineShared(node, "marks", facts.marks)
+    Object.defineProperty(node, MARKS, { value: facts.marks })
+  }
   if (facts.info !== undefined) node.info = facts.info
   if (facts.dropped) node.dropped = facts.dropped
-  const made = Object.freeze(node) as AnswerNode
-  if (facts.marks) marksOf.set(made, facts.marks)
-  return made
+  return Object.freeze(node) as AnswerNode
 }
 
 /** The same node with another flag. */
 const settledNode = (node: AnswerNode, isSettled: boolean) => newNode(node.key, isSettled, node.block as AnswerBlock, {
-  start: 0, indent: node.indent ?? 0, marks: marksOf.get(node), info: node.info, dropped: node.dropped ?? 0,
+  start: 0, indent: node.indent ?? 0, marks: marksOf(node), info: node.info, dropped: node.dropped ?? 0,
 })
 
 /** A block that the engine read, before it has a key. */
@@ -129,7 +132,7 @@ class Changes {
 
   /** The new version of `old`. It keeps the key. */
   update(old: AnswerNode, { block, facts, settled }: Fresh) {
-    const marks = marksOf.get(old)
+    const marks = marksOf(old)
     const sameFacts = (old.indent ?? 0) === facts.indent && old.info === facts.info && (old.dropped ?? 0) === facts.dropped
     const diff = sameFacts ? diffBlock(old.block as AnswerBlock, block) : undefined
     const common = marks && facts.marks && diff !== undefined ? sameMarks(marks, facts.marks) : 0

@@ -15,25 +15,26 @@ function checkLength(length, options) {
         throw new AnswerDocumentError("limit", `The text would have ${length} UTF-16 units and maxChars is ${limit}. Finish this document or start a new one.`);
     }
 }
-const marksOf = new WeakMap();
+// The growing list behind `marks`, kept on the node out of sight of copies, comparisons and JSON.
+const MARKS = Symbol("marks");
+const marksOf = (node) => node[MARKS];
 function newNode(key, isSettled, block, facts) {
     const node = { key, settled: isSettled, block };
     if (facts.indent)
         node.indent = facts.indent;
-    if (facts.marks)
+    if (facts.marks) {
         defineShared(node, "marks", facts.marks);
+        Object.defineProperty(node, MARKS, { value: facts.marks });
+    }
     if (facts.info !== undefined)
         node.info = facts.info;
     if (facts.dropped)
         node.dropped = facts.dropped;
-    const made = Object.freeze(node);
-    if (facts.marks)
-        marksOf.set(made, facts.marks);
-    return made;
+    return Object.freeze(node);
 }
 /** The same node with another flag. */
 const settledNode = (node, isSettled) => newNode(node.key, isSettled, node.block, {
-    start: 0, indent: node.indent ?? 0, marks: marksOf.get(node), info: node.info, dropped: node.dropped ?? 0,
+    start: 0, indent: node.indent ?? 0, marks: marksOf(node), info: node.info, dropped: node.dropped ?? 0,
 });
 /** A text op costs about 50 characters more than the runs it saves are worth when they are short. */
 const SHORT = 48;
@@ -70,7 +71,7 @@ class Changes {
     }
     /** The new version of `old`. It keeps the key. */
     update(old, { block, facts, settled }) {
-        const marks = marksOf.get(old);
+        const marks = marksOf(old);
         const sameFacts = (old.indent ?? 0) === facts.indent && old.info === facts.info && (old.dropped ?? 0) === facts.dropped;
         const diff = sameFacts ? diffBlock(old.block, block) : undefined;
         const common = marks && facts.marks && diff !== undefined ? sameMarks(marks, facts.marks) : 0;

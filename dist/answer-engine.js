@@ -1032,18 +1032,22 @@ export function detach(value) {
     return copy.slice(1);
 }
 const leadOf = (at, { id, length, from, added }, loose) => ({ at, id, length, loose, from, added });
-const parts = new WeakMap();
+// Kept on the block, out of sight of copies, comparisons and JSON. A WeakMap would keep a table for every block
+// that lived between two collections, which is megabytes when an answer arrives one character at a time.
+const PARTS = Symbol("parts");
+const knownParts = (block) => block[PARTS];
+const setParts = (block, value) => Object.defineProperty(block, PARTS, { value });
 const childKey = (block) => block.type === "p" || block.type === "heading" || block.type === "quote" ? "runs"
     : block.type === "table" ? "rows"
         : block.type === "list" || block.type === "insights" || block.type === "tools" ? "items"
             : block.type === "options" ? "options" : block.type === "context" ? "refs" : undefined;
 function shareBlock(block, values) {
     defineShared(block, childKey(block), values);
-    parts.set(block, values);
+    setParts(block, values);
     return block;
 }
 function partsOf(block) {
-    const known = parts.get(block);
+    const known = knownParts(block);
     if (known)
         return known;
     const key = childKey(block);
@@ -1051,7 +1055,7 @@ function partsOf(block) {
 }
 /** Make a finished block immutable. The final part of a shared array is frozen when it is written. */
 export function freezeBlock(block) {
-    const shared = parts.get(block);
+    const shared = knownParts(block);
     if (block.range)
         Object.freeze(block.range);
     if (!shared)
@@ -1067,7 +1071,7 @@ export function freezeBlock(block) {
 }
 /** Forget how the text of a final block grew. */
 export function closeBlock(block) {
-    const shared = parts.get(block);
+    const shared = knownParts(block);
     if (shared)
         shared.leads = undefined;
 }
@@ -1111,7 +1115,7 @@ export function diffBlock(a, b, adopt = true) {
         const other = b;
         if (a.lang !== other.lang)
             return undefined;
-        const text = diffText(a.text, other.text, parts.get(a)?.leads?.[0], parts.get(b)?.leads?.[0]);
+        const text = diffText(a.text, other.text, knownParts(a)?.leads?.[0], knownParts(b)?.leads?.[0]);
         return text && { keep: 0, text };
     }
     if (a.type === "heading" && a.level !== b.level)
@@ -1675,7 +1679,7 @@ function extendFence(cache, input, update) {
         const value = textOf(state.text) + loose;
         block = tag === "chart" ? { type: "code", lang: "chart", text: value }
             : { type: "code", text: value, lang: isBuiltIn(tag) ? tag : fence.lang };
-        parts.set(block, { list: [], size: 0, tail: [], leads: [leadOf(-1, state.text, loose)] });
+        setParts(block, { list: [], size: 0, tail: [], leads: [leadOf(-1, state.text, loose)] });
     }
     const line = cache.line + 1 + state.lines;
     if (block) {
