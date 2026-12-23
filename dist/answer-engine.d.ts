@@ -54,6 +54,7 @@ export type Shared<T> = {
     size: number;
     tail: T[];
 };
+export declare const sharedLength: (values: Shared<unknown>) => number;
 /** Define `key` as an array that is built on its first read. */
 export declare function defineShared(target: object, key: string, { list, size, tail }: Shared<unknown>): void;
 type Text = {

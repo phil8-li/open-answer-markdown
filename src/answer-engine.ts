@@ -968,7 +968,7 @@ function attachRange(block: AnswerBlock, startOffset: number, startLine: number,
 export type Shared<T> = { list: T[]; size: number; tail: T[] }
 
 const ownList = <T>(values: T[]): Shared<T> => ({ list: [], size: 0, tail: values })
-const sharedLength = (values: Shared<unknown>) => values.size + values.tail.length
+export const sharedLength = (values: Shared<unknown>) => values.size + values.tail.length
 const sharedAt = <T>(values: Shared<T>, i: number) => (i < values.size ? values.list[i] : values.tail[i - values.size])
 
 /** Define `key` as an array that is built on its first read. */
@@ -1509,7 +1509,10 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
       endLine = cache.line + lines
       if (quote) {
         // White space after the marker still belongs to it when more text arrives.
-        if (!complete && value === ">") break
+        if (!complete && value === ">") {
+          known = before
+          break
+        }
         const core = quote[1].trimStart()
         gap += (lines ? " " : "") + quote[1].slice(0, quote[1].length - core.length)
         if (core) {
@@ -1919,12 +1922,13 @@ function openCache(text: string, offset: number, line: number, g: Grammar): { ca
   if (!quote) {
     if (isDivider(first)) return
     if (itemMarker(first)) return rows("list", "")
+    if (startsBlock(first, complete, g)) return
     if (first.startsWith("**")) {
       // All of the paragraph can still be one bold line, which is a heading.
       const start = text.indexOf("**") + 2
       const star = text.indexOf("*", start)
       if (star < 0 || (star > start && /^\*?:?\s*$/.test(text.slice(star + 1)))) return
-    } else if (/^#{1,3}$/.test(first) || startsBlock(first, complete, g) || (!complete && isUndecided(first, false, g))) return
+    } else if (/^#{1,3}$/.test(first) || (!complete && isUndecided(first, false, g))) return
   }
   return {
     cache: { ...position(text, offset, line), kind: quote ? "quote" : "p", inline: newInline(), started: false, gap: "",

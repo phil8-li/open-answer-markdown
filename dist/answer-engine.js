@@ -988,7 +988,7 @@ function attachRange(block, startOffset, startLine, endOffset, endLine) {
     Object.defineProperty(block, "range", { value: { startOffset, endOffset, startLine, endLine } });
 }
 const ownList = (values) => ({ list: [], size: 0, tail: values });
-const sharedLength = (values) => values.size + values.tail.length;
+export const sharedLength = (values) => values.size + values.tail.length;
 const sharedAt = (values, i) => (i < values.size ? values.list[i] : values.tail[i - values.size]);
 /** Define `key` as an array that is built on its first read. */
 export function defineShared(target, key, { list, size, tail }) {
@@ -1455,8 +1455,10 @@ function extendProse(cache, input, update) {
             endLine = cache.line + lines;
             if (quote) {
                 // White space after the marker still belongs to it when more text arrives.
-                if (!complete && value === ">")
+                if (!complete && value === ">") {
+                    known = before;
                     break;
+                }
                 const core = quote[1].trimStart();
                 gap += (lines ? " " : "") + quote[1].slice(0, quote[1].length - core.length);
                 if (core) {
@@ -1846,6 +1848,8 @@ function openCache(text, offset, line, g) {
             return;
         if (itemMarker(first))
             return rows("list", "");
+        if (startsBlock(first, complete, g))
+            return;
         if (first.startsWith("**")) {
             // All of the paragraph can still be one bold line, which is a heading.
             const start = text.indexOf("**") + 2;
@@ -1853,7 +1857,7 @@ function openCache(text, offset, line, g) {
             if (star < 0 || (star > start && /^\*?:?\s*$/.test(text.slice(star + 1))))
                 return;
         }
-        else if (/^#{1,3}$/.test(first) || startsBlock(first, complete, g) || (!complete && isUndecided(first, false, g)))
+        else if (/^#{1,3}$/.test(first) || (!complete && isUndecided(first, false, g)))
             return;
     }
     return {
