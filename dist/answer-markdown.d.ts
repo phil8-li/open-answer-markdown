@@ -8,6 +8,8 @@ export type AnswerMarkdownOptions = {
     customFences?: Readonly<Record<string, AnswerFenceParser>>;
     /** Attach local, non-enumerable source spans. */
     includeRanges?: boolean;
+    /** Close a fence as 0.1.0 did: at any line that starts with three backticks. A rollback switch. Default false. */
+    legacyFences?: boolean;
 };
 export declare function parseAnswerMarkdown(text: string, options?: AnswerMarkdownOptions): AnswerBlock[];
 export type AnswerMarkdownStream = (text: string) => AnswerBlock[];
