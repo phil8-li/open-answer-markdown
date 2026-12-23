@@ -240,9 +240,28 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let seed = 20261224
   let outPath = null
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--count" && args[i + 1]) count = Number(args[++i])
-    if (args[i] === "--seed" && args[i + 1]) seed = Number(args[++i])
-    if (args[i] === "--out" && args[i + 1]) outPath = args[++i]
+    const arg = args[i]
+    if (arg === "--count") {
+      const raw = args[++i]
+      if (raw === undefined || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+        console.error(`Invalid --count value: ${raw ?? "(missing)"} (expected a positive integer)`)
+        process.exit(1)
+      }
+      count = Number(raw)
+    } else if (arg === "--seed") {
+      const raw = args[++i]
+      if (raw === undefined || raw.trim() === "" || !Number.isSafeInteger(Number(raw))) {
+        console.error(`Invalid --seed value: ${raw ?? "(missing)"} (expected an integer)`)
+        process.exit(1)
+      }
+      seed = Number(raw)
+    } else if (arg === "--out") {
+      outPath = args[++i]
+      if (!outPath) {
+        console.error("Missing path after --out")
+        process.exit(1)
+      }
+    }
   }
 
   const here = dirname(fileURLToPath(import.meta.url))

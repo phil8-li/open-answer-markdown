@@ -470,22 +470,50 @@ export function generateParityCorpus({ each = 3000, seed = 20261223 } = {}) {
   return out
 }
 
+function parsePositiveIntArg(raw, flag) {
+  if (raw === undefined || !/^[1-9]\d*$/.test(raw)) {
+    console.error(`Invalid ${flag} value: ${raw ?? "(missing)"} (expected a positive integer)`)
+    process.exit(1)
+  }
+  const n = Number(raw)
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    console.error(`Invalid ${flag} value: ${raw} (expected a positive safe integer)`)
+    process.exit(1)
+  }
+  return n
+}
+
+function parseSeedArg(raw) {
+  if (raw === undefined || raw.trim() === "" || !Number.isSafeInteger(Number(raw))) {
+    console.error(`Invalid --seed value: ${raw ?? "(missing)"} (expected an integer)`)
+    process.exit(1)
+  }
+  return Number(raw)
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   let count = 250
   let each = 3000
-  let seed = 20261223
+  let seed = undefined
   let parity = false
   let outPath = null
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--parity") parity = true
-    if (args[i] === "--count" && args[i + 1]) count = Number(args[++i])
-    if (args[i] === "--each" && args[i + 1]) each = Number(args[++i])
-    if (args[i] === "--seed" && args[i + 1]) seed = Number(args[++i])
-    if (args[i] === "--out" && args[i + 1]) outPath = args[++i]
+    const arg = args[i]
+    if (arg === "--parity") parity = true
+    else if (arg === "--count") count = parsePositiveIntArg(args[++i], "--count")
+    else if (arg === "--each") each = parsePositiveIntArg(args[++i], "--each")
+    else if (arg === "--seed") seed = parseSeedArg(args[++i])
+    else if (arg === "--out") {
+      outPath = args[++i]
+      if (!outPath) {
+        console.error("Missing path after --out")
+        process.exit(1)
+      }
+    }
   }
   if (parity) {
-    const raw = generateParityCorpus({ each, seed })
+    const raw = generateParityCorpus({ each, seed: seed ?? 20261223 })
     const lines = raw.map(({ name, markdown, streaming }) =>
       JSON.stringify({
         name,
@@ -502,7 +530,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(`Generated ${lines.length} deterministic parity corpus cases (pass --out <path> to write JSON).`)
     }
   } else {
-    const cases = generateDifferentialCorpus(count).map(({ name, markdown, streaming }) => ({
+    const cases = generateDifferentialCorpus(count, seed).map(({ name, markdown, streaming }) => ({
       name,
       markdown,
       streaming,

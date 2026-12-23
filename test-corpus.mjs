@@ -1,5 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   createAnswerMarkdownStream,
   parseAnswerMarkdown,
@@ -102,3 +106,76 @@ for (const kind of ["valid", "invalid", "truncated", "random"]) {
     checkKind(kind, HOST_POLICY)
   })
 }
+
+test("generate-corpus.mjs rejects invalid counts and honors --seed without --parity", () => {
+  const dir = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "oam-corpus-cli-test-"))
+  try {
+    const badEach = spawnSync(
+      process.execPath,
+      ["scripts/generate-corpus.mjs", "--parity", "--each", "3OOO", "--out", join(dir, "bad.json")],
+      { encoding: "utf8" },
+    )
+    assert.notEqual(badEach.status, 0, "non-numeric --each must fail")
+
+    const zeroCount = spawnSync(
+      process.execPath,
+      ["scripts/generate-corpus.mjs", "--count", "0", "--out", join(dir, "zero.json")],
+      { encoding: "utf8" },
+    )
+    assert.notEqual(zeroCount.status, 0, "zero --count must fail")
+
+    const out1 = join(dir, "s1.json")
+    const out2 = join(dir, "s2.json")
+    const r1 = spawnSync(
+      process.execPath,
+      ["scripts/generate-corpus.mjs", "--count", "10", "--seed", "1", "--out", out1],
+      { encoding: "utf8" },
+    )
+    const r2 = spawnSync(
+      process.execPath,
+      ["scripts/generate-corpus.mjs", "--count", "10", "--seed", "2", "--out", out2],
+      { encoding: "utf8" },
+    )
+    assert.equal(r1.status, 0, r1.stderr)
+    assert.equal(r2.status, 0, r2.stderr)
+    assert.notEqual(readFileSync(out1, "utf8"), readFileSync(out2, "utf8"))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("run-suite.mjs compatibility fails on Swift compile/test errors and cleans temporary corpora", () => {
+  const dir = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "oam-suite-compat-test-"))
+  try {
+    const runWithFakeSwift = (name, body) => {
+      const bin = join(dir, name, "bin")
+      const tmp = join(dir, name, "tmp")
+      mkdirSync(bin, { recursive: true })
+      mkdirSync(tmp)
+      writeFileSync(
+        join(bin, "swift"),
+        `#!/bin/sh\n[ "$1" = --version ] && { echo "Swift version 6.4"; exit 0; }\n${body}\n`,
+      )
+      chmodSync(join(bin, "swift"), 0o755)
+      const res = spawnSync(process.execPath, ["scripts/run-suite.mjs", "compatibility"], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, CORPUS_EACH: "10" },
+      })
+      const leftover = readdirSync(tmp).filter((f) => f.startsWith("oam-compat-") || f.startsWith("oam-swift-probe-"))
+      return { res, leftover }
+    }
+
+    const compileErr = runWithFakeSwift(
+      "compile",
+      'echo "/pkg/Sources/AnswerMarkdown/AnswerContent.swift:12:3: error: cannot find \'x\' in scope" >&2; exit 1',
+    )
+    assert.notEqual(compileErr.res.status, 0, "Swift compile error must fail compatibility suite")
+    assert.equal(compileErr.leftover.length, 0, `leaked temp dirs: ${compileErr.leftover.join(", ")}`)
+
+    const testFail = runWithFakeSwift("testfail", '[ "$1" = package ] && { echo "{}"; exit 0; }; exit 1')
+    assert.notEqual(testFail.res.status, 0, "Swift test failure must fail compatibility suite")
+    assert.equal(testFail.leftover.length, 0, `leaked temp dirs: ${testFail.leftover.join(", ")}`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
