@@ -1,4 +1,4 @@
-// Executable definition of the held tail (PLAN section 5, rule G2). A test oracle, not product code: it reads the whole text.
+// Executable definition of the held tail. A test oracle, not product code: it reads the whole text.
 // shownLength(text) = how many UTF-16 units of a provisional document are parsed and shown. It never goes back as text grows.
 const SEPARATOR = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/
 const OPENER = /^(`{3,})([^`]*)$/
