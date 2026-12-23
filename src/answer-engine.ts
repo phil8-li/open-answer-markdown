@@ -269,7 +269,7 @@ function parseInlineRuns(source: string, streaming: boolean, math: boolean, hasP
   const formulaAt = math ? scanInline(source, true, undefined, -1, true).formulaAt : -1
   const visible = formulaAt < 0 ? source : source.slice(0, formulaAt)
   const text = beforePendingDestination(visible, math)
-  const reaches = healInline(text, math, runs)
+  const reaches = healInline(text, math, runs, formulaAt < 0)
   if (end) end.endsOpen = formulaAt >= 0 || (reaches && text.length === source.length)
   if (formulaAt >= 0) {
     const raw = { text: source.slice(formulaAt) }
@@ -281,9 +281,11 @@ function parseInlineRuns(source: string, streaming: boolean, math: boolean, hasP
 
 // Read text that is still arriving: an opener without its closer already has its style.
 // Returns true when the last run reaches the end of the text and has no closer there.
-function healInline(text: string, math: boolean, runs: AnswerRun[]): boolean {
+// `isEnd`: nothing follows, so `**bold*` waits for its last star. A formula after it already says that no star comes.
+function healInline(text: string, math: boolean, runs: AnswerRun[], isEnd: boolean): boolean {
   const { last, italicAt } = scanInline(text, math, runs)
   if (
+    isEnd &&
     last === text.length &&
     italicAt > 0 &&
     text[italicAt - 1] === "*" &&
@@ -1237,11 +1239,6 @@ function decideInline(source: string, math: boolean, runs: AnswerRun[]): { count
   if (source.includes("[")) openBrackets(source, blocked)
   const opener = math ? source.slice(decided.open, decided.open + 2) : ""
   const closer = opener === "$$" ? "$$" : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined
-  // Before a formula that is still open, `**bold*` reads as bold that waits for its last star, so it is not final.
-  const last = spans.at(-1)
-  if (closer && last && last.end === decided.open && source[last.start] === "*" && source[last.start - 1] === "*") {
-    blocked.push({ start: last.start - 1, end: Infinity })
-  }
   let spanLimit = decided.open
   let textLimit = decided.open - 2
   let n = spans.length
