@@ -954,9 +954,11 @@ struct BlockReader {
       if hasPipe && line.complete {
         let separator = self.line(line.next)
         if isSeparator(separator) {
+          // A separator that is still open can turn back into text. This line then joins the paragraph or list before it.
+          var joinsList = false
+          if case .item(let ordered, _) = kind { joinsList = list?.ordered == ordered }
           flushList()
-          // A separator that is still open can turn back into text, which would join the paragraph before it.
-          if !joinsParagraph { settle(line.start, proof: line.next) }
+          if !joinsParagraph && !joinsList { settle(line.start, proof: line.next) }
           if separator.complete { settle(line.start, proof: separator.next) }
           if isStopped { return true }
           at = readTable(line, separator)

@@ -382,6 +382,29 @@ final class DocumentTests: XCTestCase {
     }
   }
 
+  /// A separator line of over 1,024 units is shown before its end, and can still become text.
+  func testLongOpenSeparatorSettlesNothingThatItCanChange() throws {
+    let dashes = String(repeating: "-", count: 600)
+    for first in ["- a\n- b|c\n", "- a\n1. b|c\n", "- a\n> b|c\n", "a\nb|c\n", "a|b\n", "> a\n> b|c\n"] {
+      for end in [" x\n", "\n1|2\n", "x|\n--|--\n", ""] {
+        var live = Live()
+        var text = ""
+        var settled = 0
+        for piece in [first, "-- | " + dashes, dashes, end, "- z\n\nEnd"] {
+          let before = live.document.snapshot.nodes
+          text += piece
+          try live.append(piece)
+          var whole = AnswerDocument()
+          _ = try whole.append(text)
+          assertSame(tree(live.document.snapshot), tree(whole.snapshot), first + end)
+          let now = live.document.snapshot.nodes
+          assertSame(nodesJSON(Array(now.prefix(settled))), nodesJSON(Array(before.prefix(settled))), first + end)
+          settled = now.filter(\.settled).count
+        }
+      }
+    }
+  }
+
   func testUnfinishedReferenceIsJudgedAtTheEnd() throws {
     var live = Live()
     try live.append("```context\nreport-1\ndoc-")
