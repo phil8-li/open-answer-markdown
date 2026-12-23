@@ -147,6 +147,12 @@ test("every short string of inline characters gives the full parse at every spli
     const expected = parseAnswerMarkdown(lead + text, { streaming: true })
     if (JSON.stringify(blocks) !== JSON.stringify(expected)) assert.deepEqual(blocks, expected, JSON.stringify(text))
   }
+  // Longer strings that once differed.
+  for (const text of ["[]****", "a[b]***", "``a`[", "*x[|]( ](y*z"]) {
+    const stream = createAnswerMarkdownStream({ streaming: true })
+    stream.append(lead)
+    for (let i = 0; i < text.length; i++) check(stream.append(text[i]), text.slice(0, i + 1), lead)
+  }
   for (const [lead, most] of leads) {
     for (let length = 1; length <= most; length++) {
       for (let n = 0; n < letters.length ** length; n++) {
@@ -163,6 +169,20 @@ test("every short string of inline characters gives the full parse at every spli
         }
       }
     }
+  }
+})
+
+test("a list item above an unfinished separator can still be an item", () => {
+  for (const lead of ["- one\n", "- one\n".repeat(120)]) for (const [head, end] of [["- a | b\n--|--", ".x\nmore\n"], ["- a | b\n--|--", "\n| 1 | 2 |\n"], ["1. a | b\n--|--", ".x\n"]]) {
+    const stream = createAnswerMarkdownStream({ streaming: true })
+    let text = lead
+    stream.append(lead)
+    for (const unit of head + end) {
+      text += unit
+      assert.deepEqual(stream.append(unit).blocks, parseAnswerMarkdown(text, { streaming: true }), JSON.stringify(text.slice(-30)))
+    }
+    assert.deepEqual(stream.diff(lead + head).blocks, parseAnswerMarkdown(lead + head, { streaming: true }))
+    assert.deepEqual(stream.diff(lead + head + ".y").blocks, parseAnswerMarkdown(lead + head + ".y", { streaming: true }))
   }
 })
 

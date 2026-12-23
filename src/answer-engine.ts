@@ -197,7 +197,8 @@ function scanInline(text: string, math: boolean, runs?: AnswerRun[], pendingAt =
           decided.open = i
           break
         }
-        if (heals && healFrom < 0) healFrom = i
+        // Healing looks at the two units before the opener too.
+        if (heals && healFrom < 0) healFrom = Math.max(last, i - 2)
       }
       continue
     }
@@ -885,8 +886,11 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
     }
 
     if (line.includes("|") && complete && TABLE_SEP_RE.test(lines[i + 1].trim())) {
-      // A separator that is still open can turn back into text, which would join the paragraph before it.
-      const decided = i + 1 < lastLine || !paragraph.length
+      // A separator that is still open can turn back into text. The line above it would then join the paragraph
+      // or the list before it.
+      const marker = list && itemMarker(line)
+      const joins = paragraph.length > 0 || (marker && isOrdered(marker) === list!.ordered)
+      const decided = i + 1 < lastLine || !joins
       flushBlock()
       if (decided && settle(i, false)) return out
       const start = i
@@ -1428,6 +1432,8 @@ class Update implements Reader {
   finalWithheld = 0
   v1: State["v1"]
   stopped = false
+  /** The source that is read now cannot settle anything yet. */
+  quiet = false
   /** Offset of an open context fence that `readBlocks` left to its cache, or -1. */
   contextAt = -1
   work = 0
@@ -1444,6 +1450,7 @@ class Update implements Reader {
   }
 
   settle(offset: number, line: number, isV1: boolean): boolean {
+    if (this.quiet) return false
     const { boundaries } = this.state
     this.finals = this.blocks.length
     this.finalWithheld = this.withheld
@@ -1498,7 +1505,11 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
     const marker = kind === "list" && !isDivider(line) ? itemMarker(line) : null
     if (marker) {
       if (isOrdered(marker) !== cache.ordered) break
-      if (pipe && newline >= 0 && TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) break
+      if (pipe && newline >= 0 && TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) {
+        // While the separator is open, this can still be an item.
+        update.quiet = text.indexOf("\n", newline + 1) < 0
+        break
+      }
       if (math) marks.push(markOf(raw, marker))
     } else if (kind === "list" || !pipe) break
     if (source !== undefined) read(false)
@@ -1519,6 +1530,7 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
   const facts = kind === "list" && math ? { indent: 0, marks: ownList(marks) } : undefined
   emitBlock(update, block, cache, end, cache.line + total + (kind === "table" ? 1 : -1), facts)
   if (!isTail) readBlocks(rest, g, update, base + at, cache.line + total + (kind === "table" ? 2 : 0))
+  update.quiet = false
   update.work += text.length
   // A boundary after the block ends it.
   const ended = update.finals > position
