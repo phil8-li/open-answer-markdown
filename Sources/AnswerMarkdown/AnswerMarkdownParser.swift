@@ -727,6 +727,7 @@ struct Fence: Sendable {
   let lang: String?
   /// The first word after the backticks, as written.
   let tag: String
+  /// The text after the backticks, only in a document.
   let info: String?
   let start: Int
   let indent: Int
@@ -1359,8 +1360,15 @@ struct BlockReader {
     }
     let text = document && !info.isEmpty ? units.string(info) : nil
     return Fence(
-      kind: type, width: width, lang: lang, tag: tag, info: sameText(text, lang) ? nil : text, start: line.start,
-      indent: indent(line), body: line.next, at: line.next, textEnd: line.next)
+      kind: type, width: width, lang: lang, tag: tag, info: text, start: line.start, indent: indent(line),
+      body: line.next, at: line.next, textEnd: line.next)
+  }
+
+  /// The info line, when it says more than the block. A host can return code with another language than the tag.
+  private func info(_ fence: Fence, on block: AnswerBlock) -> String? {
+    var known = fence.kind == .custom ? fence.tag : fence.lang
+    if case .code(_, let lang) = block { known = lang }
+    return sameText(fence.info, known) ? nil : fence.info
   }
 
   private func isLanguageUnit(_ unit: UInt16) -> Bool {
@@ -1430,15 +1438,20 @@ struct BlockReader {
     let block = block(of: &fence, bodyEnd: bodyEnd, isClosed: isClosed)
     let showsText = block == nil && fence.kind != .context && (!fence.hasEntries && fence.isJSON == nil || document && fence.hasText)
     if let block {
-      // A host block has no language, so its tag says what the info line says.
-      let info = fence.kind == .custom && sameText(from.info, from.tag) ? nil : from.info
-      drafts.append(
-        Draft(start: from.start, content: .block(block), indent: from.indent, info: info, dropped: fence.dropped))
+      var draft = Draft(
+        start: from.start, content: .block(block), indent: from.indent, info: info(from, on: block), dropped: fence.dropped)
+      // Only a host can make a list here. Its items have no source lines, so they have the indent of the fence.
+      if document, case .list(_, let items) = block {
+        draft.marks = Array(repeating: AnswerItemMark(indent: from.indent), count: items.count)
+        draft.indent = 0
+      }
+      drafts.append(draft)
     } else if showsText {
       // An invalid chart keeps its last newlines, as in version 0.1.0.
       let text = bodyText(from.showsText ? from.textEnd : from.body, bodyEnd, strip: fence.kind != .chart)
-      let content = from.showsText ? Draft.Content.text(from.text, text) : .block(.code(text: text, lang: from.lang))
-      drafts.append(Draft(start: from.start, content: content, indent: from.indent, info: from.info))
+      let code = AnswerBlock.code(text: text, lang: from.lang)
+      let content = from.showsText ? Draft.Content.text(from.text, text) : .block(code)
+      drafts.append(Draft(start: from.start, content: content, indent: from.indent, info: info(from, on: code)))
     }
     if let closer, closer.complete { settle(closer.next, proof: closer.next) }
     if provisional && !isClosed && from.body <= end {

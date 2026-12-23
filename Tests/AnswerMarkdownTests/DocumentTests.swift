@@ -438,6 +438,47 @@ final class DocumentTests: XCTestCase {
     assertBlocks(try parseAnswerDocument("```note\nx", options: options).nodes.map(\.block), [.code(text: "x", lang: "note")])
   }
 
+  /// A list from a host has marks like every other list: one for each item, with the columns before the fence.
+  func testListFromACustomFenceHasMarks() throws {
+    let items = [[AnswerRun(text: "a")], [AnswerRun(text: "b")]]
+    let options = AnswerDocumentOptions(customFences: ["steps": { _, _ in .list(ordered: true, items: items) }])
+    for (space, indent) in [("", 0), ("  ", 2), ("\t ", 5)] {
+      let text = "\(space)```steps\nx\n```\n"
+      var live = Live(options: options)
+      for scalar in text.unicodeScalars { try live.append(String(scalar)) }
+      for snapshot in [live.document.snapshot, try parseAnswerDocument(text, options: options)] {
+        let node = snapshot.nodes[0]
+        assertBlocks([node.block], [.list(ordered: true, items: items)])
+        XCTAssertEqual(node.marks, [AnswerItemMark(indent: indent), AnswerItemMark(indent: indent)])
+        XCTAssertEqual(node.indent, 0)
+      }
+    }
+  }
+
+  /// `info` is the info line when it says more than the block: its language for code, else the tag.
+  func testInfoOfACustomFence() throws {
+    let options = AnswerDocumentOptions(customFences: [
+      "swap": { body, _ in .code(text: body, lang: "js") },
+      "my:tag": { body, _ in .code(text: body, lang: "my:tag") },
+      "same": { body, tag in .code(text: body, lang: tag) },
+      "plain": { body, _ in .code(text: body, lang: nil) },
+      "note": { body, _ in .quote(runs: [AnswerRun(text: body)]) },
+      "none": { _, _ in nil },
+    ])
+    let expected: [(line: String, info: String?)] = [
+      ("swap", "swap"), ("swap x=1", "swap x=1"), ("my:tag", nil), ("my:tag x", "my:tag x"), ("same", nil),
+      ("same x", "same x"), ("plain", "plain"), ("note", nil), ("note x", "note x"), ("none", nil), ("none x", "none x"),
+      ("chart", nil), ("Chart", "Chart"), ("js", nil), ("js x", "js x"), ("a:b", "a:b"), ("", nil),
+    ]
+    for (line, info) in expected {
+      let text = "```\(line)\nx\n```\n"
+      var live = Live(options: options)
+      for scalar in text.unicodeScalars { try live.append(String(scalar)) }
+      XCTAssertEqual(live.document.snapshot.nodes[0].info, info, line)
+      XCTAssertEqual(try parseAnswerDocument(text, options: options).nodes[0].info, info, "\(line), stored")
+    }
+  }
+
   func testACopyGoesOnByItself() throws {
     var first = try document("| A | B |\n|--|--|\n| 1 | 2 |\n")
     var second = first
