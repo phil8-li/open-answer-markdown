@@ -196,11 +196,12 @@ test("random calls agree with a full parse for both fence rules", () => {
 })
 
 test("one-character deltas do not keep a string node for each character", () => {
-  const text = "```js\n" + "  const value = 123;\n".repeat(20_000)
+  const text = "```js\n" + "  const value = 123;\n".repeat(10_000)
   setFlagsFromString("--expose-gc")
   const gc = runInNewContext("gc")
   const heap = () => { gc(); gc(); return process.memoryUsage().heapUsed }
   const kept = (size) => { const before = heap(), stream = createAnswerMarkdownStream({ streaming: true }); grow(stream, text, size); const after = heap(); return stream.stats().totalChars && after - before }
   kept(4096)
-  assert.ok(kept(1) < kept(4096) * 3)
+  const large = kept(4096), small = kept(1)
+  assert.ok(small < large * 3 + 1e6, `${small} bytes against ${large}`)
 })

@@ -43,8 +43,8 @@ export type Reading = {
 type Reader = Reading & {
     /** Every block so far is final and the next one starts at `offset`. `v1` is the boundary that 0.1.0 counts. Returns true to stop. */
     settle?: (offset: number, line: number, v1: boolean) => boolean;
-    /** An open context fence starts at `offset`. The engine reads it line by line, so that the host sees each ID once. */
-    context?: (offset: number) => void;
+    /** An open context fence starts at `offset`. True: leave it to the caller, who reads it line by line, so the host sees each ID once. */
+    context?: (offset: number) => boolean;
 };
 export declare const reading: () => Reading;
 /** Read complete blocks from `text`, which starts at `offset` on `firstLine`. This is the oracle for the engine below. */
@@ -91,9 +91,10 @@ export type BlockDiff = {
 } | null;
 /**
  * Compare two versions of one block, reading only what can differ. With `adopt`, values of the new block `b` that did
- * not change are replaced with those of `a`, so they keep their identity. Undefined: only the whole block says the change.
+ * not change are replaced with those of `a`, so they keep their identity. With `texts`, a changed text gets its difference.
+ * Undefined: only the whole block says the change.
  */
-export declare function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt?: boolean): BlockDiff | undefined;
+export declare function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt?: boolean, texts?: boolean): BlockDiff | undefined;
 /** The children of `block` from position `from`. */
 export declare function childrenFrom(block: AnswerBlock, from: number): unknown[];
 export declare function sharedFrom<T>(values: Shared<T>, from: number): T[];
@@ -129,12 +130,14 @@ type Position = {
 };
 type RowCache = Position & {
     kind: "table" | "list";
-    /** Header and separator line of a table. */
-    leader: string;
+    ordered: boolean;
+    header: AnswerRun[][];
     /** Complete rows or items before `pending`. */
     values: unknown[];
     marks: AnswerItemMark[];
     count: number;
+    /** Offset where the last line before `pending` ends. */
+    end: number;
 };
 type ProseCache = Position & {
     kind: "p" | "quote";
@@ -156,17 +159,24 @@ type ProseCache = Position & {
 type FenceCache = Position & {
     kind: "fence";
     fence: FenceInfo;
-    /** `text`: one string. `json`: one value. `lines`: one entry for each line. `unknown`: insights with no text yet. */
-    mode: "text" | "json" | "lines" | "unknown";
+    /** `pending` goes on with a line that cannot close the fence. */
     inside: boolean;
+    /** Complete lines before `pending`. */
     lines: number;
-    /** The body without the newlines at its end; they wait in `gap`. Not kept once an entry is valid. */
+    /** The body without the newlines at its end; they wait in `gap`. */
     text: Text;
     gap: string;
+    /** Only for the built-in tags. */
+    data: FenceData | undefined;
+};
+type FenceData = {
+    /** One JSON value, or one entry for each line. Insights can be both; their first character decides. */
+    mode: "json" | "lines" | undefined;
     /** The body has more than white space. */
     solid: boolean;
     json: JSONEnd;
-    read?: Structured | null;
+    read: Structured | null | undefined;
+    /** Valid entries of complete lines, and how many are not valid. */
     entries: unknown[];
     count: number;
     recommended: boolean;

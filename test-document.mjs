@@ -132,7 +132,7 @@ test("any split gives the nodes of the full grammar, through the changes alone",
   for (let i = 0; i < 3000; i++) {
     const text = long(makeText(i), i)
     const size = pick([1, 8, 64, 512, 4096])
-    const from = size < 64 && text.length > 300 ? text.length - 150 : 0
+    const from = size < 64 && text.length > 300 ? text.length - 20 * Math.min(size, 8) - 40 : 0
     const { document, take, ...rest } = follow(options)
     void rest
     if (from) take(document.append(text.slice(0, from)))

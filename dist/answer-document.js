@@ -73,7 +73,7 @@ class Changes {
     update(old, { block, facts, settled }) {
         const marks = marksOf(old);
         const sameFacts = (old.indent ?? 0) === facts.indent && old.info === facts.info && (old.dropped ?? 0) === facts.dropped;
-        const diff = sameFacts ? diffBlock(old.block, block) : undefined;
+        const diff = sameFacts ? diffBlock(old.block, block, true, true) : undefined;
         const common = marks && facts.marks && diff !== undefined ? sameMarks(marks, facts.marks) : 0;
         const sameList = !facts.marks || (marks && common === sharedLength(marks) && common === sharedLength(facts.marks));
         if (diff === null && sameList) {
