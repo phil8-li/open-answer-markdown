@@ -510,8 +510,12 @@ test("way back: answerSnapshotBlocks produces independent v1 blocks valid for 0.
     beforeValidate = beforeMod.validateAnswerBlocks
   }
 
-  for (const { name, markdown, streaming, blocks } of BLOCK_CASES) {
-    const nodes = nodesFromText(markdown, streaming)
+  for (const { name, streaming, blocks } of BLOCK_CASES) {
+    const nodes = blocks.map((block, i) =>
+      block.type === "list"
+        ? { key: String(i * 10), settled: !streaming, block, marks: block.items.map(() => ({ indent: 0 })) }
+        : { key: String(i * 10), settled: !streaming, block },
+    )
     const snap = applyAnswerChange(emptyAnswerSnapshot, {
       v: ANSWER_CHANGE_VERSION,
       from: 0,
