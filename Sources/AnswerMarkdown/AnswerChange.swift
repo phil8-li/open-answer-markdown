@@ -1,12 +1,18 @@
 import Foundation
 
+private let maxSafeInteger = 9_007_199_254_740_991
+
+private func isSafeNonNegInt(_ value: Int) -> Bool {
+  value >= 0 && value <= maxSafeInteger
+}
+
 private enum UndoEntry {
   case splice(at: Int, inserted: Int, removed: [AnswerNode])
   case childrenRuns(at: Int, added: Int, removed: [AnswerRun])
   case childrenItems(at: Int, added: Int, removedItems: [[AnswerRun]], removedMarks: [AnswerItemMark])
   case childrenRows(at: Int, added: Int, removed: [[[AnswerRun]]])
   case textCode(at: Int, addedUTF8Count: Int, removedTail: String)
-  case textRun(at: Int, run: Int, oldText: String)
+  case textRun(at: Int, run: Int, addedUTF8Count: Int, removedTail: String)
   case settle(indices: [Int])
 }
 
@@ -15,11 +21,11 @@ private func invalid(_ message: String) -> AnswerDocumentError {
 }
 
 private func validateMark(_ mark: AnswerItemMark) throws {
-  if mark.indent < 0 {
-    throw invalid("List mark indent must be non-negative")
+  if !isSafeNonNegInt(mark.indent) {
+    throw invalid("List mark indent must be a non-negative safe integer")
   }
-  if let number = mark.number, number < 0 {
-    throw invalid("List mark number must be non-negative")
+  if let number = mark.number, !isSafeNonNegInt(number) {
+    throw invalid("List mark number must be a non-negative safe integer")
   }
 }
 
@@ -27,11 +33,11 @@ private func validateNode(_ node: AnswerNode, at index: Int) throws {
   if node.key.isEmpty {
     throw invalid("Node at index \(index) requires a non-empty key")
   }
-  if node.indent < 0 {
-    throw invalid("Node at index \(index) has negative indent")
+  if !isSafeNonNegInt(node.indent) {
+    throw invalid("Node at index \(index) has invalid indent")
   }
-  if node.dropped < 0 {
-    throw invalid("Node at index \(index) has negative dropped count")
+  if !isSafeNonNegInt(node.dropped) {
+    throw invalid("Node at index \(index) has invalid dropped count")
   }
   if let info = node.info, info.isEmpty {
     throw invalid("Node at index \(index) has empty info")
@@ -205,22 +211,28 @@ private func validateCodeTextOp(block: AnswerBlock, keep: Int) throws -> String.
   return try utf16CutIndex(in: currentText, keep: keep)
 }
 
-private func takeRuns(_ slot: inout AnswerBlock) -> (kind: Int, runs: [AnswerRun]) {
+private enum RunsBlockKind {
+  case paragraph
+  case heading(Int)
+  case quote
+}
+
+private func takeRuns(_ slot: inout AnswerBlock) -> (kind: RunsBlockKind, runs: [AnswerRun]) {
   var block = AnswerBlock.divider
   swap(&slot, &block)
   switch block {
-  case .paragraph(let runs): return (0, runs)
-  case .heading(let level, let runs): return (level, runs)
-  case .quote(let runs): return (4, runs)
+  case .paragraph(let runs): return (.paragraph, runs)
+  case .heading(let level, let runs): return (.heading(level), runs)
+  case .quote(let runs): return (.quote, runs)
   default: fatalError("validated above")
   }
 }
 
-private func putRuns(_ slot: inout AnswerBlock, kind: Int, runs: [AnswerRun]) {
+private func putRuns(_ slot: inout AnswerBlock, kind: RunsBlockKind, runs: [AnswerRun]) {
   switch kind {
-  case 0: slot = .paragraph(runs: runs)
-  case 1...3: slot = .heading(level: kind, runs: runs)
-  default: slot = .quote(runs: runs)
+  case .paragraph: slot = .paragraph(runs: runs)
+  case .heading(let level): slot = .heading(level: level, runs: runs)
+  case .quote: slot = .quote(runs: runs)
   }
 }
 
@@ -248,8 +260,14 @@ private func takeCode(_ slot: inout AnswerBlock) -> (text: String, lang: String?
 /// Validates a UTF-16 cut offset and returns the scalar-aligned index when `keep < utf16.count`,
 /// or `nil` when `keep == utf16.count` (pure append).
 private func utf16CutIndex(in text: String, keep: Int) throws -> String.Index? {
-  if keep < 0 {
-    throw invalid("text keep \(keep) must be non-negative")
+  if !isSafeNonNegInt(keep) {
+    throw invalid("text keep \(keep) must be a non-negative safe integer")
+  }
+  if keep == 0 {
+    return text.isEmpty ? nil : text.startIndex
+  }
+  if keep > text.utf8.count {
+    throw invalid("text keep \(keep) exceeds UTF-8 length \(text.utf8.count)")
   }
   let view = text.utf16
   let total = view.count
@@ -280,20 +298,24 @@ private func utf16CutIndex(in text: String, keep: Int) throws -> String.Index? {
 
 extension AnswerSnapshot {
   /// Changes the snapshot in place. Throws AnswerDocumentError and leaves it as it was.
+  ///
+  /// Note on `text` op complexity: Swift `String` is UTF-8 internally with an O(1) `utf16.count`
+  /// fast path for pure ASCII strings. On strings containing non-ASCII scalars, validating a
+  /// non-zero UTF-16 `keep` offset scans the string's UTF-8 buffer (linear in that single open
+  /// string's length).
   public mutating func apply(_ change: AnswerChange) throws {
-    if revision < 0 || withheld < 0 {
-      throw invalid("Snapshot revision and withheld must be non-negative")
+    if !isSafeNonNegInt(revision) || !isSafeNonNegInt(withheld) {
+      throw invalid("Snapshot revision and withheld must be non-negative safe integers")
     }
-    if change.from < 0 || change.to < 0 {
-      throw invalid("Change revision numbers must be non-negative")
+    if !isSafeNonNegInt(change.from) || !isSafeNonNegInt(change.to) {
+      throw invalid("Change revision numbers must be non-negative safe integers")
     }
-    let validTransition =
-      change.to == change.from || (change.from < Int.max && change.to == change.from + 1)
+    let validTransition = change.to == change.from || change.to == change.from + 1
     if !validTransition {
       throw invalid("Invalid revision transition from \(change.from) to \(change.to)")
     }
-    if let w = change.withheld, w < 0 {
-      throw invalid("Change withheld must be non-negative")
+    if let w = change.withheld, !isSafeNonNegInt(w) {
+      throw invalid("Change withheld must be a non-negative safe integer")
     }
     if change.from == change.to
       && (!change.ops.isEmpty || change.finished != nil || change.withheld != nil)
@@ -455,9 +477,13 @@ extension AnswerSnapshot {
     if let run {
       let cutIndex = try validateRunTextOp(block: nodes[at].block, run: run, keep: keep)
       var (kind, runs) = takeRuns(&nodes[at].block)
-      if trackUndo { undo.append(.textRun(at: at, run: run, oldText: runs[run].text)) }
+      let removedTail = (trackUndo && cutIndex != nil) ? String(runs[run].text[cutIndex!...]) : ""
       if let cutIndex { runs[run].text.removeSubrange(cutIndex...) }
       if !add.isEmpty { runs[run].text.append(add) }
+      if trackUndo {
+        undo.append(
+          .textRun(at: at, run: run, addedUTF8Count: add.utf8.count, removedTail: removedTail))
+      }
       putRuns(&nodes[at].block, kind: kind, runs: runs)
     } else {
       let cutIndex = try validateCodeTextOp(block: nodes[at].block, keep: keep)
@@ -511,9 +537,14 @@ extension AnswerSnapshot {
         if !removedTail.isEmpty { text.append(removedTail) }
         nodes[at].block = .code(text: text, lang: lang)
 
-      case .textRun(let at, let run, let oldText):
+      case .textRun(let at, let run, let addedUTF8Count, let removedTail):
         var (kind, runs) = takeRuns(&nodes[at].block)
-        runs[run].text = oldText
+        if addedUTF8Count > 0 {
+          let cut = runs[run].text.utf8.index(
+            runs[run].text.utf8.endIndex, offsetBy: -addedUTF8Count)
+          runs[run].text.removeSubrange(cut...)
+        }
+        if !removedTail.isEmpty { runs[run].text.append(removedTail) }
         putRuns(&nodes[at].block, kind: kind, runs: runs)
 
       case .settle(let indices):
@@ -627,6 +658,14 @@ private func checkVersion(_ container: KeyedDecodingContainer<RawKey>, context: 
   }
 }
 
+private func decodeNonNullIfPresent<T: Decodable>(
+  _ type: T.Type, from container: KeyedDecodingContainer<RawKey>, forKey key: String
+) throws -> T? {
+  let rawKey = RawKey(key)
+  guard container.contains(rawKey) else { return nil }
+  return try container.decode(type, forKey: rawKey)
+}
+
 private struct WireItemMark: Codable {
   let value: AnswerItemMark
 
@@ -636,7 +675,7 @@ private struct WireItemMark: Codable {
     let c = try decoder.container(keyedBy: RawKey.self)
     try checkAllowedKeys(c, context: "AnswerItemMark") { $0 == "indent" || $0 == "number" }
     let indent = try c.decode(Int.self, forKey: RawKey("indent"))
-    let number = try c.decodeIfPresent(Int.self, forKey: RawKey("number"))
+    let number = try decodeNonNullIfPresent(Int.self, from: c, forKey: "number")
     let mark = AnswerItemMark(indent: indent, number: number)
     try validateMark(mark)
     self.value = mark
@@ -666,12 +705,12 @@ private struct WireRun: Codable {
       }
     }
     let text = try c.decode(String.self, forKey: RawKey("text"))
-    let link = try c.decodeIfPresent(Bool.self, forKey: RawKey("link")) ?? false
-    let href = try c.decodeIfPresent(String.self, forKey: RawKey("href"))
-    let bold = try c.decodeIfPresent(Bool.self, forKey: RawKey("bold")) ?? false
-    let italic = try c.decodeIfPresent(Bool.self, forKey: RawKey("italic")) ?? false
-    let code = try c.decodeIfPresent(Bool.self, forKey: RawKey("code")) ?? false
-    let ref = try c.decodeIfPresent(String.self, forKey: RawKey("ref"))
+    let link = try decodeNonNullIfPresent(Bool.self, from: c, forKey: "link") ?? false
+    let href = try decodeNonNullIfPresent(String.self, from: c, forKey: "href")
+    let bold = try decodeNonNullIfPresent(Bool.self, from: c, forKey: "bold") ?? false
+    let italic = try decodeNonNullIfPresent(Bool.self, from: c, forKey: "italic") ?? false
+    let code = try decodeNonNullIfPresent(Bool.self, from: c, forKey: "code") ?? false
+    let ref = try decodeNonNullIfPresent(String.self, from: c, forKey: "ref")
     self.value = AnswerRun(
       text: text, link: link, href: href, bold: bold, italic: italic, code: code, ref: ref)
   }
@@ -704,12 +743,13 @@ private struct WireOption: Codable {
     }
     let label = try c.decode(String.self, forKey: RawKey("label"))
     let prompt = try c.decode(String.self, forKey: RawKey("prompt"))
-    let recommended = try c.decodeIfPresent(Bool.self, forKey: RawKey("recommended")) ?? false
-    let rationale = try c.decodeIfPresent(String.self, forKey: RawKey("rationale"))
+    let recommended =
+      try decodeNonNullIfPresent(Bool.self, from: c, forKey: "recommended") ?? false
+    let rationale = try decodeNonNullIfPresent(String.self, from: c, forKey: "rationale")
     // Validate TS-only optional fields if present, then drop them.
-    _ = try c.decodeIfPresent(String.self, forKey: RawKey("description"))
-    _ = try c.decodeIfPresent(String.self, forKey: RawKey("icon"))
-    _ = try c.decodeIfPresent(String.self, forKey: RawKey("accent"))
+    _ = try decodeNonNullIfPresent(String.self, from: c, forKey: "description")
+    _ = try decodeNonNullIfPresent(String.self, from: c, forKey: "icon")
+    _ = try decodeNonNullIfPresent(String.self, from: c, forKey: "accent")
     self.value = AnswerOption(
       label: label, prompt: prompt, recommended: recommended, rationale: rationale)
   }
@@ -758,8 +798,9 @@ private struct WireInsight: Codable {
     }
     let label = try c.decode(String.self, forKey: RawKey("label"))
     let value = try c.decode(String.self, forKey: RawKey("value"))
-    let description = try c.decodeIfPresent(String.self, forKey: RawKey("description"))
-    let action = try c.decodeIfPresent(WireInsightAction.self, forKey: RawKey("action"))?.value
+    let description = try decodeNonNullIfPresent(String.self, from: c, forKey: "description")
+    let action =
+      try decodeNonNullIfPresent(WireInsightAction.self, from: c, forKey: "action")?.value
     self.value = AnswerInsight(
       label: label, value: value, description: description, action: action)
   }
@@ -786,7 +827,7 @@ private struct WireToolRun: Codable {
     let c = try decoder.container(keyedBy: RawKey.self)
     try checkAllowedKeys(c, context: "AnswerToolRun") { $0 == "tool" || $0 == "target" }
     let tool = try c.decode(String.self, forKey: RawKey("tool"))
-    let target = try c.decodeIfPresent(String.self, forKey: RawKey("target"))
+    let target = try decodeNonNullIfPresent(String.self, from: c, forKey: "target")
     self.value = AnswerToolRun(tool: tool, target: target)
   }
 
@@ -914,7 +955,7 @@ private struct WireBlock: Codable {
       try checkAllowedKeys(c, context: "ListBlock") {
         $0 == "type" || $0 == "ordered" || $0 == "items"
       }
-      let ordered = try c.decodeIfPresent(Bool.self, forKey: RawKey("ordered")) ?? false
+      let ordered = try decodeNonNullIfPresent(Bool.self, from: c, forKey: "ordered") ?? false
       let items = try c.decode([[WireRun]].self, forKey: RawKey("items")).map { $0.map(\.value) }
       if items.isEmpty || items.contains(where: \.isEmpty) {
         throw invalid("ListBlock items must be non-empty arrays of runs")
@@ -932,7 +973,7 @@ private struct WireBlock: Codable {
         $0 == "type" || $0 == "text" || $0 == "lang"
       }
       let text = try c.decode(String.self, forKey: RawKey("text"))
-      let lang = try c.decodeIfPresent(String.self, forKey: RawKey("lang"))
+      let lang = try decodeNonNullIfPresent(String.self, from: c, forKey: "lang")
       self.value = .code(text: text, lang: lang)
 
     case "table":
@@ -960,7 +1001,7 @@ private struct WireBlock: Codable {
         $0 == "type" || $0 == "prompt" || $0 == "options"
       }
       // Validate TS-only prompt field if present, then drop it.
-      _ = try c.decodeIfPresent(String.self, forKey: RawKey("prompt"))
+      _ = try decodeNonNullIfPresent(String.self, from: c, forKey: "prompt")
       let options = try c.decode([WireOption].self, forKey: RawKey("options")).map(\.value)
       if options.isEmpty { throw invalid("OptionsBlock options must be non-empty") }
       self.value = .options(options)
@@ -1077,7 +1118,9 @@ private struct WireNode: Codable {
     let indent: Int
     if c.contains(indentKey) {
       indent = try c.decode(Int.self, forKey: indentKey)
-      if indent < 1 { throw invalid("AnswerNode indent must be >= 1 when present") }
+      if indent < 1 || indent > maxSafeInteger {
+        throw invalid("AnswerNode indent must be between 1 and \(maxSafeInteger) when present")
+      }
     } else {
       indent = 0
     }
@@ -1102,7 +1145,9 @@ private struct WireNode: Codable {
     let dropped: Int
     if c.contains(droppedKey) {
       dropped = try c.decode(Int.self, forKey: droppedKey)
-      if dropped < 1 { throw invalid("AnswerNode dropped must be >= 1 when present") }
+      if dropped < 1 || dropped > maxSafeInteger {
+        throw invalid("AnswerNode dropped must be between 1 and \(maxSafeInteger) when present")
+      }
     } else {
       dropped = 0
     }
@@ -1251,7 +1296,7 @@ private struct WireOp: Codable {
         $0 == "op" || $0 == "at" || $0 == "run" || $0 == "keep" || $0 == "add"
       }
       let at = try c.decode(Int.self, forKey: RawKey("at"))
-      let run = try c.decodeIfPresent(Int.self, forKey: RawKey("run"))
+      let run = try decodeNonNullIfPresent(Int.self, from: c, forKey: "run")
       let keep = try c.decode(Int.self, forKey: RawKey("keep"))
       let add = try c.decode(String.self, forKey: RawKey("add"))
       self.value = .text(at: at, run: run, keep: keep, add: add)
@@ -1321,18 +1366,22 @@ private struct WireSnapshot: Codable {
       }
     }
     let revision = try c.decode(Int.self, forKey: RawKey("revision"))
-    if revision < 0 { throw invalid("Snapshot revision must be non-negative") }
+    if !isSafeNonNegInt(revision) {
+      throw invalid("Snapshot revision must be a non-negative safe integer")
+    }
     let finished = try c.decode(Bool.self, forKey: RawKey("finished"))
     let withheld = try c.decode(Int.self, forKey: RawKey("withheld"))
-    if withheld < 0 { throw invalid("Snapshot withheld must be non-negative") }
+    if !isSafeNonNegInt(withheld) {
+      throw invalid("Snapshot withheld must be a non-negative safe integer")
+    }
     let nodes = try c.decode([WireNode].self, forKey: RawKey("nodes")).map(\.value)
     self.value = AnswerSnapshot(
       revision: revision, finished: finished, withheld: withheld, nodes: nodes)
   }
 
   func encode(to encoder: Encoder) throws {
-    if value.revision < 0 || value.withheld < 0 {
-      throw invalid("Snapshot revision and withheld must be non-negative")
+    if !isSafeNonNegInt(value.revision) || !isSafeNonNegInt(value.withheld) {
+      throw invalid("Snapshot revision and withheld must be non-negative safe integers")
     }
     var c = encoder.container(keyedBy: RawKey.self)
     try c.encode(answerChangeVersion, forKey: RawKey("v"))
@@ -1359,13 +1408,25 @@ private struct WireChange: Codable {
     }
     let from = try c.decode(Int.self, forKey: RawKey("from"))
     let to = try c.decode(Int.self, forKey: RawKey("to"))
+    if !isSafeNonNegInt(from) || !isSafeNonNegInt(to) {
+      throw invalid("Change revision numbers must be non-negative safe integers")
+    }
     let ops = try c.decode([WireOp].self, forKey: RawKey("ops")).map(\.value)
-    let finished = try c.decodeIfPresent(Bool.self, forKey: RawKey("finished"))
-    let withheld = try c.decodeIfPresent(Int.self, forKey: RawKey("withheld"))
+    let finished = try decodeNonNullIfPresent(Bool.self, from: c, forKey: "finished")
+    let withheld = try decodeNonNullIfPresent(Int.self, from: c, forKey: "withheld")
+    if let w = withheld, !isSafeNonNegInt(w) {
+      throw invalid("Change withheld must be a non-negative safe integer")
+    }
     self.value = AnswerChange(from: from, to: to, ops: ops, finished: finished, withheld: withheld)
   }
 
   func encode(to encoder: Encoder) throws {
+    if !isSafeNonNegInt(value.from) || !isSafeNonNegInt(value.to) {
+      throw invalid("Change revision numbers must be non-negative safe integers")
+    }
+    if let w = value.withheld, !isSafeNonNegInt(w) {
+      throw invalid("Change withheld must be a non-negative safe integer")
+    }
     var c = encoder.container(keyedBy: RawKey.self)
     try c.encode(answerChangeVersion, forKey: RawKey("v"))
     try c.encode(value.from, forKey: RawKey("from"))

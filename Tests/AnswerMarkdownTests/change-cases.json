@@ -1257,5 +1257,500 @@
         { "key": "40", "settled": false, "block": { "type": "code", "text": "a🚀b" } }
       ]
     }
+  },
+  {
+    "name": "splice-middle-shrink-different-count",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [
+        { "key": "0", "settled": true, "block": { "type": "p", "runs": [{ "text": "n0" }] } },
+        { "key": "10", "settled": false, "block": { "type": "p", "runs": [{ "text": "n1" }] } },
+        { "key": "20", "settled": false, "block": { "type": "p", "runs": [{ "text": "n2" }] } },
+        { "key": "30", "settled": false, "block": { "type": "p", "runs": [{ "text": "n3" }] } }
+      ]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [
+          {
+            "op": "splice", "at": 1, "remove": 2,
+            "nodes": [{ "key": "10.1", "settled": false, "block": { "type": "p", "runs": [{ "text": "mid" }] } }]
+          }
+        ]
+      }
+    ],
+    "result": {
+      "v": 1, "revision": 1, "finished": false, "withheld": 0,
+      "nodes": [
+        { "key": "0", "settled": true, "block": { "type": "p", "runs": [{ "text": "n0" }] } },
+        { "key": "10.1", "settled": false, "block": { "type": "p", "runs": [{ "text": "mid" }] } },
+        { "key": "30", "settled": false, "block": { "type": "p", "runs": [{ "text": "n3" }] } }
+      ]
+    }
+  },
+  {
+    "name": "children-replace-tail-growing",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [
+        {
+          "key": "0", "settled": false,
+          "block": {
+            "type": "p",
+            "runs": [{ "text": "r0" }, { "text": "r1" }, { "text": "r2" }, { "text": "r3" }]
+          }
+        }
+      ]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [
+          {
+            "op": "children", "at": 0, "keep": 1,
+            "add": [{ "text": "n0" }, { "text": "n1" }, { "text": "n2" }, { "text": "n3" }]
+          }
+        ]
+      }
+    ],
+    "result": {
+      "v": 1, "revision": 1, "finished": false, "withheld": 0,
+      "nodes": [
+        {
+          "key": "0", "settled": false,
+          "block": {
+            "type": "p",
+            "runs": [{ "text": "r0" }, { "text": "n0" }, { "text": "n1" }, { "text": "n2" }, { "text": "n3" }]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "children-text-settle-preserve-node-facts",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [
+        {
+          "key": "0", "settled": false, "indent": 2, "info": "meta", "dropped": 3,
+          "block": { "type": "p", "runs": [{ "text": "hi" }] }
+        },
+        {
+          "key": "10", "settled": false, "indent": 4, "info": "js title=a.js", "dropped": 1,
+          "block": { "type": "code", "text": "x", "lang": "js" }
+        }
+      ]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [
+          { "op": "children", "at": 0, "keep": 1, "add": [{ "text": " there" }] }
+        ]
+      },
+      {
+        "v": 1, "from": 1, "to": 2,
+        "ops": [
+          { "op": "text", "at": 0, "run": 0, "keep": 2, "add": "!" }
+        ]
+      },
+      {
+        "v": 1, "from": 2, "to": 3,
+        "ops": [
+          { "op": "text", "at": 1, "keep": 1, "add": "=1" }
+        ]
+      },
+      {
+        "v": 1, "from": 3, "to": 4,
+        "ops": [
+          { "op": "settle", "at": 0, "count": 2 }
+        ]
+      }
+    ],
+    "result": {
+      "v": 1, "revision": 4, "finished": false, "withheld": 0,
+      "nodes": [
+        {
+          "key": "0", "settled": true, "indent": 2, "info": "meta", "dropped": 3,
+          "block": { "type": "p", "runs": [{ "text": "hi!" }, { "text": " there" }] }
+        },
+        {
+          "key": "10", "settled": true, "indent": 4, "info": "js title=a.js", "dropped": 1,
+          "block": { "type": "code", "text": "x=1", "lang": "js" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "error-invalid-unsafe-to-integer",
+    "snapshot": { "v": 1, "revision": 9007199254740991, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 9007199254740991, "to": 9007199254740992, "ops": [] }
+    ],
+    "error": "invalid",
+    "snapshotAfter": { "v": 1, "revision": 9007199254740991, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-non-integer-from",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 0.5, "to": 1.5, "ops": [] }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-splice-nonboolean-settled",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": "yes", "block": { "type": "divider" } }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-splice-heading-level",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "block": { "type": "heading", "level": 4, "runs": [{ "text": "H" }] } }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-splice-bad-mark",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": -1 }] }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-children-bad-mark",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": 0 }] }]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "children", "at": 0, "keep": 1, "add": [[{ "text": "b" }]], "marks": [{ "indent": -1 }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": 0 }] }]
+    }
+  },
+  {
+    "name": "error-invalid-children-bad-list-item",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": 0 }] }]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "children", "at": 0, "keep": 1, "add": [[]], "marks": [{ "indent": 0 }] }]
+      }
+    ],
+    "error": "invalid",
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": 0 }] }]
+    }
+  },
+  {
+    "name": "error-invalid-children-bad-table-row",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "table", "header": [[{ "text": "h" }]], "rows": [] } }]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "children", "at": 0, "keep": 0, "add": [[[]]] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "table", "header": [[{ "text": "h" }]], "rows": [] } }]
+    }
+  },
+  {
+    "name": "error-invalid-splice-indent-zero",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "indent": 0, "block": { "type": "divider" } }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-splice-dropped-zero",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "dropped": 0, "block": { "type": "divider" } }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-splice-empty-info",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "info": "", "block": { "type": "code", "text": "x" } }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-splice-list-with-indent",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "indent": 2, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": 0 }] }] }]
+      }
+    ],
+    "error": "invalid",
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-finished-wrong-type",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [], "finished": "true" }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-withheld-negative",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [], "withheld": -1 }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-noop-with-withheld",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 0, "to": 0, "ops": [], "withheld": 1 }
+    ],
+    "error": "invalid",
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-splice-empty-runs",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "block": { "type": "p", "runs": [] } }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-children-list-keep-oob",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": 0 }] }]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "children", "at": 0, "keep": 2, "add": [[{ "text": "b" }]], "marks": [{ "indent": 0 }] }]
+      }
+    ],
+    "error": "invalid",
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "list", "items": [[{ "text": "a" }]] }, "marks": [{ "indent": 0 }] }]
+    }
+  },
+  {
+    "name": "error-invalid-text-add-wrong-type",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "code", "text": "a" } }]
+    },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [{ "op": "text", "at": 0, "keep": 1, "add": 123 }] }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "code", "text": "a" } }]
+    }
+  },
+  {
+    "name": "error-invalid-unknown-field-change",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [], "extra": true }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-unknown-field-op",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "divider" } }]
+    },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [{ "op": "settle", "at": 0, "count": 1, "extra": 1 }] }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "divider" } }]
+    }
+  },
+  {
+    "name": "error-invalid-unknown-field-node",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "splice", "at": 0, "remove": 0, "nodes": [{ "key": "0", "settled": false, "extra": 1, "block": { "type": "divider" } }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-unknown-field-run",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "p", "runs": [{ "text": "a" }] } }]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 0, "to": 1,
+        "ops": [{ "op": "children", "at": 0, "keep": 1, "add": [{ "text": "b", "extra": 1 }] }]
+      }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "p", "runs": [{ "text": "a" }] } }]
+    }
+  },
+  {
+    "name": "error-invalid-null-run-on-code",
+    "snapshot": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "code", "text": "ab" } }]
+    },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [{ "op": "text", "at": 0, "run": null, "keep": 2, "add": "X" }] }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": {
+      "v": 1, "revision": 0, "finished": false, "withheld": 0,
+      "nodes": [{ "key": "0", "settled": false, "block": { "type": "code", "text": "ab" } }]
+    }
+  },
+  {
+    "name": "error-invalid-null-finished",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [], "finished": null }
+    ],
+    "error": "invalid",
+    "schemaInvalid": true,
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-withheld-unsafe-int",
+    "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
+    "changes": [
+      { "v": 1, "from": 0, "to": 1, "ops": [], "withheld": 9007199254740993 }
+    ],
+    "error": "invalid",
+    "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
+  },
+  {
+    "name": "error-invalid-rollback-splice-remove-and-text-run",
+    "snapshot": {
+      "v": 1, "revision": 2, "finished": false, "withheld": 0,
+      "nodes": [
+        { "key": "0", "settled": false, "block": { "type": "p", "runs": [{ "text": "Alpha🚀Beta" }] } },
+        { "key": "20", "settled": true, "block": { "type": "divider" } },
+        { "key": "30", "settled": false, "block": { "type": "code", "text": "hi" } }
+      ]
+    },
+    "changes": [
+      {
+        "v": 1, "from": 2, "to": 3,
+        "ops": [
+          { "op": "text", "at": 0, "run": 0, "keep": 5, "add": "!!" },
+          {
+            "op": "splice", "at": 1, "remove": 1,
+            "nodes": [
+              { "key": "20.1", "settled": false, "block": { "type": "p", "runs": [{ "text": "Temp1" }] } },
+              { "key": "25.1", "settled": false, "block": { "type": "p", "runs": [{ "text": "Temp2" }] } }
+            ]
+          },
+          { "op": "settle", "at": 0, "count": 1 },
+          { "op": "text", "at": 0, "run": 0, "keep": 0, "add": "fail" }
+        ]
+      }
+    ],
+    "error": "invalid",
+    "snapshotAfter": {
+      "v": 1, "revision": 2, "finished": false, "withheld": 0,
+      "nodes": [
+        { "key": "0", "settled": false, "block": { "type": "p", "runs": [{ "text": "Alpha🚀Beta" }] } },
+        { "key": "20", "settled": true, "block": { "type": "divider" } },
+        { "key": "30", "settled": false, "block": { "type": "code", "text": "hi" } }
+      ]
+    }
   }
 ]

@@ -400,4 +400,93 @@ final class ChangeTests: XCTestCase {
     let decoded = try AnswerChange(json: data)
     XCTAssertEqual(decoded, change)
   }
+
+  func testRejectsNullOptionalFieldsAndUnsafeIntegers() throws {
+    let baseSnap = #"{"v":1,"revision":1,"finished":false,"withheld":0,"nodes":[{"key":"0","settled":false,"block":{"type":"code","text":"ab"}}]}"#
+    let pSnap = #"{"v":1,"revision":1,"finished":false,"withheld":0,"nodes":[{"key":"0","settled":false,"block":{"type":"p","runs":[{"text":"ab"}]}}]}"#
+    let badPayloads: [(String, String)] = [
+      (baseSnap, #"{"v":1,"from":1,"to":2,"ops":[{"op":"text","at":0,"run":null,"keep":2,"add":"X"}]}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[],"finished":null}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[],"withheld":null}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[{"op":"children","at":0,"keep":0,"add":[{"text":"a","bold":null}]}]}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[{"op":"children","at":0,"keep":0,"add":[{"text":"a","href":null}]}]}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[{"op":"splice","at":0,"remove":0,"nodes":[{"key":"1","settled":false,"block":{"type":"list","items":[[{"text":"a"}]]},"marks":[{"indent":0,"number":null}]}]}]}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[{"op":"splice","at":0,"remove":0,"nodes":[{"key":"1","settled":false,"block":{"type":"code","text":"a","lang":null}}]}]}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[{"op":"splice","at":0,"remove":0,"nodes":[{"key":"1","settled":false,"block":{"type":"list","ordered":null,"items":[[{"text":"a"}]]},"marks":[{"indent":0}]}]}]}"#),
+      (pSnap, #"{"v":1,"from":9007199254740991,"to":9007199254740992,"ops":[]}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[],"withheld":9007199254740993}"#),
+      (pSnap, #"{"v":1,"from":1,"to":2,"ops":[{"op":"splice","at":0,"remove":0,"nodes":[{"key":"1","settled":false,"block":{"type":"list","items":[[{"text":"a"}]]},"marks":[{"indent":9007199254740993}]}]}]}"#),
+    ]
+    for (snapRaw, changeRaw) in badPayloads {
+      var snap = try AnswerSnapshot(json: Data(snapRaw.utf8))
+      XCTAssertThrowsError(try {
+        let change = try AnswerChange(json: Data(changeRaw.utf8))
+        try snap.apply(change)
+      }()) { err in
+        XCTAssertEqual((err as? AnswerDocumentError)?.code, .invalid, "Payload should be invalid: \(changeRaw)")
+      }
+    }
+
+    // Direct Swift apply checks for unsafe integers and empty table cell.
+    var unsafeSnap = AnswerSnapshot(revision: 9_007_199_254_740_991)
+    XCTAssertThrowsError(
+      try unsafeSnap.apply(AnswerChange(from: 9_007_199_254_740_991, to: 9_007_199_254_740_992, ops: []))
+    ) { err in
+      XCTAssertEqual((err as? AnswerDocumentError)?.code, .invalid)
+    }
+
+    var tableSnap = AnswerSnapshot(
+      revision: 0,
+      nodes: [
+        AnswerNode(
+          key: "0", settled: false,
+          block: .table(header: [[AnswerRun(text: "H")]], rows: []))
+      ])
+    XCTAssertThrowsError(
+      try tableSnap.apply(
+        AnswerChange(
+          from: 0, to: 1,
+          ops: [.children(at: 0, keep: 0, add: .rows([[[]]]), marks: [])]))
+    ) { err in
+      XCTAssertEqual((err as? AnswerDocumentError)?.code, .invalid)
+    }
+  }
+
+  func testRunTextUndoTailRollbackAndRemoveSpliceAtomicity() throws {
+    let initial = AnswerSnapshot(
+      revision: 1,
+      nodes: [
+        AnswerNode(
+          key: "0", settled: false,
+          block: .paragraph(runs: [AnswerRun(text: "Prefix🚀Suffix")])),
+        AnswerNode(key: "10", settled: true, block: .divider),
+        AnswerNode(key: "20", settled: false, block: .heading(level: 4, runs: [AnswerRun(text: "Custom")])),
+      ])
+
+    var rolled = initial
+    XCTAssertThrowsError(
+      try rolled.apply(
+        AnswerChange(
+          from: 1, to: 2,
+          ops: [
+            .text(at: 0, run: 0, keep: 6, add: "123"),
+            .text(at: 0, run: 0, keep: 9, add: "456"),
+            .splice(
+              at: 1, remove: 1,
+              nodes: [AnswerNode(key: "10.1", settled: false, block: .code(text: "tmp", lang: nil))]),
+            .text(at: 0, run: 0, keep: 999, add: "boom"),
+          ]))
+    ) { err in
+      XCTAssertEqual((err as? AnswerDocumentError)?.code, .invalid)
+    }
+    XCTAssertEqual(rolled, initial)
+
+    // Hand-built heading with level outside 1...3 must keep its .heading case after a text op.
+    var preserved = initial
+    try preserved.apply(
+      AnswerChange(from: 1, to: 2, ops: [.text(at: 2, run: 0, keep: 6, add: "!")]))
+    XCTAssertEqual(
+      preserved.nodes[2].block,
+      .heading(level: 4, runs: [AnswerRun(text: "Custom!")]))
+  }
 }

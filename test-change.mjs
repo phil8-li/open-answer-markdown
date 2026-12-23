@@ -241,10 +241,18 @@ for (const row of CHANGE_CASES) {
   })
 }
 
-test("snapshot version mismatch and non-object inputs throw expected error codes", () => {
+test("snapshot version mismatch, hostile foreign JSON, and deep-check safety throw expected error codes", () => {
   assert.throws(
     () => applyAnswerChange({ ...emptyAnswerSnapshot, v: 2 }, { v: 1, from: 0, to: 1, ops: [] }),
     (err) => err instanceof AnswerDocumentError && err.code === "version",
+  )
+  assert.throws(
+    () => applyAnswerChange({ ...emptyAnswerSnapshot, revision: -1 }, { v: 1, from: 0, to: 1, ops: [] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+  )
+  assert.throws(
+    () => applyAnswerChange({ ...emptyAnswerSnapshot, revision: 9007199254740992 }, { v: 1, from: 0, to: 1, ops: [] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
   )
   assert.throws(
     () => applyAnswerChange(null, { v: 1, from: 0, to: 1, ops: [] }),
@@ -258,6 +266,101 @@ test("snapshot version mismatch and non-object inputs throw expected error codes
     () => applyAnswerChange(emptyAnswerSnapshot, { v: 1, from: 0, to: 1, ops: [{ op: "bogus" }] }),
     (err) => err instanceof AnswerDocumentError && err.code === "invalid",
   )
+
+  // Foreign JSON values that crash String(value) or recurse deeply must still throw AnswerDocumentError.
+  const odd = JSON.parse('{"toString":1,"valueOf":1}')
+  const deep = JSON.parse("[".repeat(20_000) + "]".repeat(20_000))
+  const pNode = { key: "0", settled: false, block: { type: "p", runs: [{ text: "ab" }] } }
+  const snapP = { v: 1, revision: 1, finished: false, withheld: 0, nodes: [pNode] }
+
+  assert.throws(
+    () => applyAnswerChange(snapP, { v: odd, from: 1, to: 2, ops: [] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "version",
+  )
+  assert.throws(
+    () => applyAnswerChange(snapP, { v: 1, from: 1, to: 2, ops: [{ op: "text", at: odd, keep: 0, add: "" }] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+  )
+  assert.throws(
+    () => applyAnswerChange(snapP, { v: 1, from: 1, to: 2, ops: [{ op: "children", at: 0, keep: deep, add: [] }] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+  )
+  assert.throws(
+    () => applyAnswerChange(snapP, { v: 1, from: 1, to: 2, ops: [{ op: "settle", at: 0, count: odd }] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+  )
+  assert.throws(
+    () => applyAnswerChange({ ...snapP, nodes: [null] }, { v: 1, from: 1, to: 2, ops: [{ op: "settle", at: 0, count: 1 }] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+  )
+  assert.throws(
+    () => applyAnswerChange({ ...snapP, nodes: [{ key: "0", settled: false }] }, { v: 1, from: 1, to: 2, ops: [{ op: "text", at: 0, keep: 0, add: "x" }] }),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+  )
+
+  // Foreign invalid blocks are rejected on splice AND survive answerSnapshotBlocks for deep validation.
+  const badBlocks = [
+    [{ type: "list", items: [null] }, { marks: [{ indent: 0 }] }],
+    [{ type: "table", header: [[{ text: "a" }]], rows: [null] }, {}],
+    [{ type: "options", options: [null] }, {}],
+    [{ type: "chart", title: "a", kind: "bar", labels: ["a"], series: [null] }, {}],
+    [{ type: "p", runs: [{ text: "a" }], html: "<b>" }, {}],
+  ]
+  for (const [block, extra] of badBlocks) {
+    assert.throws(
+      () => applyAnswerChange(emptyAnswerSnapshot, {
+        v: 1, from: 0, to: 1,
+        ops: [{ op: "splice", at: 0, remove: 0, nodes: [{ key: "1", settled: false, block, ...extra }] }],
+      }),
+      (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+    )
+    const foreignSnap = { v: 1, revision: 1, finished: false, withheld: 0, nodes: [{ key: "1", settled: false, block, ...extra }] }
+    const directValid = validateAnswerBlocks([block]).valid
+    const viaValid = validateAnswerBlocks(answerSnapshotBlocks(foreignSnap)).valid
+    assert.equal(viaValid, directValid)
+    assert.equal(viaValid, false)
+  }
+})
+
+test("large array paths: middle splice over 1,024 nodes and children tail replacement over 32 items", () => {
+  const mkNode = (k) => ({ key: String(k), settled: false, block: { type: "divider" } })
+  const base = Array.from({ length: 2_000 }, (_, i) => mkNode(i))
+  const snap0 = deepFreeze({ v: 1, revision: 0, finished: false, withheld: 0, nodes: base })
+
+  // Growing middle splice (> 1,024 inserted nodes, delta > 0)
+  const insertGrow = Array.from({ length: 1_200 }, (_, i) => mkNode(`g${i}`))
+  const snapGrow = applyAnswerChange(snap0, {
+    v: 1, from: 0, to: 1,
+    ops: [{ op: "splice", at: 400, remove: 500, nodes: insertGrow }],
+  })
+  const expectedGrow = [...base.slice(0, 400), ...insertGrow, ...base.slice(900)]
+  assert.equal(snapGrow.nodes.length, expectedGrow.length)
+  for (let i = 0; i < expectedGrow.length; i++) assert.equal(snapGrow.nodes[i], expectedGrow[i])
+
+  // Shrinking middle splice (> 1,024 inserted nodes, delta < 0)
+  const insertShrink = Array.from({ length: 1_100 }, (_, i) => mkNode(`s${i}`))
+  const snapShrink = applyAnswerChange(snapGrow, {
+    v: 1, from: 1, to: 2,
+    ops: [{ op: "splice", at: 300, remove: 1_300, nodes: insertShrink }],
+  })
+  const expectedShrink = [...expectedGrow.slice(0, 300), ...insertShrink, ...expectedGrow.slice(1_600)]
+  assert.equal(snapShrink.nodes.length, expectedShrink.length)
+  for (let i = 0; i < expectedShrink.length; i++) assert.equal(snapShrink.nodes[i], expectedShrink[i])
+
+  // sliceAndAppend with drop > 32 and total > source.length
+  const rows = Array.from({ length: 50 }, (_, i) => [[{ text: `r${i}` }]])
+  const tableSnap = deepFreeze({
+    v: 1, revision: 0, finished: false, withheld: 0,
+    nodes: [{ key: "0", settled: false, block: { type: "table", header: [[{ text: "H" }]], rows } }],
+  })
+  const added = Array.from({ length: 45 }, (_, i) => [[{ text: `n${i}` }]])
+  const tableNext = applyAnswerChange(tableSnap, {
+    v: 1, from: 0, to: 1,
+    ops: [{ op: "children", at: 0, keep: 10, add: added }],
+  })
+  const expectedRows = [...rows.slice(0, 10), ...added]
+  assert.equal(tableNext.nodes[0].block.rows.length, expectedRows.length)
+  for (let i = 0; i < expectedRows.length; i++) assert.equal(tableNext.nodes[0].block.rows[i], expectedRows[i])
 })
 
 test("property: 3,000 generated documents folded via changeBetween preserve state and immutability", () => {
@@ -415,6 +518,8 @@ test("fault injection over 200 changes: drop, repeat, swap, truncate, corrupt, a
     assert.deepEqual(s, finalExpected)
   }
 
+  let wireTruncateErrors = 0
+  let structuralTruncateRejects = 0
   for (let i = 0; i < 200; i++) {
     // 1. Drop change i (when i < 199, applying change i+1 sees a gap)
     if (i < 199) {
@@ -438,20 +543,29 @@ test("fault injection over 200 changes: drop, repeat, swap, truncate, corrupt, a
       recover(i)
     }
 
-    // 4. Truncate serialized JSON at multiple points
+    // 4a. Truncate serialized JSON at multiple points: JSON.parse must throw SyntaxError
     const raw = JSON.stringify(changes[i])
     for (const cut of [1, Math.floor(raw.length / 3), Math.floor((raw.length * 2) / 3), raw.length - 1]) {
-      let parsed
-      try {
-        parsed = JSON.parse(raw.slice(0, cut))
-      } catch {
-        continue
-      }
-      assert.throws(
-        () => applyAnswerChange(snapshots[i], parsed),
-        (err) => err instanceof AnswerDocumentError && (err.code === "invalid" || err.code === "version"),
-      )
+      assert.throws(() => JSON.parse(raw.slice(0, cut)), SyntaxError)
+      wireTruncateErrors++
     }
+
+    // 4b. Truncate required fields on parsed objects that reach applyAnswerChange
+    const missingOps = structuredClone(changes[i])
+    delete missingOps.ops
+    assert.throws(
+      () => applyAnswerChange(snapshots[i], missingOps),
+      (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+    )
+    structuralTruncateRejects++
+
+    const truncatedOp = structuredClone(changes[i])
+    delete truncatedOp.ops[0].at
+    assert.throws(
+      () => applyAnswerChange(snapshots[i], truncatedOp),
+      (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+    )
+    structuralTruncateRejects++
 
     // 5. Break one position or shape in change i
     const broken = structuredClone(changes[i])
@@ -466,6 +580,8 @@ test("fault injection over 200 changes: drop, repeat, swap, truncate, corrupt, a
     )
     recover(i)
   }
+  assert.equal(wireTruncateErrors, 200 * 4)
+  assert.equal(structuralTruncateRejects, 200 * 2)
 })
 
 test("durable log: replay from revision 0 and from every stored snapshot revision (including JSON round-trip)", () => {
@@ -503,13 +619,7 @@ test("durable log: replay from revision 0 and from every stored snapshot revisio
   }
 })
 
-test("way back: answerSnapshotBlocks produces independent v1 blocks valid for 0.1.0 across all 139 fixtures", async () => {
-  let beforeValidate = null
-  if (process.env.ANSWER_MARKDOWN_BEFORE) {
-    const beforeMod = await import(pathToFileURL(process.env.ANSWER_MARKDOWN_BEFORE).href)
-    beforeValidate = beforeMod.validateAnswerBlocks
-  }
-
+test("way back: answerSnapshotBlocks produces independent v1 blocks valid against v1 schema across all 139 fixtures", () => {
   for (const { name, streaming, blocks } of BLOCK_CASES) {
     const nodes = blocks.map((block, i) =>
       block.type === "list"
@@ -527,10 +637,6 @@ test("way back: answerSnapshotBlocks produces independent v1 blocks valid for 0.
     assert.deepEqual(JSON.parse(JSON.stringify(exported)), blocks, name)
     const vCurrent = validateAnswerBlocks(exported)
     assert.equal(vCurrent.valid, true, `${name}: ${JSON.stringify(vCurrent.errors)}`)
-    if (beforeValidate) {
-      const vBefore = beforeValidate(exported)
-      assert.equal(vBefore.valid, true, `0.1.0 validate failed on ${name}: ${JSON.stringify(vBefore.errors)}`)
-    }
     assert.equal(matchesJsonSchema(JSON.parse(JSON.stringify(exported)), SCHEMA_BLOCKS, SCHEMA_BLOCKS), true, name)
 
     // Mutate exported blocks and verify snapshot is unaffected.
@@ -545,5 +651,31 @@ test("way back: answerSnapshotBlocks produces independent v1 blocks valid for 0.
       if ("labels" in blk) blk.labels.push("MUTATED")
     }
     assert.deepEqual(snap, snapBeforeMutation, `mutating exported blocks mutated snapshot on ${name}`)
+  }
+})
+
+test("way back (0.1.0 build): answerSnapshotBlocks passes 0.1.0 validateAnswerBlocks across all 139 fixtures", async (t) => {
+  if (!process.env.ANSWER_MARKDOWN_BEFORE) {
+    t.skip("set ANSWER_MARKDOWN_BEFORE to verify against the 0.1.0 build")
+    return
+  }
+  const beforeMod = await import(pathToFileURL(process.env.ANSWER_MARKDOWN_BEFORE).href)
+  const beforeValidate = beforeMod.validateAnswerBlocks
+  for (const { name, streaming, blocks } of BLOCK_CASES) {
+    const nodes = blocks.map((block, i) =>
+      block.type === "list"
+        ? { key: String(i * 10), settled: !streaming, block, marks: block.items.map(() => ({ indent: 0 })) }
+        : { key: String(i * 10), settled: !streaming, block },
+    )
+    const snap = applyAnswerChange(emptyAnswerSnapshot, {
+      v: ANSWER_CHANGE_VERSION,
+      from: 0,
+      to: 1,
+      ops: [{ op: "splice", at: 0, remove: 0, nodes }],
+      finished: !streaming,
+    })
+    const exported = answerSnapshotBlocks(snap)
+    const vBefore = beforeValidate(exported)
+    assert.equal(vBefore.valid, true, `0.1.0 validate failed on ${name}: ${JSON.stringify(vBefore.errors)}`)
   }
 })
