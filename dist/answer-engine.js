@@ -1028,12 +1028,14 @@ function grow(text, value, track = true) {
     if (!value)
         return text;
     let { head, small } = text;
-    small += value;
-    if (small.length >= LEAF) {
-        flat = small.charCodeAt(0); // reading one unit makes the engine flatten the joined string
-        head += small;
+    const joined = small + value;
+    if (joined.length >= LEAF) {
+        flat = joined.charCodeAt(0); // reading one unit makes the engine flatten the joined string
+        head += joined === value ? detach(value) : joined; // a piece on its own can be a view into a larger string of the host
         small = "";
     }
+    else
+        small = joined;
     return { id: text.id, head, small, length: text.length + value.length, from: text.from, added: track ? text.added + value : "" };
 }
 /** A string that does not keep the text it was cut from alive. */
