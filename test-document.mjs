@@ -417,6 +417,55 @@ test("a list from a custom fence has a mark for each item, also when an edit pai
   }
 })
 
+test("the host is asked once about each line and each fence until a rewrite, also after a finish", () => {
+  const listen = () => {
+    const calls = []
+    return { calls, options: {
+      acceptReference(id) { calls.push(id); return id !== "no" },
+      customFences: { box(body) { calls.push({ body }); return { type: "quote", runs: [{ text: body || "empty" }] } }, none(body) { calls.push({ body }); return null } },
+    } }
+  }
+  const part = () => pick([line, () => "```context\n" + times(0, 4, () => pick(["doc-1", "doc-1", "- doc-2", "no", ""])).join("\n") + "\n```", () => `  \`\`\`${pick(["box", "none"])}\n${times(0, 3, word).join("\n")}\n\`\`\``,
+    () => "```box\n" + "long body\n".repeat(80) + pick(["", " ".repeat(1025)]) + "```", () => "```context\n" + "doc-3\n".repeat(100) + "```"])()
+  for (let i = 0; i < 600; i++) {
+    const text = times(1, 5, part).join(pick(["\n", "\n\n", "\r\n"])) + pick(["", "\n"])
+    const whole = listen()
+    readAnswerNodes(text, true, whole.options)
+    const { calls, options } = listen()
+    const { document, take } = follow(options)
+    for (let at = 0; at < text.length;) {
+      let end = Math.min(text.length, at + 1 + Math.floor(rand() * pick([4, 60, 2000])))
+      // A finish completes the last line, so the document finishes only where a line is whole.
+      const finishes = rand() < 0.4
+      if (finishes) while (end < text.length && text[end - 1] !== "\n" && !/^\r?\n/.test(text.slice(end, end + 2))) end++
+      if (isHigh(text, end)) end++
+      take(document.sync(text.slice(0, end)))
+      if (finishes) for (let k = 0; k < 2; k++) {
+        take(document.finish())
+        assert.deepEqual(plain(document.snapshot().nodes), oracle(text.slice(0, end), true, listen().options).nodes)
+        take(document.sync(text.slice(0, end)))
+      }
+      at = end
+    }
+    take(document.finish())
+    assert.deepEqual(calls, whole.calls, JSON.stringify(text))
+    assert.equal(document.stats().rewrites, 0)
+  }
+
+  // A line that went on is another line, and a rewrite can ask again.
+  const { calls, options } = listen()
+  const { document, take } = follow(options)
+  take(document.append("```context\ndoc-1"))
+  take(document.finish())
+  take(document.sync("```context\ndoc-12\n"))
+  take(document.finish())
+  take(document.sync("```context\ndoc-12\nno\n```"))
+  assert.deepEqual(calls, ["doc-1", "doc-12", "no"])
+  take(document.sync("New\n\n```context\ndoc-12\nno\n```"))
+  assert.equal(document.stats().rewrites, 1)
+  assert.equal(document.snapshot().withheld, 1)
+})
+
 test("snapshots are frozen, lazy and stable, and an old one survives appends, a finish and a rewrite", () => {
   for (const part of ["| *a* | b |\n", "- item\n", "word **bold** ", "x = 1\n", "> quote `x`\n", "A :: B\n"]) {
     const head = { "| *a* | b |\n": "| A | B |\n|--|--|\n", "x = 1\n": "```js\n", "A :: B\n": "```options\n" }[part] ?? ""

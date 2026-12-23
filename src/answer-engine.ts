@@ -636,18 +636,35 @@ function infoFact(fence: FenceInfo, block: AnswerBlock): string | undefined {
 const listFacts = (block: AnswerBlock, indent: number): Partial<BlockFacts> | undefined =>
   block.type === "list" ? { indent: 0, marks: ownList(block.items.map(() => Object.freeze({ indent }))) } : undefined
 
+/**
+ * What the host said about the last line of a fence before that line had its newline: an ID, or a closing line without `id`.
+ * `line` counts from the line after the opening one of the fence at `at`.
+ */
+export type Verdict = { at: number; line: number; id?: string; said: boolean | AnswerBlock | null }
+
+/** Ask the host about one line. In a document a line that later updates read again (`isOpen`) keeps its answer. */
+function ask<T extends Verdict["said"]>(out: Reader, g: Grammar, at: number, line: number, isOpen: boolean, call: () => T, id?: string): T {
+  if (!g.document) return call()
+  const known = out.verdict
+  if (known && known.at === at && known.line === line && known.id === id) return known.said as T
+  const said = call()
+  if (isOpen) out.verdict = { at, line, id, said }
+  return said
+}
+
 const stripNewlines = (source: string) => {
   let length = source.length
   while (length && source.charCodeAt(length - 1) === 10) length--
   return source.slice(0, length)
 }
 
-// The whole body of one fence. The incremental reader below must agree with it for every split.
-function readFenceBody(fence: FenceInfo, body: string[], closed: boolean, g: Grammar): (Structured & { withheld: number }) | number {
+// The whole body of one fence that starts at `at`. The incremental reader below must agree with it for every split.
+// `isLast`: its last line has no newline.
+function readFenceBody(fence: FenceInfo, body: string[], closed: boolean, g: Grammar, out: Reader, at: number, isLast: boolean): (Structured & { withheld: number }) | number {
   const { tag } = fence
   if (!isBuiltIn(tag)) {
     const source = body.join("\n")
-    const custom = closed && g.fences ? customFence(g, fence.token, source) : null
+    const custom = closed && g.fences ? ask(out, g, at, body.length, isLast, () => customFence(g, fence.token, source)) : null
     return { block: custom ?? { type: "code", text: stripNewlines(source), lang: fence.lang }, dropped: 0, withheld: 0 }
   }
   let dropped = 0
@@ -682,10 +699,10 @@ function readFenceBody(fence: FenceInfo, body: string[], closed: boolean, g: Gra
   } else if (tag === "context") {
     let withheld = 0
     const refs: string[] = []
-    for (const line of body) {
-      const id = withoutBullet(line)
+    for (let i = 0; i < body.length; i++) {
+      const id = withoutBullet(body[i])
       if (!id && g.document) continue
-      if (g.accept(id)) refs.push(id)
+      if (ask(out, g, at, i, isLast && !closed && i === body.length - 1, () => g.accept(id), id)) refs.push(id)
       else withheld++
     }
     return refs.length ? { block: { type: "context", refs }, dropped: 0, withheld } : withheld
@@ -698,11 +715,12 @@ function readFenceBody(fence: FenceInfo, body: string[], closed: boolean, g: Gra
   return { block: { type: "code", text: stripNewlines(source), lang: tag }, dropped: 0, withheld: 0 }
 }
 
+const hasHandler = ({ fences }: Grammar, tag: string) => !!fences && tag !== "" && Object.hasOwn(fences, tag)
+
 function customFence(g: Grammar, tag: string, body: string): AnswerBlock | null {
-  const handlers = g.fences
-  if (!handlers || !tag || !Object.hasOwn(handlers, tag)) return null
+  if (!hasHandler(g, tag)) return null
   try {
-    const block = structuredClone(handlers[tag](body, tag))
+    const block = structuredClone(g.fences![tag](body, tag))
     if (!block || !validateAnswerBlocks([block]).valid) return null
     return g.document ? wellFormedTree(cloneAnswerBlock(block)) : cloneAnswerBlock(block)
   } catch {
@@ -837,8 +855,10 @@ export type Reading = { blocks: AnswerBlock[]; facts: BlockFacts[]; withheld: nu
 type Reader = Reading & {
   /** Every block so far is final and the next one starts at `offset`. `v1` is the boundary that 0.1.0 counts. Returns true to stop. */
   settle?: (offset: number, line: number, v1: boolean) => boolean
-  /** An open context fence starts at `offset`. True: leave it to the caller, who reads it line by line, so the host sees each ID once. */
-  context?: (offset: number) => boolean
+  /** The fence after the last boundary needs the host and is still open, or its closing line is. True: leave it to the caller, who reads it
+   * into a checkpoint, so the host is asked once. */
+  leave?: () => boolean
+  verdict?: Verdict
 }
 
 export const reading = (): Reading => ({ blocks: [], facts: [], withheld: 0 })
@@ -911,8 +931,9 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
       i++
       while (i < lines.length && !(width ? closesFence(lines[i], width, g.legacyFences) : closesFormula(lines[i].trim()))) i++
       const closed = i < lines.length
-      if (!closed && complete && fence.tag === "context" && out.context?.(startOf(start))) return out
-      const read = readFenceBody(fence, lines.slice(start + 1, i), closed, g)
+      const asks = fence.tag === "context" || (closed && !isBuiltIn(fence.tag) && hasHandler(g, fence.token))
+      if (asks && complete && i >= lastLine && out.leave?.()) return out
+      const read = readFenceBody(fence, lines.slice(start + 1, i), closed, g, out, g.document ? startOf(start) : 0, i >= lastLine)
       if (typeof read === "number") out.withheld += read
       else {
         out.withheld += read.withheld
@@ -1472,8 +1493,9 @@ class Update implements Reader {
   stopped = false
   /** The source that is read now cannot settle anything yet. */
   quiet = false
-  /** Offset of an open context fence that `readBlocks` left to its cache, or -1. */
-  contextAt = -1
+  /** `readBlocks` left the fence at `start` to its cache. */
+  left = false
+  verdict: Verdict | undefined
   work = 0
 
   constructor(state: State, g: Grammar, final: boolean, stop: ((offset: number) => boolean) | undefined) {
@@ -1485,6 +1507,7 @@ class Update implements Reader {
     this.start = state.start
     this.line = state.line
     this.v1 = state.v1
+    this.verdict = state.verdict
   }
 
   settle(offset: number, line: number, isV1: boolean): boolean {
@@ -1505,10 +1528,8 @@ class Update implements Reader {
     return (this.stopped = this.stop?.(offset) === true)
   }
 
-  context(offset: number): boolean {
-    if (this.final) return false
-    this.contextAt = offset
-    return true
+  leave(): boolean {
+    return (this.left = !this.final)
   }
 }
 
@@ -1728,19 +1749,21 @@ function modeOf(tag: string, text: string): "json" | "lines" | undefined {
   return first === undefined ? undefined : first === "[" || first === "{" ? "json" : "lines"
 }
 
-function readEntry(tag: string, line: string, g: Grammar): unknown {
+type Accept = (id: string) => boolean
+
+function readEntry(tag: string, line: string, g: Grammar, accept: Accept): unknown {
   if (tag === "context") {
     const id = withoutBullet(line)
     if (!id && g.document) return undefined
-    return g.accept(id) ? id : null
+    return accept(id) ? id : null
   }
   if (!line.trim()) return undefined
   return tag === "options" ? parseOptionLine(line.trim()) : tag === "tools" ? parseToolLine(line.trim()) : parseInsightLine(line)
 }
 
 // The entry of one line goes to `entries`, or into a count.
-function addEntry(tag: string, line: string, g: Grammar, entries: unknown[], to: { recommended: boolean; dropped: number; withheld: number }) {
-  const entry = readEntry(tag, line, g)
+function addEntry(tag: string, line: string, g: Grammar, accept: Accept, entries: unknown[], to: { recommended: boolean; dropped: number; withheld: number }) {
+  const entry = readEntry(tag, line, g, accept)
   if (entry === undefined) return
   if (entry === null) {
     if (tag === "context") to.withheld++
@@ -1818,7 +1841,7 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
   let readable = true
   if (data) {
     data = { ...data, mode }
-    const read = readData(data, fence.tag, body, pending, content, closed, update)
+    const read = readData(data, cache, body, pending, content, closed, update)
     block = read.block
     dropped = read.dropped
     // Schema v1 output documents the drop of an invalid special fence. A document shows its text.
@@ -1829,7 +1852,9 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
         gap = ""
       }
     }
-  } else if (closed && g.fences) block = customFence(g, fence.token, textOf(content) + rest)
+  } else if (closed && g.fences) {
+    block = ask(update, g, cache.at, lines, newline < 0, () => customFence(g, fence.token, textOf(content) + rest))
+  }
   if (!block && readable) {
     const isChart = fence.tag === "chart"
     const loose = isChart || /[^\n]/.test(rest) ? rest : ""
@@ -1853,7 +1878,7 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
 }
 
 // What a built-in tag makes of its body. `data` belongs to the caller; the arrays in it are shared.
-function readData(data: FenceData, tag: string, body: string, pending: string, content: Text, closed: boolean, update: Update): { block: AnswerBlock | null; dropped: number } {
+function readData(data: FenceData, { at, lines: first, fence: { tag } }: FenceCache, body: string, pending: string, content: Text, closed: boolean, update: Update): { block: AnswerBlock | null; dropped: number } {
   const { g } = update
   data.solid ||= !!body.trim()
   if (data.mode === "json") {
@@ -1868,15 +1893,17 @@ function readData(data: FenceData, tag: string, body: string, pending: string, c
   }
   const entries: unknown[] = []
   const lines = body.split("\n")
-  for (let i = 0; i < lines.length - 1; i++) addEntry(tag, lines[i], g, entries, data)
+  const last = lines.length - 1
+  const accept = (i: number) => (id: string) => ask(update, g, at, first + i, i === last, () => g.accept(id), id)
+  for (let i = 0; i < last; i++) addEntry(tag, lines[i], g, accept(i), entries, data)
   // The unfinished line is an entry for now.
-  const last: unknown[] = []
+  const unfinished: unknown[] = []
   const look = { recommended: data.recommended, dropped: data.dropped, withheld: data.withheld }
-  if (!closed) addEntry(tag, pending, g, last, look)
+  if (!closed) addEntry(tag, pending, g, accept(last), unfinished, look)
   update.withheld += look.withheld
-  if (!(data.count + entries.length + last.length)) return { block: null, dropped: 0 }
-  let tail = last
-  if (update.final) tail = [...entries, ...last]
+  if (!(data.count + entries.length + unfinished.length)) return { block: null, dropped: 0 }
+  let tail = unfinished
+  if (update.final) tail = [...entries, ...unfinished]
   else {
     for (const entry of entries) freezeTree(entry)
     // A step that failed can have left entries after `count`. No view shows them.
@@ -2045,6 +2072,8 @@ export type State = {
   /** Rejected references before the region, and in it. */
   withheld: number
   openWithheld: number
+  /** Only in a document: the answer of the host about a line of the region that has no newline yet. */
+  verdict: Verdict | undefined
 }
 
 export type Step = Reading & {
@@ -2059,6 +2088,7 @@ export type Step = Reading & {
 export const newState = (g: Grammar): State => ({
   all: newText(), hold: provisional(g) ? newHold(0) : undefined, start: 0, line: 1, region: "", cache: undefined,
   count: 0, v1: { count: 0, end: 0 }, boundaries: { offsets: [], counts: [], withheld: [], size: 0 }, withheld: 0, openWithheld: 0,
+  verdict: undefined,
 })
 
 /** A region shorter than this is read again in full. That is as fast, and it needs no checkpoint. */
@@ -2066,10 +2096,10 @@ const SMALL = 512
 
 const position = (text: string, at: number, line: number): Position => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" })
 
-/** Make a checkpoint for the block that starts `text`, when it has one of the shapes that can go on for long. */
-function openCache(text: string, offset: number, line: number, g: Grammar): { cache: Cache; rest: string } | undefined {
+/** Make a checkpoint for the block that starts `text`, when it has one of the shapes that can go on for long. `left`: it is a fence that needs one. */
+function openCache(text: string, offset: number, line: number, g: Grammar, left = false): { cache: Cache; rest: string } | undefined {
   // Of the short regions only an open context fence needs one, so that the host sees each ID once.
-  if (text.length < SMALL && !text.includes("```")) return
+  if (!left && text.length < SMALL && !text.includes("```")) return
   const newline = text.indexOf("\n")
   const complete = newline >= 0
   const first = (complete ? text.slice(0, newline) : text).trim()
@@ -2078,7 +2108,7 @@ function openCache(text: string, offset: number, line: number, g: Grammar): { ca
   if (width || (g.document && complete && opensFormula(first))) {
     if (!complete) return
     const fence = width ? readFenceInfo(first, width) : FORMULA
-    if (text.length < SMALL && fence.tag !== "context") return
+    if (!left && text.length < SMALL && fence.tag !== "context") return
     const data: FenceData = { mode: undefined, solid: false, json: { depth: 0, string: false, escaped: false, complete: false, failed: false },
       read: undefined, entries: [], count: 0, recommended: false, dropped: 0, withheld: 0 }
     return {
@@ -2151,6 +2181,7 @@ export function advance(state: State, input: string, g: Grammar, final = false, 
       count: state.count + finals, v1: update.v1,
       boundaries: offsets.length === size ? state.boundaries : { offsets, counts, withheld: rejected, size: offsets.length },
       withheld: state.withheld + finalWithheld, openWithheld: withheld - finalWithheld,
+      verdict: update.verdict && update.verdict.at >= update.start ? update.verdict : undefined,
     },
   }
 }
@@ -2180,8 +2211,8 @@ function readRest(text: string, offset: number, line: number, update: Update, tr
 
 // Give the open region a checkpoint, so that the next update reads only its own text.
 function keepRegion(region: string, update: Update, tried: boolean): Open {
-  if (update.contextAt >= 0) {
-    const { cache, rest } = openCache(region, update.start, update.line, update.g)!
+  if (update.left) {
+    const { cache, rest } = openCache(region, update.start, update.line, update.g, true)!
     return { cache: extend(cache, rest, update)!.cache }
   }
   const opened = update.final || tried || region.length < SMALL ? undefined : openCache(region, update.start, update.line, update.g)
@@ -2341,6 +2372,7 @@ export function rewrite(old: State, text: string, g: Grammar): Rewrite {
       hold: hold && { ...hold, line: hold.line + shift, shown: hold.shown + shift, header: hold.header < 0 ? -1 : hold.header + shift },
       count: old.count + moved, v1: old.v1.end > (resume ? offsets[resume - 1] : 0) ? { count: old.v1.count + moved, end: old.v1.end + shift } : state.v1,
       boundaries: { ...next, size: next.offsets.length }, withheld: old.withheld + rejected, openWithheld: old.openWithheld,
+      verdict: undefined,
     },
   }
 }

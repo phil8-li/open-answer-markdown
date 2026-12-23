@@ -109,6 +109,33 @@ test("a long context fence asks the host at most twice for each ID", () => {
   for (const id of ids) assert.ok(calls.get(id) <= 2, `${id}: ${calls.get(id)}`)
 })
 
+test("one update asks the host at most once about each ID and each fence, wherever the text ends", () => {
+  let calls = []
+  const options = {
+    streaming: true, acceptReference(id) { calls.push(id); return !id.endsWith("7") },
+    customFences: { box(body) { calls.push(body); return { type: "quote", runs: [{ text: body.slice(0, 9) }] } }, none(body) { calls.push(body); return null } },
+  }
+  const ids = Array.from({ length: 100 }, (_, i) => `doc-${i}`).join("\n")
+  for (const legacyFences of [false, true]) {
+    for (const lead of ["", "Intro\n\n", "Intro\n", "- item\n", "| A | B |\n|--|--|\n| 1 | 2 |\n", "word ".repeat(200) + "\n", "> quote\n"]) {
+      for (const body of [`context\n${ids}`, "context\ndoc-1\ndoc-7", `box\n${"a".repeat(600)}`, "box\nshort", `none\n${"b\n".repeat(400)}`]) {
+        for (const end of ["", "\n", "\n```", "\n````", "\n```  \n", "\n```\nAfter"]) {
+          const text = `${lead}\`\`\`${body}${end}`
+          for (const make of [(stream) => stream.append(text), (stream) => stream.diff(text), (stream) => { stream.append("Old\n\nword"); calls = []; return stream.diff(text) },
+            (stream) => { stream.append(lead + "```"); calls = []; return stream.diff(text) }]) {
+            const stream = createAnswerMarkdownStream({ ...options, legacyFences })
+            calls = []
+            const { blocks } = make(stream)
+            assert.equal(new Set(calls).size, calls.length, JSON.stringify(text.slice(-80)))
+            assert.deepEqual(blocks, parseAnswerMarkdown(text, { ...options, legacyFences }))
+            assert.deepEqual(stream.append("\nx").blocks, parseAnswerMarkdown(text + "\nx", { ...options, legacyFences }))
+          }
+        }
+      }
+    }
+  }
+})
+
 test("a throwing policy leaves the stream as it was, also inside a long fence", () => {
   let failing = false
   const stream = createAnswerMarkdownStream({ streaming: true, acceptReference: () => { if (failing) throw new Error("offline"); return true } })

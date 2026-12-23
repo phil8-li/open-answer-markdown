@@ -328,6 +328,8 @@ export function createAnswerDocument(options = {}) {
             const change = commit(changes.finish(), true, step.withheld);
             paused = open;
             open = slots;
+            // The text can go on after `sync`. The host is not asked again about a last line that stays the same.
+            state = { ...state, verdict: step.state.verdict };
             parsed += step.work;
             return change;
         }),

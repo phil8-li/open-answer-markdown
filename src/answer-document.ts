@@ -13,7 +13,7 @@ import {
 export type AnswerDocumentOptions = {
   /** Decides whether a context ID can be shown. Sees complete lines only, each once until a rewrite. */
   acceptReference?: (id: string) => boolean
-  /** Handlers for closed fences with a tag that is not built in. Keys are exact, case-sensitive tags. */
+  /** Handlers for closed fences with a tag that is not built in. Keys are exact, case-sensitive tags. Each fence once until a rewrite. */
   customFences?: Readonly<Record<string, AnswerFenceParser>>
   /** The longest text, in UTF-16 units. Default 16,777,216. */
   maxChars?: number
@@ -373,6 +373,8 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
       const change = commit(changes.finish(), true, step.withheld)
       paused = open
       open = slots
+      // The text can go on after `sync`. The host is not asked again about a last line that stays the same.
+      state = { ...state, verdict: step.state.verdict }
       parsed += step.work
       return change
     }),

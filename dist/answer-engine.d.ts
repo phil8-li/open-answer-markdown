@@ -24,6 +24,16 @@ type FenceInfo = {
     tag: string;
     lang: string | undefined;
 };
+/**
+ * What the host said about the last line of a fence before that line had its newline: an ID, or a closing line without `id`.
+ * `line` counts from the line after the opening one of the fence at `at`.
+ */
+export type Verdict = {
+    at: number;
+    line: number;
+    id?: string;
+    said: boolean | AnswerBlock | null;
+};
 export declare function cloneAnswerBlock(block: AnswerBlock): AnswerBlock;
 export declare function sameTree(a: unknown, b: unknown): boolean;
 /** What a v1 block cannot say. Offsets are absolute. Only the document grammar fills them. */
@@ -43,8 +53,10 @@ export type Reading = {
 type Reader = Reading & {
     /** Every block so far is final and the next one starts at `offset`. `v1` is the boundary that 0.1.0 counts. Returns true to stop. */
     settle?: (offset: number, line: number, v1: boolean) => boolean;
-    /** An open context fence starts at `offset`. True: leave it to the caller, who reads it line by line, so the host sees each ID once. */
-    context?: (offset: number) => boolean;
+    /** The fence after the last boundary needs the host and is still open, or its closing line is. True: leave it to the caller, who reads it
+     * into a checkpoint, so the host is asked once. */
+    leave?: () => boolean;
+    verdict?: Verdict;
 };
 export declare const reading: () => Reading;
 /** Read complete blocks from `text`, which starts at `offset` on `firstLine`. This is the oracle for the engine below. */
@@ -236,6 +248,8 @@ export type State = {
     /** Rejected references before the region, and in it. */
     withheld: number;
     openWithheld: number;
+    /** Only in a document: the answer of the host about a line of the region that has no newline yet. */
+    verdict: Verdict | undefined;
 };
 export type Step = Reading & {
     state: State;
