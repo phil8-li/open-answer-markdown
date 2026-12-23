@@ -40,6 +40,11 @@ export declare function createAnswerDocument(options?: AnswerDocumentOptions): A
 export declare function readAnswerNodes(text: string, finished: boolean, options?: AnswerDocumentOptions): {
     withheld: number;
     nodes: AnswerNode[];
+    /** Offsets where every block before is final, and how many blocks those are. */
+    boundaries: {
+        offset: number;
+        count: number;
+    }[];
 };
 /** Read a stored answer: finished, at revision 1. */
 export declare function parseAnswerDocument(text: string, options?: AnswerDocumentOptions): AnswerSnapshot;

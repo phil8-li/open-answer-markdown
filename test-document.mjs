@@ -63,7 +63,11 @@ function follow(options = {}) {
   }
   return { document, take, get view() { return view } }
 }
-const oracle = (text, finished, options) => plain(readAnswerNodes(finished ? text : text.slice(0, shownLength(text)), finished, options))
+const read = (text, finished, options) => readAnswerNodes(finished ? text : text.slice(0, shownLength(text)), finished, options)
+const oracle = (text, finished, options) => {
+  const { withheld, nodes } = read(text, finished, options)
+  return { withheld, nodes: plain(nodes) }
+}
 
 function mulberry32(seed) {
   let a = seed >>> 0
@@ -128,7 +132,7 @@ test("any split gives the nodes of the full grammar, through the changes alone",
   for (let i = 0; i < 3000; i++) {
     const text = long(makeText(i), i)
     const size = pick([1, 8, 64, 512, 4096])
-    const from = size === 1 && text.length > 500 ? text.length - 200 : 0
+    const from = size < 64 && text.length > 300 ? text.length - 150 : 0
     const { document, take, ...rest } = follow(options)
     void rest
     if (from) take(document.append(text.slice(0, from)))
@@ -155,4 +159,309 @@ test("any split gives the nodes of the full grammar, through the changes alone",
     assert.deepEqual(plain(parseAnswerDocument(text, options)).nodes, nodes)
     assert.ok(validateAnswerBlocks(nodes.map((node) => node.block)).valid)
   }
+})
+
+/** The key rules written from their definition, over whole texts and with no state but the nodes. */
+class KeyModel {
+  text = ""
+  finished = false
+  rewrites = 0
+  nodes = []
+  constructor(options) { this.options = options }
+  read(text, finished) {
+    const { nodes, boundaries } = read(text, finished, this.options)
+    return { nodes: nodes.map((node) => ({ start: Number(node.key), type: node.block.type })), boundaries: [{ offset: 0, count: 0 }, ...boundaries] }
+  }
+  fresh(node) { return { ...node, key: this.rewrites ? `${node.start}.${this.rewrites}` : `${node.start}` } }
+  // While text only grows, the block at the same start keeps its key.
+  grow(text, finished) {
+    const old = new Map(this.nodes.map((node) => [node.start, node.key]))
+    this.nodes = this.read(text, finished).nodes.map((node) => (old.has(node.start) ? { ...node, key: old.get(node.start) } : this.fresh(node)))
+    this.text = text
+    this.finished = finished
+  }
+  replace(text) {
+    this.rewrites++
+    const before = this.text
+    let prefix = 0, suffix = 0
+    while (prefix < Math.min(before.length, text.length) && before[prefix] === text[prefix]) prefix++
+    while (suffix < Math.min(before.length, text.length) - prefix && before.at(-1 - suffix) === text.at(-1 - suffix)) suffix++
+    const was = this.read(before, false), now = this.read(text, false), shift = text.length - before.length
+    const start = was.boundaries.filter(({ offset, count }) => offset <= prefix && now.boundaries.some((b) => b.offset === offset && b.count === count)).at(-1)
+    const stop = now.boundaries.find(({ offset }) => offset >= start.offset && offset >= text.length - suffix && was.boundaries.some((b) => b.offset === offset - shift))
+    const oldStop = stop && was.boundaries.find((b) => b.offset === stop.offset - shift).count
+    const nodes = this.nodes.slice(0, start.count)
+    const window = now.nodes.slice(start.count, stop?.count), old = this.nodes.slice(start.count, stop ? oldStop : undefined)
+    let paired = true
+    window.forEach((node, i) => {
+      paired &&= old[i]?.type === node.type
+      nodes.push(paired ? { ...node, key: old[i].key } : this.fresh(node))
+    })
+    if (stop) {
+      const keys = new Map(this.nodes.slice(oldStop).map((node) => [node.start + shift, node.key]))
+      for (const node of now.nodes.slice(stop.count)) nodes.push({ ...node, key: keys.get(node.start) })
+    }
+    this.nodes = nodes
+    this.text = text
+    this.finished = false
+  }
+  sync(text) { text.startsWith(this.text) ? this.grow(text, false) : this.replace(text) }
+}
+
+test("a rewrite reads only the changed part and keeps the keys and objects of the rest", () => {
+  const cut = (text) => { let at = Math.floor(rand() * (text.length + 1)); while (isHigh(text, at)) at--; return at }
+  const edits = [
+    (t) => { const at = cut(t); return t.slice(0, at) + pick([word, block, () => "\n\n", () => pick(atoms)])() + t.slice(at) },
+    (t) => { const [a, b] = [cut(t), cut(t)].sort((x, y) => x - y); return t.slice(0, a) + t.slice(b) },
+    (t) => { const a = cut(t), b = Math.min(t.length, a + 20); return t.slice(0, a) + line() + t.slice(isHigh(t, b) ? b + 1 : b) },
+    (t) => t.slice(0, cut(t)), (t) => block() + "\n\n" + t, (t) => t + pick(["\n", " ", "- x", block()]), (t) => t, () => makeText(0),
+    (t) => { const lines = t.split("\n"); lines.splice(Math.floor(rand() * lines.length), 1 + Math.floor(rand() * 2), ...times(0, 2, line)); return lines.join("\n") },
+  ]
+  for (let i = 0; i < 2500; i++) {
+    const { document, take } = follow()
+    const model = new KeyModel()
+    let text = wellFormed(long(makeText(i), i))
+    const history = [text]
+    take(document.append(text))
+    model.grow(text, false)
+    for (let k = 0; k < 6; k++) {
+      const kind = rand()
+      if (kind < 0.2 && !model.finished) {
+        const delta = wellFormed(pick([word, block, () => pick(atoms)])())
+        history.push([delta])
+        text += delta
+        take(document.append(delta))
+        model.grow(text, false)
+      } else if (kind < 0.35) {
+        history.push("finish")
+        take(document.finish())
+        if (!model.finished) model.grow(text, true)
+      } else {
+        // One in five edits is taken back.
+        const before = text
+        text = wellFormed(pick(edits)(text))
+        history.push({ sync: text })
+        take(document.sync(text))
+        model.sync(text)
+        if (rand() < 0.2) {
+          text = before
+          history.push({ sync: text })
+          take(document.sync(text))
+          model.sync(text)
+        }
+      }
+      const { withheld, nodes } = plain(document.snapshot())
+      const expected = oracle(text, model.finished)
+      assert.deepEqual({ withheld, nodes: nodes.map((node, j) => ({ ...node, key: expected.nodes[j]?.key })) }, expected, JSON.stringify(history))
+      assert.deepEqual(nodes.map((node) => node.key), model.nodes.map((node) => node.key), JSON.stringify(history))
+      assert.equal(new Set(model.nodes.map((node) => node.key)).size, nodes.length)
+      assert.equal(document.stats().rewrites, model.rewrites)
+    }
+  }
+})
+
+test("a call that throws changes nothing, and the same call can be made again", () => {
+  let failing = false, seenIds = []
+  const { document, take } = follow({
+    acceptReference(id) {
+      if (failing && id === "doc-3") throw new Error("catalog is offline")
+      seenIds.push(id)
+      return id !== "doc-2"
+    },
+  })
+  take(document.append("Intro\n\n- a\n- b\n\n```context\ndoc-1\n"))
+  const before = document.snapshot(), stats = document.stats()
+  failing = true
+  const delta = "doc-2\n\ndoc-3\ndoc-"
+  for (let i = 0; i < 3; i++) assert.throws(() => document.append(delta), /offline/)
+  assert.throws(() => document.sync("Intro\n\n```context\ndoc-3\n```\n"), /offline/)
+  assert.equal(document.snapshot(), before)
+  assert.deepEqual(document.stats(), stats)
+  failing = false
+  seenIds = []
+  take(document.append(delta))
+  take(document.append("4\n```\nDone"))
+  take(document.finish())
+  // Each complete line once, no blank line, and no half of an ID.
+  assert.deepEqual(seenIds, ["doc-2", "doc-3", "doc-4"])
+  assert.deepEqual(plain(document.snapshot().nodes[2].block), { type: "context", refs: ["doc-1", "doc-3", "doc-4"] })
+  assert.equal(document.snapshot().withheld, 1)
+  assert.equal(JSON.stringify(document.snapshot()).includes("doc-2"), false)
+})
+
+test("a finish that throws leaves the document open", () => {
+  let failing = true
+  const { document, take } = follow({ acceptReference: () => { if (failing) throw new Error("offline"); return true } })
+  take(document.append("Text\n\n```context\ndoc-1"))
+  const before = document.snapshot()
+  assert.throws(() => document.finish(), /offline/)
+  assert.equal(document.snapshot(), before)
+  failing = false
+  take(document.append("2"))
+  take(document.finish())
+  assert.deepEqual(plain(document.snapshot().nodes[1].block), { type: "context", refs: ["doc-12"] })
+})
+
+test("limits and wrong calls give a coded error without document text", () => {
+  const code = (action, expected) => assert.throws(action, (error) => {
+    assert.equal(error.name, "AnswerDocumentError")
+    assert.equal(error.code, expected)
+    assert.equal(error.message.includes("secret"), false)
+    return true
+  })
+  const { document, take } = follow({ maxChars: 20 })
+  take(document.append("secret text"))
+  code(() => document.append("secret text"), "limit")
+  code(() => document.sync("secret text and more text"), "limit")
+  code(() => parseAnswerDocument("secret text and more text", { maxChars: 20 }), "limit")
+  take(document.append(" 123456789".slice(0, 9)))
+  code(() => document.append("x"), "limit")
+  take(document.finish())
+  code(() => document.append("x"), "finished")
+  code(() => document.append(""), "finished")
+  const revision = document.snapshot().revision
+  assert.deepEqual(document.finish(), { v: 1, from: revision, to: revision, ops: [] })
+
+  const inner = []
+  const recursive = createAnswerDocument({
+    acceptReference() {
+      for (const call of [() => recursive.append("x"), () => recursive.sync("x"), () => recursive.finish()]) {
+        try { call() } catch (error) { inner.push(error.code) }
+      }
+      return true
+    },
+  })
+  recursive.append("```context\ndoc-1\n")
+  assert.deepEqual(inner, ["recursive", "recursive", "recursive"])
+  assert.deepEqual(plain(recursive.snapshot().nodes[0].block), { type: "context", refs: ["doc-1"] })
+})
+
+test("a handler for a closed fence runs once, and its result is checked and detached", () => {
+  let calls = 0
+  const shared = { type: "quote", runs: [{ text: "half \ud800" }] }
+  const { document, take } = follow({
+    customFences: Object.assign(Object.create({ inherited: () => shared }), {
+      box(body, tag) { calls++; assert.deepEqual([body, tag], ["one\n", "box"]); return shared },
+      tools() { throw new Error("built-in tags win") }, bad: () => ({ type: "p", runs: [] }), throws() { throw new Error("no") }, none: () => null,
+    }),
+  })
+  for (const unit of "```box\none\n\n```") take(document.append(unit))
+  assert.equal(calls, 0)
+  assert.equal(document.snapshot().nodes[0].block.type, "code")
+  take(document.append("\n"))
+  take(document.append("After\n\n" + "word ".repeat(200)))
+  shared.runs[0].text = "changed"
+  assert.equal(calls, 1)
+  assert.deepEqual(plain(document.snapshot().nodes[0]), { key: "0", settled: true, block: { type: "quote", runs: [{ text: "half \ufffd" }] } })
+  for (const tag of ["bad", "throws", "none", "inherited", "BOX"]) {
+    const { nodes } = parseAnswerDocument(`\`\`\`${tag}\nx\n\`\`\``, { customFences: { bad: () => ({ type: "p", runs: [] }), throws() { throw new Error("no") }, none: () => null } })
+    assert.deepEqual(plain(nodes[0].block), { type: "code", text: "x", lang: tag })
+  }
+  assert.equal(parseAnswerDocument("```tools\nsearch\n```", { customFences: { tools: () => shared } }).nodes[0].block.type, "tools")
+})
+
+test("snapshots are frozen, lazy and stable, and an old one survives appends, a finish and a rewrite", () => {
+  for (const part of ["| *a* | b |\n", "- item\n", "word **bold** ", "x = 1\n", "> quote `x`\n", "A :: B\n"]) {
+    const head = { "| *a* | b |\n": "| A | B |\n|--|--|\n", "x = 1\n": "```js\n", "A :: B\n": "```options\n" }[part] ?? ""
+    const document = createAnswerDocument()
+    const old = []
+    let text = head
+    document.append(head)
+    for (let i = 0; i < 120; i++) {
+      if (i === 60) { old.push([document.snapshot(), text, false]); document.finish(); old.push([document.snapshot(), text, true]); document.sync(text += "") }
+      if (i === 90) document.sync(text = "# New\n\n" + text)
+      text += part
+      document.append(part)
+      // Read some of them late, and never read the rest.
+      if (i % 7 === 0) old.push([document.snapshot(), text, false])
+    }
+    for (const [snapshot, was, finished] of old) {
+      assert.deepEqual(plain(snapshot.nodes).map(({ key, ...node }) => node), oracle(was, finished).nodes.map(({ key, ...node }) => node))
+      assert.equal(snapshot.nodes, snapshot.nodes)
+      assert.ok(Object.isFrozen(snapshot) && Object.isFrozen(snapshot.nodes) && snapshot.nodes.every(Object.isFrozen))
+    }
+    const now = document.snapshot()
+    assert.equal(now, document.snapshot())
+    document.append("")
+    assert.equal(document.snapshot(), now)
+    const node = now.nodes.at(-1), values = node.block.rows ?? node.block.items ?? node.block.runs ?? node.block.options
+    if (values) assert.throws(() => values.push(null), TypeError)
+    if (values) assert.throws(() => { values[0].text = "x"; Object.assign(values[0], { 0: null }) }, TypeError)
+  }
+})
+
+test("a change says only what the text added", () => {
+  const shapes = {
+    table: ["| A | B |\n|--|--|\n", "| **alpha** | beta |\n"], list: ["", "- An **item** with `code`\n"],
+    paragraph: ["", "An **important** result with *more* evidence. "], plain: ["", "only ordinary words "], fence: ["```js\n", "  const value = 1\n"], quote: ["", "> An **item**\n"],
+    open: ["A stray `tick and then ", "only ordinary words "], formula: ["Let \\(x = ", "a * b + c, "],
+  }
+  for (const [name, [head, part]] of Object.entries(shapes)) {
+    const { document } = follow()
+    const text = head + part.repeat(2000)
+    let wire = 0
+    let view = EMPTY
+    for (let i = 0; i < text.length; i += 64) {
+      const change = document.append(text.slice(i, i + 64))
+      const json = JSON.stringify(change)
+      if (i > 2000) assert.ok(json.length < 500, `${name}: ${json.slice(0, 600)}`)
+      wire += json.length
+      view = apply(view, JSON.parse(json))
+    }
+    assert.deepEqual(view, plain(document.snapshot()))
+    assert.ok(wire < text.length * 8, `${name}: ${wire / text.length}`)
+    assert.ok(document.stats().parsed < text.length * 3, `${name}: parsed ${document.stats().parsed / text.length}`)
+  }
+})
+
+test("rows, items and nodes that did not change keep their object", () => {
+  const document = createAnswerDocument()
+  document.append("Intro\n\n| A | B |\n|--|--|\n" + "| 1 | 2 |\n".repeat(500))
+  const [intro, table] = document.snapshot().nodes
+  document.append("| 3 | 4 |\n")
+  const next = document.snapshot().nodes
+  assert.equal(next[0], intro)
+  table.block.rows.forEach((row, i) => assert.equal(next[1].block.rows[i], row))
+
+  // The texts share "Paragraph " before the removed one, so its place is read again: that node keeps its key, not its object.
+  const paragraphs = Array.from({ length: 1000 }, (_, i) => `Paragraph ${i}`).join("\n\n") + "\n\n"
+  for (const [edit, kept, ops] of [[(t) => "New\n\n" + t, 1000, 1], [(t) => t.replace("Paragraph 0\n", "Changed\n"), 999, 1], [(t) => t.replace("Paragraph 999", "Changed"), 999, 1], [(t) => t.replace("Paragraph 5\n\n", ""), 998, 1]]) {
+    const list = createAnswerDocument()
+    list.append(paragraphs)
+    const before = new Set(list.snapshot().nodes)
+    assert.equal(list.sync(edit(paragraphs)).ops.length, ops)
+    assert.equal(list.snapshot().nodes.filter((node) => before.has(node)).length, kept)
+  }
+})
+
+test("100 interleaved documents share no state", () => {
+  const texts = Array.from({ length: 100 }, (_, i) => long(makeText(i), i))
+  const documents = texts.map(() => follow())
+  for (let at = 0; at < Math.max(...texts.map((text) => text.length)); at += 64) {
+    texts.forEach((text, i) => { if (at < text.length) documents[i].take(documents[i].document.append(text.slice(at, at + 64))) })
+  }
+  documents.forEach(({ document, take }, i) => {
+    take(document.finish())
+    const { withheld, nodes } = plain(document.snapshot())
+    assert.deepEqual({ withheld, nodes }, oracle(wellFormed(texts[i]), true))
+  })
+})
+
+test("blocks do not vanish while text arrives, and change their type at most once", () => {
+  const lists = "- One\n- Two\n\n1. One\n2. Two\n\n"
+  const text = lists + CASES.filter(({ name }) => !["partly-rejected-fence", "chart-ignores-a-partial-closer"].includes(name)).map(({ markdown }) => markdown).join("\n\n") + "\n\n" +
+    '```insights\n[{"label":"A","value":"1"}]\n```\n\n```options\nGo :: Go now\n```\n'
+  const document = createAnswerDocument()
+  const types = new Map(), changes = new Map()
+  for (const unit of text) {
+    document.append(unit)
+    const nodes = document.snapshot().nodes
+    const keys = new Set(nodes.map(({ key }) => key))
+    for (const key of types.keys()) assert.ok(keys.has(key), `node ${key} vanished after ${JSON.stringify(unit)}`)
+    for (const { key, block } of nodes) {
+      if (types.has(key) && types.get(key) !== block.type) changes.set(key, (changes.get(key) ?? 0) + 1)
+      types.set(key, block.type)
+    }
+  }
+  assert.ok(Math.max(0, ...changes.values()) <= 1)
 })

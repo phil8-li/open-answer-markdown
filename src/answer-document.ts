@@ -400,20 +400,26 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
 }
 
 /** Internal: the nodes of `text`, read once from the start. The document must agree with it after every call. */
-export function readAnswerNodes(text: string, finished: boolean, options: AnswerDocumentOptions = {}): { withheld: number; nodes: AnswerNode[] } {
-  let count = 0
+export function readAnswerNodes(text: string, finished: boolean, options: AnswerDocumentOptions = {}): {
+  withheld: number
+  nodes: AnswerNode[]
+  /** Offsets where every block before is final, and how many blocks those are. */
+  boundaries: { offset: number; count: number }[]
+} {
+  const boundaries: { offset: number; count: number }[] = []
   const out = readBlocks(text, grammarOf(options, !finished), {
     ...reading(),
-    settle() {
-      count = this.blocks.length
+    settle(offset) {
+      boundaries.push({ offset, count: this.blocks.length })
       return false
     },
   })
+  const count = finished ? out.blocks.length : boundaries.at(-1)?.count ?? 0
   return {
-    withheld: out.withheld,
+    withheld: out.withheld, boundaries,
     nodes: out.blocks.map((block, i) => {
       freezeBlock(block)
-      return newNode(`${out.facts[i].start}`, finished || i < count, block, out.facts[i])
+      return newNode(`${out.facts[i].start}`, i < count, block, out.facts[i])
     }),
   }
 }

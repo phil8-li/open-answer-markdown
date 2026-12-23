@@ -1227,6 +1227,8 @@ function decideInline(source, math, runs) {
     const { spans, healed: blocked } = decided;
     if (source.includes("["))
         openBrackets(source, blocked);
+    const opener = math ? source.slice(decided.open, decided.open + 2) : "";
+    const closer = opener === "$$" ? "$$" : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined;
     let spanLimit = decided.open;
     let textLimit = decided.open - 2;
     let n = spans.length;
@@ -1251,25 +1253,27 @@ function decideInline(source, math, runs) {
             count += spans[i].start > at ? 2 : 1;
             at = spans[i].end;
         }
-        return { count, last, end };
+        return { count, last, end, closer };
     }
 }
-/** Add text to an open paragraph. The old state stays valid. */
+/** Add text to an open paragraph. The old state stays valid. `again` counts the older units that this read again. */
 function growInline(state, add, math) {
     const plain = settled(state.plain);
     const open = state.open && { ...state.open, text: settled(state.open.text) };
     if (!add)
-        return { inline: { ...state, plain, open } };
-    if (open && !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add)) {
+        return { inline: { ...state, plain, open }, again: 0 };
+    const { small, head } = state.source;
+    if (open && (state.closer ? !((small || head).slice(-1) + add).includes(state.closer) : !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add))) {
         open.text = grow(open.text, add);
-        return { inline: { ...state, plain, open, source: grow(state.source, add) } };
+        return { inline: { ...state, plain, open, source: grow(state.source, add) }, again: 0 };
     }
     const source = textOf(state.source) + add;
     const matched = [];
-    const { count, last, end } = decideInline(source, math, matched);
+    const { count, last, end, closer } = decideInline(source, math, matched);
+    const again = state.source.length;
     const rest = newText(source.slice(end));
     if (!count)
-        return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest } };
+        return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest, closer }, again };
     matched.length = count;
     let closed;
     if (plain.length) {
@@ -1285,8 +1289,8 @@ function growInline(state, add, math) {
     for (const run of matched)
         state.runs.push(Object.freeze(run));
     return {
-        inline: { runs: state.runs, count: state.runs.length, plain: newText(source.slice(last, end)), source: rest },
-        closed,
+        inline: { runs: state.runs, count: state.runs.length, plain: newText(source.slice(last, end)), source: rest, closer },
+        closed, again,
     };
 }
 /** The runs after the final ones, as they look now. `extra` is text that a later update can still take back. */
@@ -1314,7 +1318,7 @@ function viewInline(state, extra, streaming, math, closed) {
             tail.unshift({ text: textOf(plain) });
     }
     // Without this, text after an opener that never closes would be scanned again for each update.
-    if (!extra && end.endsOpen && source.length >= 64 && !/[`*[\]()\\$]$/.test(source)) {
+    if (!extra && end.endsOpen && source.length >= 64 && (state.closer || !/[`*[\]()\\$]$/.test(source))) {
         const last = tail[tail.length - 1];
         state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
             lead: tail.length > 1 && lead ? settledLead(lead) : undefined };
@@ -1491,9 +1495,9 @@ function extendProse(cache, input, update) {
         lines++;
         at = newline + 1;
     }
-    update.work += cache.inline.source.length + (ended === "blank" || ended === "block" ? at : text.length);
     const math = g.document;
-    const { inline, closed } = final ? { inline: cache.inline } : growInline(cache.inline, add, math);
+    const { inline, closed, again } = final ? { inline: cache.inline, again: cache.inline.source.length } : growInline(cache.inline, add, math);
+    update.work += again + (ended === "blank" || ended === "block" ? at : text.length);
     const view = viewInline(inline, final ? add + extra : extra, g.streaming && !ended, math, closed);
     emitBlock(update, shareBlock({ type: kind }, view), cache, end, endLine);
     if (ended === "blank" || ended === "block") {

@@ -358,19 +358,20 @@ export function createAnswerDocument(options = {}) {
 }
 /** Internal: the nodes of `text`, read once from the start. The document must agree with it after every call. */
 export function readAnswerNodes(text, finished, options = {}) {
-    let count = 0;
+    const boundaries = [];
     const out = readBlocks(text, grammarOf(options, !finished), {
         ...reading(),
-        settle() {
-            count = this.blocks.length;
+        settle(offset) {
+            boundaries.push({ offset, count: this.blocks.length });
             return false;
         },
     });
+    const count = finished ? out.blocks.length : boundaries.at(-1)?.count ?? 0;
     return {
-        withheld: out.withheld,
+        withheld: out.withheld, boundaries,
         nodes: out.blocks.map((block, i) => {
             freezeBlock(block);
-            return newNode(`${out.facts[i].start}`, finished || i < count, block, out.facts[i]);
+            return newNode(`${out.facts[i].start}`, i < count, block, out.facts[i]);
         }),
     };
 }
