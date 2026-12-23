@@ -256,11 +256,16 @@ function beforePendingDestination(text, math) {
     }
     return text.slice(0, pending.end + 1);
 }
-function pendingLabel(tail) {
+/** The text without the `[` of a label that is still open, and without a destination after it. */
+function pendingLabel(tail, end) {
     if (!tail.includes("[") || oddBackticks(tail))
         return tail;
     const pending = pendingLink(tail);
-    return pending ? tail.slice(0, pending.start) + tail.slice(pending.start + 1, pending.end) : tail;
+    if (!pending)
+        return tail;
+    if (end && pending.end < tail.length)
+        end.endsOpen = false;
+    return tail.slice(0, pending.start) + tail.slice(pending.start + 1, pending.end);
 }
 function parseInlineRuns(source, streaming, math, hasPrefix = false, end) {
     if (!(math ? /[`*\[$\\]/ : /[`*\[]/).test(source))
@@ -279,9 +284,10 @@ function parseInlineRuns(source, streaming, math, hasPrefix = false, end) {
     const formulaAt = math ? scanInline(source, true, undefined, -1, true).formulaAt : -1;
     const visible = formulaAt < 0 ? source : source.slice(0, formulaAt);
     const text = beforePendingDestination(visible, math);
-    const reaches = healInline(text, math, runs, formulaAt < 0);
+    const last = { endsOpen: text.length === source.length };
+    healInline(text, math, runs, formulaAt < 0, last);
     if (end)
-        end.endsOpen = formulaAt >= 0 || (reaches && text.length === source.length);
+        end.endsOpen = formulaAt >= 0 || last.endsOpen;
     if (formulaAt >= 0) {
         const raw = { text: source.slice(formulaAt) };
         formulas.add(raw);
@@ -290,9 +296,9 @@ function parseInlineRuns(source, streaming, math, hasPrefix = false, end) {
     return runs.length || hasPrefix ? runs : [{ text: "" }];
 }
 // Read text that is still arriving: an opener without its closer already has its style.
-// Returns true when the last run reaches the end of the text and has no closer there.
+// Clears `end.endsOpen` when the last run does not reach the end of the text, or has a closer there.
 // `isEnd`: nothing follows, so `**bold*` waits for its last star. A formula after it already says that no star comes.
-function healInline(text, math, runs, isEnd) {
+function healInline(text, math, runs, isEnd, end) {
     const { last, italicAt } = scanInline(text, math, runs);
     if (isEnd &&
         last === text.length &&
@@ -309,13 +315,15 @@ function healInline(text, math, runs, isEnd) {
             runs.push({ text: span.text, bold: true });
         }
     }
-    if (last === text.length)
-        return false;
+    if (last === text.length) {
+        end.endsOpen = false;
+        return;
+    }
     const tail = text.slice(last);
     const opener = healOpener(tail);
     if (!opener) {
-        runs.push({ text: pendingLabel(tail) });
-        return true;
+        runs.push({ text: pendingLabel(tail, end) });
+        return;
     }
     const prefix = tail.slice(0, opener.at);
     if (prefix)
@@ -324,21 +332,24 @@ function healInline(text, math, runs, isEnd) {
         const body = tail.slice(opener.at + 1);
         if (body)
             runs.push({ text: body, code: true });
-        return !!body;
+        else
+            end.endsOpen = false;
+        return;
     }
     const start = opener.at + (opener.kind === "bold" ? 2 : 1);
-    let end = tail.length;
+    let stop = tail.length;
     if (opener.kind === "bold") {
-        while (end > start && tail[end - 1] === "*" && !escapedDelimiter(tail, end - 1))
-            end--;
+        while (stop > start && tail[stop - 1] === "*" && !escapedDelimiter(tail, stop - 1))
+            stop--;
     }
-    const body = tail.slice(start, end);
-    if (!body.trim())
-        return false;
+    const body = tail.slice(start, stop);
+    if (!body.trim()) {
+        end.endsOpen = false;
+        return;
+    }
     runs.push(opener.kind === "bold"
-        ? { text: pendingLabel(body), bold: true }
-        : { text: pendingLabel(body), italic: true });
-    return true;
+        ? { text: pendingLabel(body, end), bold: true }
+        : { text: pendingLabel(body, end), italic: true });
 }
 // ---- Lines ----
 const BREAK = /[\r\u2028\u2029]/;
@@ -1292,7 +1303,7 @@ function growInline(state, add, math) {
     if (!add)
         return { inline: { ...state, plain, open }, again: 0 };
     const { small, head } = state.source;
-    if (open && (state.closer ? !((small || head).slice(-1) + add).includes(state.closer) : !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add))) {
+    if (open && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer) : !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add))) {
         open.text = grow(open.text, add);
         return { inline: { ...state, plain, open, source: grow(state.source, add) }, again: 0 };
     }
@@ -1347,7 +1358,7 @@ function viewInline(state, extra, streaming, math, closed) {
             tail.unshift({ text: textOf(plain) });
     }
     // Without this, text after an opener that never closes would be scanned again for each update.
-    if (!extra && end.endsOpen && source.length >= 64 && (state.closer || !/[`*[\]()\\$]$/.test(source))) {
+    if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) || !/[`*[\]()\\$]$/.test(source))) {
         const last = tail[tail.length - 1];
         state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
             lead: tail.length > 1 && lead ? settledLead(lead) : undefined };

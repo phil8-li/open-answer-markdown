@@ -106,7 +106,7 @@ type Inline = {
     plain: Text;
     /** The rest: it starts at or before the first opener that later text can still complete. */
     source: Text;
-    /** The rest starts with a formula that is still open: only this closer changes how the text after it is read. */
+    /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
     closer?: string;
     /** A long rest whose last run only gets longer while ordinary characters arrive. */
     open?: {

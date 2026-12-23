@@ -96,7 +96,7 @@ const block = () => pick([
   () => "```options\n" + times(1, 3, () => pick([`${word()} :: ${word()} :: why`, ":: bad", "", word()])).join("\n") + "\n```",
   () => "```insights\n" + pick([() => `${word()} :: 1 :: note\nbad`, () => '[{"label":"A","value":"1"},{"label":2}]', () => '[{"label":"A",}]'])() + "\n```",
   () => `\`\`\`tools\n${pick(["search :: x", ":: y", "\n"])}\n\`\`\``, () => "```context\ndoc-1\nno\n- person-a\n\n```", () => "```box\nbody\n```"])()
-const atoms = ["*", "**", "***", "`", "```", "````", "$", "$$", "\\", "\\(", "\\)", "\\[", "\\]", "[", "]", "](", "(", ")", " ", "\t", "\n", "\n", "\n\n", "\r\n", "\r", "|", "--|--", "|--|--|\n", "> ", ">", "- ", "1. ", "12", "# ", "#", "---", "a", "word ", "🚀", "\ud83d", "\ude80", "\u0301", "\u2028", "\ufeff", "::", "context\n", "options\n", "chart\n", "doc-1\n", "{}"]
+const atoms = ["*", "**", "***", "`", "```", "````", "$", "$$", "\\", "\\(", "\\)", "\\[", "\\]", "[", "]", "](", "(", ")", " ", "\t", "\n", "\n", "\n\n", "\r\n", "\r", "|", "--|--", "|--|--|\n", "> ", ">", "- ", "1. ", "12", "# ", "#", "---", "a", "word ", "🚀", "\ud83d", "\ude80", "\u0301", "\u2028", "\ufeff", "ordinary words that go on for a while without any marker in them at all, ", "::", "context\n", "options\n", "chart\n", "doc-1\n", "{}"]
 const makeText = (i) => {
   if (i % 4 === 3) return times(1, 40, () => pick(atoms)).join("")
   const text = times(1, 6, block).join(pick(["\n\n", "\n\n", "\n", "\r\n\r\n"]))
@@ -501,5 +501,23 @@ test("a separator line too long to hold gives the full grammar while it is open"
         assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false).nodes, JSON.stringify(head))
       }
     }
+  }
+})
+
+test("nodes depend on the text and not on its pieces, also after long text that the engine only adds to a run", () => {
+  const plainText = "ordinary words ".repeat(30)
+  for (const pieces of [
+    ["word ".repeat(200) + "`[](]`[a](", plainText, plainText + ")"], ["word ".repeat(200) + "*x [a](", plainText, "*"], ["word ".repeat(200) + "**[a", plainText, "](b)** c"],
+    ["$$", "a *b " + "c ".repeat(60) + "\n" + "-".repeat(1025), "*\n\n"], ["\\(", "a *b " + "c ".repeat(60) + "\n- i", "*\n", "d* \\)"], ["word \\(a *b " + plainText, "\n- ", "\n"],
+  ]) {
+    const { document, take } = follow()
+    let text = ""
+    for (const piece of pieces) {
+      text += piece
+      take(document.append(piece))
+      assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false).nodes, JSON.stringify(pieces))
+    }
+    take(document.finish())
+    assert.deepEqual(plain(document.snapshot().nodes), oracle(text, true).nodes)
   }
 })

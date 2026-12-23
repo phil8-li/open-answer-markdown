@@ -197,7 +197,7 @@ test("a list item above an unfinished separator can still be an item", () => {
 
 test("random calls agree with a full parse for both fence rules", () => {
   const rand = mulberry32(77), pick = (list) => list[Math.floor(rand() * list.length)]
-  const atoms = ["*", "**", "`", "```", "````", "```js\n", "```chart\n", "```options\n", "```insights\n", "```tools\n", "```context\n", "```box\n", "[", "](", ")", "\\", " ", "\n", "\n", "\n\n", "\r\n", "\r", "|", "a | b", "> ", ">", "- ", "1. ", "# ", "#", "a", "word ", "🚀", "\ud83d", "\u2028", "::", "--", "\n--|--\n", "---", "doc-1\n", "{}", "[]", "**b**\n"]
+  const atoms = ["*", "**", "`", "```", "````", "```js\n", "```chart\n", "```options\n", "```insights\n", "```tools\n", "```context\n", "```box\n", "[", "](", ")", "\\", " ", "\n", "\n", "\n\n", "\r\n", "\r", "|", "a | b", "> ", ">", "- ", "1. ", "# ", "#", "a", "word ", "🚀", "\ud83d", "\u2028", "::", "--", "\n--|--\n", "---", "doc-1\n", "{}", "[]", "**b**\n", "ordinary words that go on for a while without any marker in them at all, "]
   for (let i = 0; i < 4000; i++) {
     const options = { streaming: rand() < 0.7, includeRanges: rand() < 0.4, legacyFences: rand() < 0.3, ...(rand() < 0.3 ? POLICY : {}) }
     const [head, part] = pick(Object.values(SHAPES))
