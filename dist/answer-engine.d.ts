@@ -66,8 +66,6 @@ type Text = {
     from: number;
     added: string;
 };
-/** A string that does not keep the text it was cut from alive. */
-export declare function detach(value: string): string;
 type Lead = {
     at: number;
     id: object;

@@ -1031,7 +1031,7 @@ function grow(text: Text, value: string, track = true): Text {
 }
 
 /** A string that does not keep the text it was cut from alive. */
-export function detach(value: string): string {
+function detach(value: string): string {
   const copy = " " + value
   flat = copy.charCodeAt(0)
   return copy.slice(1)
@@ -1719,7 +1719,7 @@ function addEntry(tag: string, line: string, g: Grammar, entries: unknown[], to:
 }
 
 function extendFence(cache: FenceCache, input: string, update: Update): Extended | undefined {
-  const { g, final } = update
+  const { g } = update
   const { fence, next: base } = cache
   const { width } = fence
   const text = cache.pending + input

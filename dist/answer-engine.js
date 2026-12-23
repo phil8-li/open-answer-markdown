@@ -1046,7 +1046,7 @@ function grow(text, value, track = true) {
     return { id: text.id, head, small, length: text.length + value.length, from: text.from, added: track ? text.added + value : "" };
 }
 /** A string that does not keep the text it was cut from alive. */
-export function detach(value) {
+function detach(value) {
     const copy = " " + value;
     flat = copy.charCodeAt(0);
     return copy.slice(1);
@@ -1681,7 +1681,7 @@ function addEntry(tag, line, g, entries, to) {
         entries.push(entry);
 }
 function extendFence(cache, input, update) {
-    const { g, final } = update;
+    const { g } = update;
     const { fence, next: base } = cache;
     const { width } = fence;
     const text = cache.pending + input;
