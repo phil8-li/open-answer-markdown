@@ -120,7 +120,23 @@ function makeDocSlot() {
     doc: docApi.createAnswerDocument(options),
     text: "",
     finished: false,
+    rewritten: false,
   }
+}
+
+function normalizeDocNodes(nodes, includeKeys) {
+  return nodes.map((n) => {
+    const out = {
+      settled: n.settled,
+      block: JSON.parse(JSON.stringify(n.block)),
+    }
+    if (includeKeys) out.key = n.key
+    if (n.indent) out.indent = n.indent
+    if (n.marks && n.marks.length > 0) out.marks = n.marks
+    if (n.info !== undefined) out.info = n.info
+    if (n.dropped) out.dropped = n.dropped
+    return out
+  })
 }
 
 function editText(text) {
@@ -159,6 +175,7 @@ function stepOne(idx) {
       const next = editText(d.text)
       d.text = next
       d.doc.sync(next)
+      d.rewritten = true
     } else if (d.text.length > 0 && rand() < 0.05) {
       d.doc.finish()
       d.finished = true
@@ -179,9 +196,26 @@ function checkSlot(idx) {
   }
   if (docs) {
     const d = docs[idx]
+    let expectedSnap
     if (d.finished) {
-      const expectedSnap = docApi.parseAnswerDocument(d.text, d.options)
-      if (!isDeepStrictEqual(d.doc.snapshot().nodes, expectedSnap.nodes)) return false
+      expectedSnap = docApi.parseAnswerDocument(d.text, d.options)
+    } else {
+      const fresh = docApi.createAnswerDocument(d.options)
+      if (d.text.length > 0) fresh.append(d.text)
+      expectedSnap = fresh.snapshot()
+    }
+    const actualSnap = d.doc.snapshot()
+    if (actualSnap.withheld !== expectedSnap.withheld || actualSnap.finished !== expectedSnap.finished) {
+      return false
+    }
+    const includeKeys = !d.rewritten
+    if (
+      !isDeepStrictEqual(
+        normalizeDocNodes(actualSnap.nodes, includeKeys),
+        normalizeDocNodes(expectedSnap.nodes, includeKeys),
+      )
+    ) {
+      return false
     }
   }
   return true
