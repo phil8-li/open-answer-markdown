@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -115,6 +115,7 @@ try {
       runStep("npm", ["run", "build"])
       runStep(NODE, ["bench.mjs"])
       runStep(NODE, ["scripts/bench-active.mjs"])
+      runStep(NODE, ["scripts/bench-document.mjs"])
       break
 
     case "stress":
@@ -143,21 +144,11 @@ try {
           ANSWER_MARKDOWN_CORPUS: parityPath,
         })
 
-        if (existsSync(join(ROOT, "dist", "answer-document.js"))) {
-          const docPath = join(dir, "document-corpus.json")
-          runStep(NODE, [
-            "scripts/generate-document-corpus.mjs",
-            "--count",
-            "10000",
-            "--out",
-            docPath,
-          ])
-          runStep("swift", ["test", "--filter", "testDocumentCorpus"], {
-            ANSWER_DOCUMENT_CORPUS: docPath,
-          })
-        } else {
-          console.log("skipped: Swift document parity corpus (needs the document API)")
-        }
+        const docPath = join(dir, "document-corpus.json")
+        runStep(NODE, ["scripts/generate-document-corpus.mjs", "--count", "10000", "--out", docPath])
+        runStep("swift", ["test", "--filter", "testDocumentCorpus"], {
+          ANSWER_DOCUMENT_CORPUS: docPath,
+        })
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
