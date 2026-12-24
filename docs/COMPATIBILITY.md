@@ -9,7 +9,7 @@ Version 0.2.0. "Tested" means that the tests ran there on a development machine 
 | `import` | The package is an ES module. `require()` works in the three tested versions, because Node loads ES modules that way. |
 | TypeScript 5.9.3, `strict`, `NodeNext` | Tested: two programs that use all public functions compile against the archive |
 | Bundlers | esbuild 0.28.1 tested. It leaves out the parser when an app imports only the receiver. |
-| Chrome, Chromium 153 | Tested: the demos of the project page |
+| Chrome 160, Chromium 153 | Tested: the demos of the project page in Chrome, and DOM updates in Chromium |
 | Safari, Firefox | Not tested |
 | Swift 6.4 on macOS | All 56 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. The workflow runs the real `swift test` on macOS 15. |
 | Swift 6.0 | The lowest version that `Package.swift` allows. Not tested on its own. |

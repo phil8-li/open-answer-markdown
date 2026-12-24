@@ -37,11 +37,11 @@ A fence `options`, `insights`, `tools` or `context` without content gives no nod
 | --- | --- |
 | Text of one document | 16,777,216 UTF-16 units, or your `maxChars` |
 | Text that waits before it is shown | 1,024 units of one line. An ID in a `context` fence waits until its line is complete. |
-| Numbers in a change | 0 to 9,007,199,254,740,991 |
+| Positions, counts and revisions in a change | 0 to 9,007,199,254,740,991 |
 | `chart.kind` in arrays | 512 levels in Swift and in changes |
 | Charts, attachments, citations | [Syntax](SYNTAX.md) |
 
-There is no limit for the number of blocks and documents. A document holds the text and the nodes: about 11 MB for a paragraph of 1 MB, and about 28 MB for a table of 1 MB, [measured](PERFORMANCE.md#memory) in Node. Drop a document and its old snapshots when the answer is stored.
+There is no limit for the number of blocks and documents. A document holds the text and the nodes: about 11 MB for a paragraph of 1 MB, and about 27 MB for a table of 1 MB, [measured](PERFORMANCE.md#memory) in Node. Drop a document and its old snapshots when the answer is stored.
 
 ## Costs that still grow
 

@@ -64,7 +64,7 @@ These limits fail a test when a change passes them. Raise one only for a reason 
 | Archive | 60,000 bytes. The README is in it. | `scripts/check-consumer.mjs` |
 | All JavaScript with gzip | 44,730 bytes | the same |
 | Runtime dependencies | 0 | the same |
-| Characters read for ordinary answers, with and without callbacks | about once | `test-engine.mjs` |
+| Characters read for ordinary answers, with and without callbacks | fewer than 3 for each character of the text | `test-engine.mjs` |
 | Types | At most one change of type for a block, no block vanishes | `test-document.mjs` |
 | 50,000 brackets, a diff of 1 MB | 50 ms | `test-content.mjs` |
 | Project page | 700 KiB | `site/check.mjs` |

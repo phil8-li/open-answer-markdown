@@ -39,7 +39,7 @@
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `createAnswerDocument` is not exported | Version 0.1.0 is installed | Install the commit in the [README](../README.md#install) |
-| `npm test` fails in a clean checkout | An old Node or an old `dist/` | Use Node 22 or newer, then `npm ci` and `npm run build` |
+| `npm test` fails in a clean checkout | An old Node, or no `npm ci` before it | Use Node 22 or newer, then `npm ci` |
 | `test:integration` says `dist/... is out of date` | The source changed after the build | `npm run build`, and commit `dist/` |
 | `test:integration` skips the check with 0.1.0 | The clone has no history | `git fetch --unshallow` |
 | `swift test` says `Killed: 9` | A security tool stops programs that were built on this machine | Run it on another Mac or in CI, and report it as skipped |
