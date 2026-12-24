@@ -14,7 +14,7 @@
 ## Install
 
 ```sh
-npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/7cec65714cdf086cd42221c66114f28de2128438
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/47752560b1ccd49701c1761991af61193b116483
 ```
 
 ## Source checkout
