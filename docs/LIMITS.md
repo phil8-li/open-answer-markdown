@@ -6,7 +6,7 @@ An `AnswerDocumentError` has a `code`. Its message never contains text of the an
 
 | Code | Thrown by | Cause | What your app does |
 | --- | --- | --- | --- |
-| `limit` | `createAnswerDocument`, `parseAnswerDocument` | The text would be longer than `maxChars` (Swift `maxUnits`). `NaN` or a negative limit allows nothing. | Call `finish()` and tell the person that the answer was cut, or start a new document. |
+| `limit` | `append`, `sync`, `parseAnswerDocument` | The text would be longer than `maxChars` (Swift `maxUnits`). `NaN` or a negative limit allows nothing. | Call `finish()` and tell the person that the answer was cut, or start a new document. |
 | `finished` | `append` | The document is finished. | Call `sync` with the full text, or start a new document. |
 | `recursive` | `append`, `sync`, `finish`, only TypeScript | A callback updated its own document. | Return from the callback first, then update. |
 | `gap` | `applyAnswerChange`, `apply` | A change is missing or came in the wrong order. | Stop applying changes. Ask the sender for a snapshot and go on from it. |
@@ -47,7 +47,7 @@ There is no limit for the number of blocks and documents. A document holds the t
 
 An update normally reads only the new text. These cases read more, in both languages:
 
-- **One unfinished long line** in a list, a table or a heading, or directly after a list, a quote or a table: each update reads the line again. For lines of a few KB this takes microseconds. For one line of 64 KB with updates of 64 characters, the parser reads 512 characters for each character of the text.
+- **One unfinished long line** in a list, a table or a heading, or directly after a list, a quote or a table: each update reads the line again. For a line of 4 KB an update took 5 to 21 microseconds on a development machine (median, n = 300). For one line of 64 KB with updates of 64 characters, the parser reads 512 characters for each character of the text.
 - **An opening mark that never closes**, such as one backtick, and then more marks: each update reads the paragraph again from the mark. Plain text after the mark does not cost this.
 - **`stream(text)`, the callable of 0.1.0**, copies the whole answer. Use a document, or `append`.
 - **The first read of `nodes` or `blocks`** after an update makes a new list. If a server only sends changes, it does not need to read them.

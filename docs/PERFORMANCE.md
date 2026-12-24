@@ -62,7 +62,7 @@ All JSON for one answer of 100 KB in pieces of 64 characters, for each character
 | Swift `AnswerDocument`, 1 MB mixed, p95. Before: the same | 163.7 / 151.3 ms | 0.008 / 0.006 ms | 200 |
 | Swift `parseAnswerMarkdown`, 1 MB table, median | 74.9 / 80.9 ms | 70.4 / 13.6 ms | 30 |
 
-The last row met a loaded machine in round 1: its fastest run took 15.3 ms.
+`n` is for the values after. In the rows with a whole parse for each update, the harness stopped earlier for the version before: 36 to 69 updates. The last row met a loaded machine in round 1: its fastest run took 15.3 ms.
 
 **Work for each character.** For 128 KB in pieces of 64 characters, the parser of 0.1.0 read 1,024 characters for each character of the text when the app had an `acceptReference`, or when the text had a citation, a lone star, a pipe in a paragraph, a list directly after a line, an indented second line, or an empty quote line. Now it reads 1.0 to 1.4. [What still grows](LIMITS.md#costs-that-still-grow)
 
