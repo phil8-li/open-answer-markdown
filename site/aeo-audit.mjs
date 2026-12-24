@@ -107,7 +107,7 @@ for (const path of ['index.md', 'setup.md', 'llms.txt', 'compare/']) {
   assert(home.includes(`href="./${path}"`), `Missing static link to ${path}`)
   assert(readme.includes(`](${url}${path})`), `Missing README link to ${path}`)
 }
-for (const path of ['index.md', 'setup.md', 'compare/index.md']) assert(pages['llms.txt'].includes(url + path))
+for (const path of ['index.md', 'setup.md', 'compare/index.md', 'llms-full.txt']) assert(pages['llms.txt'].includes(url + path))
 for (const copy of [main, readme, pages['setup.md'], pages['index.md'], pages['llms.txt']]) {
   for (const cmd of [`git clone ${repo}.git`, 'cd open-answer-markdown', 'npm ci', 'npm run typecheck && npm test', 'swift test']) {
     assert(copy.includes(cmd), `Missing setup command: ${cmd}`)

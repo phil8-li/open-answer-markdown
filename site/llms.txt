@@ -9,6 +9,7 @@
 - [Setup for coding agents](https://phil8-li.github.io/open-answer-markdown/setup.md): source install, TypeScript and Swift verification, error recovery.
 - [Homepage in Markdown](https://phil8-li.github.io/open-answer-markdown/index.md): streaming example, benchmark context and scope.
 - [Compare approaches and read FAQs](https://phil8-li.github.io/open-answer-markdown/compare/index.md): typed blocks, HTML or a general syntax tree.
+- [Complete single-file docs](https://phil8-li.github.io/open-answer-markdown/llms-full.txt): combined Markdown mirror of index.md, setup.md and compare/index.md.
 - [Interactive playground](https://phil8-li.github.io/open-answer-markdown/#demo): inspect edits, JSON and patches.
 
 ## Source checkout
