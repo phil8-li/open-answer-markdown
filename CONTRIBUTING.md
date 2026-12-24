@@ -1,45 +1,53 @@
 # Contributing to Open Answer Markdown
 
-Start with the [handoff](docs/HANDOFF.md) and [architecture](docs/ARCHITECTURE.md). For a bug, [open an issue](https://github.com/phil8-li/open-answer-markdown/issues) with a short synthetic input, chunk boundaries, expected blocks, actual blocks and toolchain versions. Leave out private replies, identifiers and credentials.
+## Report a bug
+
+[Open an issue](https://github.com/phil8-li/open-answer-markdown/issues) with the shortest synthetic text that shows it, the pieces that you sent, the blocks that you expected and got, and your versions of Node or Swift. Leave out private answers, names and keys.
 
 ## Build and test
 
-Fork the repository for a pull request. Substitute your fork in the clone command if you plan to push a branch. Use Git, Node.js 22 or newer (24 in CI) and npm.
+You need Git, Node.js 22 or newer and npm. Use your own fork in the first line if you want to send a change.
 
 ```sh
 git clone https://github.com/phil8-li/open-answer-markdown.git
-cd open-answer-markdown && npm ci
+cd open-answer-markdown
+npm ci
 npm run typecheck && npm test
-node example.mjs
-npm pack --dry-run
+npm run test:integration
+node example.mjs && node example-document.mjs
 ```
 
-`npm test` runs `npm run build` before the Node tests. The example should print a heading and a list. Run `swift test` from the same root with Swift 6 for the native implementation. If a toolchain is missing, say which checks you skipped. Follow the [test guide](docs/TESTING.md) for benchmarks and a clean install from the packed archive.
+With Swift 6, also run `swift test`. If you do not have Swift, say in the pull request that you skipped it. [All commands](docs/TESTING.md)
 
 ## Change the parser
 
-- Add a regression test. Put cross-language examples in [cases.json](Tests/AnswerMarkdownTests/cases.json) and update both suites’ count checks when adding fixtures.
-- Keep the public API and [v1 schema](schema/answer-blocks.v1.json) compatible. For a breaking change, propose a new schema version and a migration path first.
-- Keep link checks, access decisions and document lookup in the host. Never execute tool or option descriptions. Preserve MIT and third-party notices.
-- Rebuild tracked `dist/` files from source. Review the diff and include related tests, documentation and [handoff notes](docs/HANDOFF.md).
+1. Add a test that fails. An example that both languages must read goes into a [shared case file](docs/TESTING.md#which-file-tests-what).
+2. Change TypeScript **and** Swift. If you can write only one, say so in the pull request.
+3. Keep the [invariants](docs/ARCHITECTURE.md#invariants) and what [must not change](AGENTS.md#what-must-not-change).
+4. Run `npm run build` and commit `dist/` with the source.
+5. Describe a visible change in [CHANGELOG.md](CHANGELOG.md), and update the page about the subject.
 
-## Change the website
+## Change the documentation
 
-Edit the home page outside its generated JSON-LD markers. Update [entity.json](site/entity.json) for project facts, comparison copy and the actual date of the content change. Edit [the generator](site/aeo-gen.mjs) for templates, then regenerate and commit the resulting pages together. Run from the repository root with Node 24 after building the parser:
+Each subject has one page; the [README](README.md#documentation) names them. `test-docs.mjs` runs each `js` block and compares its output with the `text` block below it. It also checks links, commands, public names and error codes. Give a source for each number.
+
+## Change the project page
+
+Facts and the comparison are in [entity.json](site/entity.json), the templates in [aeo-gen.mjs](site/aeo-gen.mjs). Only the home page is written by hand, outside of its marked JSON-LD part. Design rules are in [DESIGN.md](DESIGN.md). Set `updatedDate` to the day of the change. Then run, with Node.js 24:
 
 ```sh
 node site/aeo-gen.mjs
 node site/aeo-gen.mjs --check
 node site/aeo-audit.mjs
-node site/check.mjs --only static
-node site/stage.mjs /tmp/stage-open-answer-markdown
-node site/serve.mjs --root /tmp/stage-open-answer-markdown --subpath /open-answer-markdown/
+node site/check.mjs
+STAGE="$(mktemp -d)"
+node site/stage.mjs "$STAGE"
 ```
 
-Use an empty staging directory. For the optional browser suite, set `PLAYWRIGHT_MODULE` to an installed Playwright ES module and run `node site/browser-test.mjs /tmp/stage-open-answer-markdown` with Chrome installed. No browser dependencies ship in the package.
+To look at it, run `node site/serve.mjs --root "$STAGE" --subpath /open-answer-markdown/`. While it runs, `node site/aeo-audit.mjs --base-url http://127.0.0.1:4321/open-answer-markdown/` in another terminal compares what the server sends. Check a narrow screen, the keyboard, reduced motion, and the page without JavaScript.
 
-In another terminal run `node site/aeo-audit.mjs --base-url http://127.0.0.1:4321/open-answer-markdown/`. Check the demo and comparison on a phone-width screen and with keyboard navigation, reduced motion and JavaScript disabled. Keep website assets out of the npm package.
+The browser test needs Chrome and your own Playwright: `PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node site/browser-test.mjs "$STAGE"`.
 
 ## Send a pull request
 
-Create a topic branch, keep the change focused and open a pull request against `main`. Describe the user-visible difference, link the issue, list exact commands and results, and include before/after screenshots for UI changes. For performance changes, record the baseline and measurement conditions rather than promising a speedup on other devices.
+Make a branch with one subject and open a pull request against `main`. Say what a person notices, and list the commands that you ran with their results. For a change of speed, give the numbers before and after, the input and the machine. Add pictures for a change of the page.

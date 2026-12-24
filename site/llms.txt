@@ -2,14 +2,20 @@
 
 > Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
 
-139 shared fixtures, 462 Node tests, 1000 generated cases and 0 runtime dependencies. Schema v1 describes the output. TypeScript accepts deltas and emits patches; Swift parses accumulated text. The host renders the blocks.
+139 shared fixtures, 467 Node tests, 1000 generated cases and 0 runtime dependencies. Both languages read only new text and report small changes. Each block has a stable key and a flag that says when it is final. A receiver without a parser can apply the changes. The host renders the blocks.
 
 ## Start here
 
-- [Setup for coding agents](https://phil8-li.github.io/open-answer-markdown/setup.md): source install, TypeScript and Swift verification, error recovery.
+- [Setup for coding agents](https://phil8-li.github.io/open-answer-markdown/setup.md): install, first program in TypeScript and Swift, checks, error recovery.
 - [Homepage in Markdown](https://phil8-li.github.io/open-answer-markdown/index.md): streaming example, benchmark context and scope.
 - [Compare approaches and read FAQs](https://phil8-li.github.io/open-answer-markdown/compare/index.md): typed blocks, HTML or a general syntax tree.
 - [Interactive playground](https://phil8-li.github.io/open-answer-markdown/#demo): inspect edits, JSON and patches.
+
+## Install
+
+```sh
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/7cec65714cdf086cd42221c66114f28de2128438
+```
 
 ## Source checkout
 
@@ -24,10 +30,20 @@ Use Node.js 22+ and npm for TypeScript. For Swift 6 run `swift test` instead of 
 
 ## Project references
 
-- [API, block shapes and error handling](https://github.com/phil8-li/open-answer-markdown#readme)
-- [Schema v1](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
+- [Overview and quick start](https://github.com/phil8-li/open-answer-markdown#readme)
+- [Examples](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md)
+- [API](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md)
+- [Syntax](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/SYNTAX.md)
+- [Limits and error codes](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/LIMITS.md)
+- [Troubleshooting](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TROUBLESHOOTING.md)
+- [Migration from 0.1.0](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/MIGRATION.md)
+- [Compatibility](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/COMPATIBILITY.md)
+- [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
+- [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
+- [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
 - [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
-- [Testing and benchmark procedure](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
+- [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
+- [Rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md)
 - [Contributing](https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md)
 - [MIT license](https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE)

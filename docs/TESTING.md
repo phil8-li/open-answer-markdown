@@ -1,70 +1,85 @@
-# Verification
+# Testing
 
-Run from the repository root with Node.js 22 or newer (CI runs on Node 24). Swift tests require Swift 6 (run on macOS or a Linux Swift 6 toolchain). See [setup instructions](../README.md) for additional prerequisites.
+## Commands
 
-```sh
-npm ci
-npm run typecheck
-npm test
-node example.mjs
-npm run bench
-swift test
-```
+Run them from the root of the repository. TypeScript needs Node.js 22 or newer, Swift needs Swift 6.
 
-You can also export the deterministic differential corpus to JSON for cross-language inspection:
+| Command | What it proves |
+| --- | --- |
+| `npm run typecheck` | Types |
+| `npm test` | Builds, then runs all `test*.mjs` files |
+| `npm run test:smoke` | Types, build and the 167 tests that 0.1.0 had |
+| `npm run test:regression` | The same as `npm test`. Builds and runs all test files. |
+| `npm run test:integration` | Packs the archive, installs it in an empty folder, compiles and runs two strict TypeScript programs, checks sizes and `dist/`, and exchanges answers, patches and snapshots with the 0.1.0 build |
+| `npm run test:compatibility` | The integration check, then `swift test` with both generated corpora. Without a working `swift test` it prints `skipped` and the reason. |
+| `npm run test:performance` | The three [benchmarks](PERFORMANCE.md) |
+| `npm run test:stress` | 100,000 generated answers, whole and in pieces |
+| `npm run test:soak` | 100 streams and 100 documents for ten real minutes, with a check against a full parse every 1,000 updates. For another time: `npm run test:soak -- --minutes 1` |
+| `swift test` | The Swift tests. Two of them need a corpus file, see below. |
 
-```sh
-npm run build
-CORPUS="$(mktemp)"
-node scripts/generate-corpus.mjs --count 1000 --out "$CORPUS"
-ANSWER_MARKDOWN_CORPUS="$CORPUS" swift test
-```
+Set `ANSWER_MARKDOWN_BEFORE` to the `dist/index.js` of 0.1.0 to run one more test against it. Without it, that test reports `skipped`.
 
-## Acceptance scenario
+## Compare TypeScript and Swift
 
-A report starts with a heading and arrives in pieces. Its table and chart must have the same final blocks on the web and on a phone.
-
-Compare every code-point and grapheme prefix of a mixed Unicode fixture with a full streaming parse (default and custom `acceptReference`). Replace an earlier line and assert the cached prefix is invalidated with zero stale blocks.
-
-## Streaming regression and benchmark checks
-
-`npm test` includes 139 shared cases, a 1,000-case deterministic corpus, patch replay at every code point of all fixtures, streaming UTF-8 decoding byte by byte on short fixtures and at randomized cuts on 100 KiB and 1 MiB active blocks, CRLF and split-surrogate offsets, late reads of old snapshots, malformed custom handlers, 50,000 repeated delimiters, a 1 MiB+ / 10,000-block report, and 1,000 sequential streams. The stress test bounds **reparsed characters**, not CPU time; timing thresholds are noisy on shared runners. Swift tests cover the same fixtures plus long delimiters and Unicode tables.
-
-For a reproducible prior-build comparison without a sibling checkout, use the committed ESM build from the release under test:
+TypeScript writes what it reads from generated answers. Swift must read the same:
 
 ```sh
 npm run build
-BASE="$(mktemp -d)"
-git archive 1649b96 dist package.json | tar -x -C "$BASE"
-node --expose-gc bench.mjs "$BASE/dist/index.js"
+CORPUS="$(mktemp -d)"
+node scripts/generate-corpus.mjs --parity --each 3000 --out "$CORPUS/blocks.json"
+node scripts/generate-document-corpus.mjs --count 10000 --out "$CORPUS/documents.json"
+ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/documents.json" swift test
 ```
 
-Run `node bench.mjs` without a path for current-only results. The script checks the final AST for each run. Inputs are constructed once, split into 200 code-point-safe chunks, and reused across 3 warmups and 11 timed runs. `call` copies mutable snapshots, `push` shares frozen blocks, `diff` generates patches from full input, and `append` uses only deltas. Patch timings exclude patch application, rendering and lazy final snapshot access. Single-shot parsing uses the complete 500 KiB input without streaming healing. `--expose-gc` adds a separate live-parser retained-heap sample over 200 growing snapshots and three batches of 1,000 dropped sessions. GC deltas can be negative and are not peak RSS or proof of zero leaks.
+`--seed` makes other answers. `ANSWER_DOCUMENT_ROUNDS` sets the number of random documents in the Swift tests, 150 by default.
 
-### Single active block and scaling
+## Which file tests what
 
-Run `node scripts/bench-active.mjs` or pass a prior build's `dist/index.js` as the first argument. For each ASCII shape, warm up twice and measure five runs of twenty successive 256-byte continuations starting at 100 KiB or 1 MiB. This reports N=100 chunk p50/p95/p99/max, excluding initial ingestion, consumer array materialization, and rendering. `call` includes its mutable output. The separate curve measures full ingestion in 16 KiB deltas over 16–1024 KiB, N=5 total times per size after two warmups (median and maximum only). Both scripts omit p95 below 20 samples and p99 below 100. Every run checks the final AST outside the timer. Inspect `reparsedChars/totalChars` alongside noisy wall times: an uninterrupted whole-tail reparse reaches 32.5× at 1 MiB. The 8 ms p95 target is for `append`, not deep clones or DOM work.
+| File | Subject |
+| --- | --- |
+| `test.mjs` | The API of 0.1.0. Do not change its expectations. |
+| `test-engine.mjs` | The engine: fences, cost, callbacks, edits, every short string |
+| `test-document.mjs` | Documents: any pieces, edits, keys, held text, errors, callbacks |
+| `test-change.mjs` | The receiver: each op, lost, repeated and broken changes, replay |
+| `test-content.mjs` | The content readers |
+| `test-corpus.mjs` | Generated answers, and the scripts that make them |
+| `test-package.mjs` | A sender and a receiver together, by the public names |
+| `test-docs.mjs` | The samples, names, codes, links and commands of the documentation |
+| `Tests/AnswerMarkdownTests/*Tests.swift` | The same subjects in Swift |
+
+| Shared cases | Number | What |
+| --- | ---: | --- |
+| `cases.json` | 139 | Text to blocks |
+| `fence-cases.json` | 11 | The two fence rules |
+| `document-cases.json` | 25 | Text and edits to nodes |
+| `change-cases.json` | 87 | Changes that apply, and changes that must fail |
+| `content-cases.json` | 146 | Blocks to content |
+
+## Budgets
+
+These limits fail a test when a change passes them. Raise one only for a reason that you write down.
+
+| Budget | Limit | Where |
+| --- | --- | --- |
+| Archive | 60,000 bytes. The README is in it. | `scripts/check-consumer.mjs` |
+| All JavaScript with gzip | 44,730 bytes | the same |
+| Runtime dependencies | 0 | the same |
+| Characters read for ordinary answers, with and without callbacks | about once | `test-engine.mjs` |
+| Types | At most one change of type for a block, no block vanishes | `test-document.mjs` |
+| 50,000 brackets, a diff of 1 MB | 50 ms | `test-content.mjs` |
+| Project page | 700 KiB | `site/check.mjs` |
+
+Times are not tested otherwise, because shared machines are too noisy.
 
 ## Distribution check
 
-Run `npm pack --dry-run`, inspect the file list (`dist/` and `schema/`), then install the actual packed archive into a clean `/tmp` directory outside this checkout:
+`npm run test:integration` is the check of the archive. To try the archive yourself:
 
 ```sh
-PACK_DIR="$(mktemp -d)"
-TEST_DIR="$(mktemp -d)"
-TARBALL="$(npm pack --silent --pack-destination "$PACK_DIR" | tail -n 1)"
-(cd "$TEST_DIR" && npm init -y >/dev/null)
-npm install --prefix "$TEST_DIR" "$PACK_DIR/$TARBALL"
-(cd "$TEST_DIR" && node --input-type=module -e '
-  import {
-    ANSWER_BLOCK_SCHEMA_VERSION,
-    createAnswerMarkdownStream,
-    parseAnswerChart,
-    parseAnswerMarkdown,
-    validateAnswerBlocks,
-  } from "@phil8-li/open-answer-markdown"
-  console.log({ ANSWER_BLOCK_SCHEMA_VERSION, blocks: parseAnswerMarkdown("# OK") })
-')
+PACK="$(mktemp -d)"; APP="$(mktemp -d)"
+npm pack --pack-destination "$PACK"
+npm install --prefix "$APP" "$PACK"/*.tgz
+(cd "$APP" && node --input-type=module -e 'import { parseAnswerDocument } from "@phil8-li/open-answer-markdown"; console.log(parseAnswerDocument("# OK").nodes)')
 ```
 
-Verify `parseAnswerMarkdown(text, { streaming, acceptReference })`, `createAnswerMarkdownStream`, `parseAnswerChart`, `ANSWER_BLOCK_SCHEMA_VERSION`, and `validateAnswerBlocks` through the public export without parent dependencies. Record skips (such as `swift test` on Linux hosts without Swift) separately from successful checks. Compare a fresh `npm run build` against the tracked `dist/` directory (`test -z "$(git status --porcelain -- dist)"`).
+The archive has `dist/`, both files of `schema/`, the README, the license and `package.json`.

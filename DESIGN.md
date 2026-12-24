@@ -48,7 +48,7 @@ An ivory reading surface pairs each raw line with the block it creates. The curs
 - **Name and kind:** Open Answer Markdown, an MIT software library.
 - **Category and audience:** streaming Markdown parsing for developers building chat and report views in TypeScript and Swift.
 - **Location:** online, with no physical location. [Source and contact](https://github.com/phil8-li/open-answer-markdown/issues).
-- **Facts and evidence:** 139 shared fixtures, 167 Node tests, 1000 generated cases and zero runtime dependencies. See [testing](docs/TESTING.md), [package metadata](package.json) and the [benchmark](bench.mjs).
+- **Facts and evidence:** the counts are in [entity.json](site/entity.json), and `site/aeo-audit.mjs` compares them with the tests. The numbers are in [performance](docs/PERFORMANCE.md).
 - **Primary action:** try the playground. **Brand:** use the wordmark in accent ink with the baseline and caret symbol. **Non-goals:** full CommonMark, HTML rendering, document resolution or tool execution.
 
 ## Rules

@@ -1,0 +1,40 @@
+# Changelog
+
+There are no tags and no npm releases. A version is a commit on `main`.
+
+## 0.2.0
+
+Documents: blocks with keys, a sign that a block is final, and small changes for another process, in TypeScript and Swift. Programs for 0.1.0 run without a change. [How to upgrade and go back](docs/MIGRATION.md)
+
+### Added
+
+- **`createAnswerDocument`, `parseAnswerDocument`** and Swift `AnswerDocument`. `append` takes new text, `sync` the full text, `finish` ends the answer. Each node has a `key`, `settled`, and facts that a block cannot hold: item numbers, indents, the info line of a fence, and the count of entries that were not valid. [API](docs/API.md#documents)
+- **Changes.** `applyAnswerChange`, `emptyAnswerSnapshot`, `answerSnapshotBlocks`, and the same in Swift. A receiver needs no parser. Lost and broken changes give an `AnswerDocumentError` with a code. [Changes](docs/API.md#changes)
+- **Text waits while its meaning is open,** so blocks do not vanish and come back. [Held text](docs/SYNTAX.md#what-a-document-adds)
+- **Formulas** `\(a\)`, `\[a\]` and `$$a$$` stay whole in documents.
+- **Content readers:** `readAnswerContent`, `readAnswerInline`, `readTaskItem` and `answerListDepths` for citations, footnotes, formulas, callouts, tasks, diffs and embeds. [Syntax](docs/SYNTAX.md#content-that-readers-find)
+- **JSON Schema** for snapshots and changes: `@phil8-li/open-answer-markdown/schema/change-v1`.
+- The option `legacyFences` in both languages, to keep the fence rule of 0.1.0.
+- The commands `test:smoke`, `test:regression`, `test:integration`, `test:compatibility`, `test:performance`, `test:stress` and `test:soak`, `scripts/bench-document.mjs`, and two generated corpora that compare TypeScript and Swift.
+- Pages for [examples](docs/EXAMPLES.md), the [API](docs/API.md), [syntax](docs/SYNTAX.md), [limits](docs/LIMITS.md), [troubleshooting](docs/TROUBLESHOOTING.md), [migration](docs/MIGRATION.md), [compatibility](docs/COMPATIBILITY.md) and [performance](docs/PERFORMANCE.md). A test runs the samples.
+
+### Changed
+
+- **A code fence closes only on a line of backticks at least as long as its opening line,** and an opening line with one more backtick is text. Update all clients together. [The fence rule](docs/MIGRATION.md#the-fence-rule)
+- **The stream reads only new text in many more cases:** with `acceptReference` or `customFences`, with citations, lone stars and pipes, in lists after a line of text, and for `diff`, `push` and `stream(text)` when the text only grew. [Numbers](docs/PERFORMANCE.md)
+- After an edit, blocks that did not change keep their object.
+- One update asks `acceptReference` and a fence parser at most once for each ID and each fence.
+- Swift parses a whole answer without Foundation and with its own strict JSON reader.
+- The bundle of the 0.1.0 functions is about twice as large, 17.6 kB with gzip.
+- CI runs on Node.js 22, 24 and 26. The Swift job compares 12,000 answers and 10,000 documents with TypeScript.
+
+### Fixed
+
+- A nested fence lost its language and its frame, and `` ```text``` more `` lost words. The new fence rule keeps them.
+- A star after an emoji opened italics on some versions of V8, for example in Node 26.
+- Swift gave other blocks than TypeScript for some JSON, control characters and combining marks.
+- One megabyte in pieces of one character kept up to 65 MB of heap. Now it keeps 2 to 28 MB.
+
+## 0.1.0
+
+The first version: a parser for TypeScript and Swift with typed blocks and schema v1, a stream with patches, frozen snapshots and source ranges in TypeScript, chart checks, and shared test cases.
