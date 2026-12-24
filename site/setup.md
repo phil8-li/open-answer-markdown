@@ -69,7 +69,7 @@ npm run test:integration
 node example.mjs && node example-document.mjs
 ```
 
-The tests build the package first. Expect 467 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
+The tests build the package first. Expect 471 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
 
 Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md) before an edit.
 

@@ -236,7 +236,7 @@ const llms = `# ${name}
 
 > ${summary}
 
-${coverage} Both languages read only new text and report small changes. Each block has a stable key and a flag that says when it is final. A receiver without a parser can apply the changes. The host renders the blocks.
+${coverage} Both languages keep finished blocks and report small changes. Each block has a stable key and a flag that says when it is final. A receiver without a parser can apply the changes. The host renders the blocks.
 
 ## Start here
 

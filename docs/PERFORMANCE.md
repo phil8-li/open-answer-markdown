@@ -64,7 +64,20 @@ All JSON for one answer of 100 KB in pieces of 64 characters, for each character
 
 `n` is for the values after. In the rows with a whole parse for each update, the harness stopped earlier for the version before: 36 to 69 updates. The last row met a loaded machine in round 1: its fastest run took 15.3 ms.
 
-**Work for each character.** For 128 KB in pieces of 64 characters, the parser of 0.1.0 read 1,024 characters for each character of the text when the app had an `acceptReference`, or when the text had a citation, a lone star, a pipe in a paragraph, a list directly after a line, an indented second line, or an empty quote line. Now it reads 1.0 to 1.4. [What still grows](LIMITS.md#costs-that-still-grow)
+### Work for each character
+
+For 128 KB in pieces of 64 characters, the parser of 0.1.0 read 1,024 characters for each character of the text when the app had an `acceptReference`, or when the text had a citation, a lone star, a pipe in a paragraph, a list directly after a line, an indented second line, or an empty quote line. Now it reads 1.0 to 1.4.
+
+An open row or item is read again for each piece. So a stream of small pieces, or a table with long rows, reads more. Characters read for each character of a 128 KB text without options, in pieces of 1 / 4 / 8 / 64 characters:
+
+| Input | Length of a line | 0.1.0, stream | 0.2.0, document |
+| --- | ---: | ---: | ---: |
+| Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 |
+| Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 |
+| Table with 8 columns | 139 | 147.4 / 37.6 / 19.3 / 3.3 | 71.7 / 18.7 / 9.8 / 2.1 |
+| List | 26 | 17.4 / 5.2 / 3.1 / 1.3 | 17.3 / 5.2 / 3.1 / 1.3 |
+
+These numbers do not grow with the answer. **On this path 0.2.0 saves little work for lists and paragraphs,** because 0.1.0 already read only the open line there. `scripts/bench-document.mjs` prints the right column. [What still grows](LIMITS.md#costs-that-still-grow)
 
 ## Apply and draw
 
@@ -76,11 +89,11 @@ All JSON for one answer of 100 KB in pieces of 64 characters, for each character
 | The same, 100 KB list | 31.0 / 56.5 ms | 0.5 / 1.1 ms | 30 |
 | The same, 100 KB paragraph | 13.7 / 24.9 ms | 1.8 / 5.2 ms | 30 |
 
-"Before" draws the whole block for each patch. "After" does what the four ops say. Painting was not measured.
+"Before" draws the whole block for each patch. "After" does what the four ops say, and `applyAnswerChange` gives the same rows to a view such as the [DOM sample](EXAMPLES.md#draw-in-the-dom). Painting was not measured.
 
 After one edit in 1,000 paragraphs, 999 blocks keep their object. With 0.1.0 none did. A new paragraph at the top is one op.
 
-While 1,000 synthetic answers arrived one character at a time, no block vanished from a document and no block changed its type more than once. With the stream of 0.1.0, blocks vanished 1,770 times, and one block changed its type up to four times.
+While 1,000 synthetic answers arrived one character at a time, no block vanished from a document and no block changed its type more than once. With the stream of 0.1.0, blocks vanished 1,770 times, and one block changed its type up to four times. Rows of a table without outer pipes, which these answers do not have, are in the tests: 100 rows in pieces of 1 to 16 characters, and 400 generated answers with both forms, without a block that vanishes.
 
 ## Memory
 

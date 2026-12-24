@@ -10,7 +10,7 @@ Documents: blocks with keys, a sign that a block is final, and small changes for
 
 - **`createAnswerDocument`, `parseAnswerDocument`** and Swift `AnswerDocument`. `append` takes new text, `sync` the full text, `finish` ends the answer. Each node has a `key`, `settled`, and facts that a block cannot hold: item numbers, indents, the info line of a fence, and the count of entries that were not valid. [API](docs/API.md#documents)
 - **Changes.** `applyAnswerChange`, `emptyAnswerSnapshot`, `answerSnapshotBlocks`, and the same in Swift. A receiver needs no parser. Lost and broken changes give an `AnswerDocumentError` with a code. [Changes](docs/API.md#changes)
-- **Text waits while its meaning is open,** so blocks do not vanish and come back. [Held text](docs/SYNTAX.md#what-a-document-adds)
+- **Text waits while its meaning is open,** so blocks do not vanish and come back. This includes rows of a table without outer pipes. [Held text](docs/SYNTAX.md#what-a-document-adds)
 - **Formulas** `\(a\)`, `\[a\]` and `$$a$$` stay whole in documents.
 - **Content readers:** `readAnswerContent`, `readAnswerInline`, `readTaskItem` and `answerListDepths` for citations, footnotes, formulas, callouts, tasks, diffs and embeds. [Syntax](docs/SYNTAX.md#content-that-readers-find)
 - **JSON Schema** for snapshots and changes: `@phil8-li/open-answer-markdown/schema/change-v1`.

@@ -1,6 +1,6 @@
 # Open Answer Markdown
 
-Open Answer Markdown reads an answer while it arrives and turns it into typed blocks for your own views, in TypeScript and Swift. An update costs about what the new text costs, also in a long table or a long code block. MIT licensed, with no runtime dependencies.
+Open Answer Markdown reads an answer while it arrives and turns it into typed blocks for your own views, in TypeScript and Swift. An update does not read finished text again, also in a long table or a long code block. MIT licensed, with no runtime dependencies.
 
 [Live demo](https://phil8-li.github.io/open-answer-markdown/) · [Setup guide](https://phil8-li.github.io/open-answer-markdown/setup.md) · [Compare approaches](https://phil8-li.github.io/open-answer-markdown/compare/) · [Markdown overview](https://phil8-li.github.io/open-answer-markdown/index.md) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)
 
@@ -95,7 +95,7 @@ There is also a [stream that returns only blocks](docs/API.md#blocks-without-a-d
 
 - **Every block is untrusted data.** Allow only the URL schemes that you want, check who may open a reference, and never execute `tools` or `options`. [Your duties](docs/LIMITS.md#what-your-app-must-do)
 - One answer has at most 16,777,216 UTF-16 units, unless you set another limit.
-- One very long line in a list, a table or a heading is read again for each update. [What still grows](docs/LIMITS.md#costs-that-still-grow)
+- The open line of a list, a table or a heading is read again for each update, so a very long line is slow. [What still grows](docs/LIMITS.md#costs-that-still-grow)
 - Version 0.2.0 closes code fences by another rule than 0.1.0. Update all clients together, or [keep the old rule](docs/MIGRATION.md#the-fence-rule).
 - Nobody has measured it on a phone. [What was tested](docs/COMPATIBILITY.md) · [Numbers](docs/PERFORMANCE.md)
 

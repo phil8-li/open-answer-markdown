@@ -44,7 +44,7 @@ A call that throws changes nothing, so you can make the same call again.
 | `revision` | The revision of the snapshot |
 | `chars`, `held` | Length of the text, and how much of its end waits |
 | `nodes`, `settled` | Number of nodes, and how many of them are final |
-| `parsed` | Units read in total. Close to `chars` when the text only grew. |
+| `parsed` | Units read in total. More than `chars`: an open row or item is read again for each piece. In pieces of 64 characters it is 1 to 2 times `chars`, in single characters about half the length of a row. [Values](PERFORMANCE.md#work-for-each-character) |
 | `rewrites` | Calls of `sync` with a text that did not only grow |
 
 ### Callbacks
@@ -214,7 +214,7 @@ An `AnswerMarkdownUpdate` has `patches`, `settledCount` (the first blocks that n
 | `parseAnswerDocument(_:options:)` | `throws` when the text is over `maxUnits` |
 | `AnswerSnapshot()` | Revision 0. `init(json:)` and `json()` read and write JSON. `blocks` is the list of blocks. |
 | `AnswerSnapshot.apply(_:)` | Changes the snapshot in place, or throws and leaves it as it was |
-| `AnswerChange.init(json:)`, `json()` | JSON with the same strict rules as TypeScript. Wrong JSON throws `invalid`. |
+| `AnswerChange.init(json:)`, `json()` | JSON with the same strict rules as TypeScript. Wrong JSON throws `invalid`, and so does `json()` for a wrong block that your app made. |
 | `AnswerNode` | `Identifiable`: `id` is `key`. `indent` and `dropped` are 0, and `marks` is empty, when TypeScript has no field. |
 | `AnswerChangeOp`, `AnswerChildren`, `AnswerItemMark` | Enums and a struct for the ops above |
 | `AnswerDocumentError` | `code` and `message` |

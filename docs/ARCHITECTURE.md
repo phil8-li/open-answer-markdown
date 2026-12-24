@@ -64,7 +64,7 @@ The engine keeps the finished blocks, the place where the open part starts, and 
 
 ## The hold rule
 
-A document parses only the text whose meaning is decided. [`scripts/hold-oracle.mjs`](../scripts/hold-oracle.mjs) says in 45 lines how much that is; the engine must agree with it. The shown length never goes back while text grows. It costs one line of delay for a table. Without it, blocks appear, change their type and vanish.
+A document parses only the text whose meaning is decided. [`scripts/hold-oracle.mjs`](../scripts/hold-oracle.mjs) says in 45 lines how much that is; the engine must agree with it. The shown length never goes back while text grows. It costs one line of delay for a table, and for the first line below a table. Without it, blocks appear, change their type and vanish.
 
 ## Edits
 

@@ -11,9 +11,9 @@ Version 0.2.0. "Tested" means that the tests ran there on a development machine 
 | Bundlers | esbuild 0.28.1 tested. It leaves out the parser when an app imports only the receiver. |
 | Chrome 160, Chromium 153 | Tested: the demos of the project page in Chrome, and DOM updates in Chromium |
 | Safari, Firefox | Not tested |
-| Swift 6.4 on macOS | All 56 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. The workflow runs the real `swift test` on macOS 15. |
+| Swift 6.4 on macOS | All 58 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. The workflow runs the real `swift test` on macOS 15. |
 | Swift 6.0 | The lowest version that `Package.swift` allows. Not tested on its own. |
-| iOS 16 | Compiled for Mac Catalyst 16. Not run on a simulator or a device. |
+| iOS 16 | Type-checked for Mac Catalyst 16. Not compiled for a device, and not run on a simulator or a device. |
 | Swift on Linux | Not tested |
 | Phones: speed, memory, energy | Not measured |
 
@@ -28,6 +28,8 @@ Both read the same text to the same blocks, nodes and keys, and each one applies
 | Hand-written edge cases | 32 | 1 |
 
 The one difference: JSON in a `chart` can contain half of a surrogate pair, such as `"\ud800"`. A Swift `String` cannot hold it, so Swift gives U+FFFD. In a document both languages give U+FFFD.
+
+One more difference is a limit, and only in the functions of 0.1.0: `parseAnswerMarkdown` and `parseAnswerChart` accept a `chart.kind` in at most 512 arrays in Swift, and in any number in TypeScript. In a document [the limit is the same](LIMITS.md#sizes).
 
 Only in TypeScript: `includeRanges`, `customFences` for `parseAnswerMarkdown`, the stream with v1 patches, and the option fields `description`, `icon`, `accent` and `prompt` that only a fence parser of your own can set.
 

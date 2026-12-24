@@ -51,7 +51,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | --- | ---: | --- |
 | `cases.json` | 139 | Text to blocks |
 | `fence-cases.json` | 11 | The two fence rules |
-| `document-cases.json` | 25 | Text and edits to nodes |
+| `document-cases.json` | 27 | Text and edits to nodes |
 | `change-cases.json` | 87 | Changes that apply, and changes that must fail |
 | `content-cases.json` | 146 | Blocks to content |
 
@@ -65,7 +65,7 @@ These limits fail a test when a change passes them. Raise one only for a reason 
 | All JavaScript with gzip | 44,730 bytes | the same |
 | Runtime dependencies | 0 | the same |
 | Characters read for ordinary answers, with and without callbacks | fewer than 3 for each character of the text | `test-engine.mjs` |
-| Types | At most one change of type for a block, no block vanishes | `test-document.mjs` |
+| Blocks while text arrives, in the shared cases and 400 generated answers | At most one change of type for a block, no block vanishes | `test-document.mjs` |
 | 50,000 brackets, a diff of 1 MB | 50 ms | `test-content.mjs` |
 | Project page | 700 KiB | `site/check.mjs` |
 
