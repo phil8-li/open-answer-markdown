@@ -200,6 +200,100 @@
     ]
   },
   {
+    "name": "row-without-outer-pipes-is-held",
+    "markdown": "Day | Rain\n--- | ---\nMon | 3\nTue",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "table",
+          "header": [
+            [
+              {
+                "text": "Day"
+              }
+            ],
+            [
+              {
+                "text": "Rain"
+              }
+            ]
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Mon"
+                }
+              ],
+              [
+                {
+                  "text": "3"
+                }
+              ]
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "text-below-a-table-shows-after-its-first-line",
+    "markdown": "Day | Rain\n--- | ---\nMon | 3\nTotal is 3\nand",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "table",
+          "header": [
+            [
+              {
+                "text": "Day"
+              }
+            ],
+            [
+              {
+                "text": "Rain"
+              }
+            ]
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Mon"
+                }
+              ],
+              [
+                {
+                  "text": "3"
+                }
+              ]
+            ]
+          ]
+        }
+      },
+      {
+        "key": "29",
+        "settled": false,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Total is 3 and"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
     "name": "numbers-continue-after-code",
     "markdown": "1. Install\n\n```sh\nnpm i\n```\n\n2. Build\n",
     "final": true,

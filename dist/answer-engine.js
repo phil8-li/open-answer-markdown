@@ -1942,9 +1942,10 @@ function holdEnd(hold, raw, end) {
         return /^(?:\$\$?|\\\]?)?$/.test(line) ? hold.line : end;
     if (fenceWidth(line, false))
         return hold.line;
-    if (hold.table && line.includes("|"))
-        return end;
-    if (!hold.table && hold.pipe && /^[|:\- \t]*$/.test(line))
+    // A row can show its first pipe late. Until then it looks like a paragraph after the table.
+    if (hold.table)
+        return line.includes("|") ? end : hold.line;
+    if (hold.pipe && /^[|:\- \t]*$/.test(line))
         return hold.header >= 0 ? hold.header : hold.line;
     return !line || line[0] === "|" || STARTS.test(line) ? hold.line : end;
 }

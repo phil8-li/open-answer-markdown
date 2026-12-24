@@ -321,6 +321,7 @@ export function generateParityCorpus({ each = 3000, seed = 20261223 } = {}) {
       () => times(1, 3, () => `> ${line()}`).join("\n"),
       () => "---",
       () => ["| A | B |", "| -- | :-: |", ...times(1, 3, () => `| ${inline()} | ${inline()} |`)].join("\n"),
+      () => ["A | B", "--- | :-:", ...times(1, 3, () => `${inline()} | ${inline()}`)].join("\n"),
       () => `\`\`\`${pick(["", "ts", "c++"])}\n${times(1, 3, line).join("\n")}\n\`\`\``,
       nestedFence,
       chart,

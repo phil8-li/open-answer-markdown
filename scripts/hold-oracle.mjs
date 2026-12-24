@@ -32,6 +32,7 @@ export function shownLength(source) {
     }
     if (!last && (line === "$$" || line === "\\[")) { math = true; table = false; header = -1; continue }
     if (table && line.includes("|")) continue
+    if (table && last && short) { end = start; continue } // The next row can show its first pipe late.
     if (!table && before.includes("|")) { // The line after a pipe decides between table and text, once it is complete.
       if (!last && SEPARATOR.test(line)) { table = true; header = -1; before = ""; continue }
       if (last && short && /^[|:\- \t]*$/.test(line)) { end = header >= 0 ? header : start; continue }

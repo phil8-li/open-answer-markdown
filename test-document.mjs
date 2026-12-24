@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createAnswerDocument, parseAnswerDocument, readAnswerNodes } from "./dist/answer-document.js"
 import { createAnswerMarkdownStream, parseAnswerMarkdown, validateAnswerBlocks } from "./dist/index.js"
+import { generateDocumentInputs } from "./scripts/generate-document-corpus.mjs"
 import { shownLength } from "./scripts/hold-oracle.mjs"
 
 const CASES = JSON.parse(readFileSync("Tests/AnswerMarkdownTests/document-cases.json", "utf8"))
@@ -96,6 +97,7 @@ const block = () => pick([
   () => times(1, 5, (_, i) => `${pick(["", "   "])}${i + 1}${pick([".", ")"])} ${line()}`).join("\n"),
   () => times(1, 3, () => `>${pick([" ", "", " [!NOTE] "])}${line()}`).join(pick(["\n", "\n>\n"])), () => "---",
   () => ["| A | B |", "| -- | :-: |", ...times(0, 4, () => `| ${line()} | ${line()} |`)].join("\n"),
+  () => ["A | B", "--- | ---", ...times(0, 4, () => `${line()} | ${line()}`)].join("\n"),
   () => `\`\`\`${pick(["", "ts", "ts title=x", "diff"])}\n${times(0, 3, line).join("\n")}\n\`\`\``, () => "````md\n```js\nx\n```\n````", () => `$$\n${line()}\n$$`, () => `\\[\n${line()}\n\\]`, chart,
   () => "```options\n" + times(1, 3, () => pick([`${word()} :: ${word()} :: why`, ":: bad", "", word()])).join("\n") + "\n```",
   () => "```insights\n" + pick([() => `${word()} :: 1 :: note\nbad`, () => '[{"label":"A","value":"1"},{"label":2}]', () => '[{"label":"A",}]'])() + "\n```",
@@ -111,7 +113,7 @@ const long = (text, i) => (i % 3 ? text : pick(["word ".repeat(110), "- item\n".
 const isHigh = (text, at) => /[\ud800-\udbff]/.test(text[at - 1] ?? "") && /[\udc00-\udfff]/.test(text[at] ?? "")
 
 test("the shared document cases give the same nodes in one call, one unit at a time, and from the full grammar", () => {
-  assert.equal(CASES.length, 25)
+  assert.equal(CASES.length, 27)
   for (const { name, markdown, final, withheld, nodes } of CASES) {
     for (const step of [markdown.length, 1]) {
       const { document, take, ...followed } = follow()
@@ -588,6 +590,45 @@ test("blocks do not vanish while text arrives, and change their type at most onc
     }
   }
   assert.ok(Math.max(0, ...changes.values()) <= 1)
+})
+
+test("a row of a table without outer pipes waits for its first pipe, and no block vanishes from such texts", () => {
+  /** Sends the pieces of `text`. No node may vanish, and none may change its type twice. */
+  const watch = (text, step) => {
+    const document = createAnswerDocument()
+    let before = new Map()
+    const changed = new Set()
+    for (let i = 0; i < text.length; i += step) {
+      document.append(text.slice(i, i + step))
+      const now = new Map(document.snapshot().nodes.map(({ key, block }) => [key, block.type]))
+      for (const [key, type] of before) {
+        assert.ok(now.has(key), `node ${key} vanished: ${JSON.stringify(text.slice(0, i + step))}`)
+        if (now.get(key) !== type) assert.ok(!changed.has(key) && changed.add(key), `two types: ${JSON.stringify(text.slice(0, i + step))}`)
+      }
+      before = now
+    }
+    return document.snapshot().nodes
+  }
+  const table = "Day | Rain\n--- | ---\n" + Array.from({ length: 100 }, (_, i) => `Row ${i} | value ${i}\n`).join("")
+  for (const step of [1, 3, 4, 8, 16]) {
+    const nodes = watch(table, step)
+    assert.equal(nodes.length, 1)
+    assert.equal(nodes[0].block.rows.length, 100)
+  }
+  // The generated answers have tables with and without outer pipes.
+  const answers = generateDocumentInputs({ count: 1600, seed: 5 }).filter((_, i) => i % 4 === 0).map(({ markdown }) => markdown)
+  assert.ok(answers.filter((text) => /^A \| B$/m.test(text)).length > 50)
+  for (const text of answers) watch(text, 1)
+
+  // Text directly below a table waits for its first line end, or for `finish`. The next lines arrive as usual.
+  const { document, take } = follow()
+  take(document.append(table + "Note"))
+  assert.equal(document.stats().held, 4)
+  take(document.append(" for you\nand"))
+  assert.deepEqual(plain(document.snapshot().nodes[1].block), { type: "p", runs: [{ text: "Note for you and" }] })
+  take(document.sync(table + "Note"))
+  take(document.finish())
+  assert.deepEqual(plain(document.snapshot().nodes[1].block), { type: "p", runs: [{ text: "Note" }] })
 })
 
 test("every short string of formula and style markers gives the full grammar, one marker at a time", () => {

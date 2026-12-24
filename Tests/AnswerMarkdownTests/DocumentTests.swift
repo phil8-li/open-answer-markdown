@@ -146,7 +146,7 @@ private let rounds = ProcessInfo.processInfo.environment["ANSWER_DOCUMENT_ROUNDS
 final class DocumentTests: XCTestCase {
   func testDocumentFixtures() throws {
     let cases = try Fixture.bundled("document-cases")
-    XCTAssertEqual(cases.count, 25)
+    XCTAssertEqual(cases.count, 27)
     for row in cases {
       let name = try XCTUnwrap(row["name"]?.text)
       let markdown = try XCTUnwrap(row["markdown"]?.text)
@@ -542,6 +542,21 @@ final class DocumentTests: XCTestCase {
     assertBlocks(
       try parseAnswerDocument("```tools\nx\n```", options: options).nodes.map(\.block), [.tools([AnswerToolRun(tool: "x")])])
     assertBlocks(try parseAnswerDocument("```note\nx", options: options).nodes.map(\.block), [.code(text: "x", lang: "note")])
+  }
+
+  /// A row without outer pipes shows its first pipe late, and must not be a paragraph before that.
+  func testRowsWithoutOuterPipesDoNotVanish() throws {
+    let table = "Day | Rain\n--- | ---\n" + (0..<100).map { "Row \($0) | value \($0)\n" }.joined()
+    let characters = Array(table)
+    for step in [1, 3, 8] {
+      var live = Live()
+      for start in stride(from: 0, to: characters.count, by: step) {
+        try live.append(String(characters[start..<min(start + step, characters.count)]))
+        XCTAssertLessThanOrEqual(live.document.snapshot.nodes.count, 1)
+      }
+      guard case .table(_, let rows)? = live.document.snapshot.nodes.first?.block else { return XCTFail("no table") }
+      XCTAssertEqual(rows.count, 100)
+    }
   }
 
   /// A list from a host has marks like every other list: one for each item, with the columns before the fence.

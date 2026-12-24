@@ -449,8 +449,9 @@ private struct Hold: Sendable {
     }
     if units.fenceWidth(lo, hi) != nil { return lineStart }
     let hasPipe = units.find(124, lo, hi) < hi
-    if isTable && hasPipe { return end }
-    if !isTable && afterPipe && line.allSatisfy({ isSeparatorPart(units[$0]) }) { return header >= 0 ? header : lineStart }
+    // A row can show its first pipe late. Until then it looks like a paragraph after the table.
+    if isTable { return hasPipe ? end : lineStart }
+    if afterPipe && line.allSatisfy({ isSeparatorPart(units[$0]) }) { return header >= 0 ? header : lineStart }
     return hi == lo || units[lo] == 124 || onlyStarts(units, lo, hi) ? lineStart : end
   }
 
