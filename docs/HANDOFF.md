@@ -8,7 +8,7 @@ For the next maintainer. Rules for changes are in [AGENTS.md](../AGENTS.md).
 - The archive, the 0.1.0 programs and the way back to 0.1.0 are checked by `npm run test:integration`.
 - No runtime dependency. The only development dependency is TypeScript 5.9.3.
 
-Not verified: `swift test` for 0.2.0 on macOS 15 before the first run of the workflow, phones and simulators, Safari and Firefox, Linux with Swift, and times on a quiet machine.
+Not verified: 0.2.0 with a compiler older than Swift 6.4, and the real `swift test`, before the workflow on macOS 15 passes; phones and simulators, Safari and Firefox, Linux with Swift, and times on a quiet machine.
 
 ## Release
 
