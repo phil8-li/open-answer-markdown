@@ -1,0 +1,20 @@
+{
+  "name": "streaming-response",
+  "private": true,
+  "type": "module",
+  "description": "Reference application joining open-resumable-chat-stream and open-answer-markdown (TypeScript and Swift).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/scenarios.test.mjs",
+    "stress": "node tests/stress.mjs",
+    "bench": "node tests/bench.mjs"
+  },
+  "dependencies": {
+    "@phil8-li/open-answer-markdown": "https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/47752560b1ccd49701c1761991af61193b116483",
+    "@phil8-li/open-resumable-chat-stream": "https://codeload.github.com/phil8-li/open-resumable-chat-stream/tar.gz/8511afcdcb2410bea4273e28e391ff5ce6a9e564"
+  }
+}

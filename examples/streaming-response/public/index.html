@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Streaming Response — Resumable Stream + Incremental Markdown</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "@phil8-li/open-answer-markdown": "/vendor/@phil8-li/open-answer-markdown/index.js",
+          "@phil8-li/open-resumable-chat-stream": "/vendor/@phil8-li/open-resumable-chat-stream/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#answer-output">Skip to streamed answer</a>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <h1>Streaming Response</h1>
+          <p class="subtitle">Resumable stream + incremental Markdown (browser and server parse)</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="status-badge" class="status-pill" data-state="idle" role="status" aria-live="polite">Idle</span>
+        <button id="theme-toggle" type="button" class="btn btn-secondary" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="rail" aria-label="Controls and telemetry">
+        <section class="panel">
+          <h2 class="panel-title">Parse location</h2>
+          <div class="segmented" role="group" aria-label="Parse location">
+            <button id="mode-browser" type="button" class="seg-btn" aria-pressed="true">Browser (deltas)</button>
+            <button id="mode-server" type="button" class="seg-btn" aria-pressed="false">Server (changes)</button>
+          </div>
+          <label class="field-label" for="scenario-select">Scenario &amp; faults</label>
+          <select id="scenario-select" class="input">
+            <option value="full">All constructs + Unicode cuts</option>
+            <option value="table500">500-row table + multi-part cut</option>
+            <option value="reconnect100">100 reconnects + duplicate tail</option>
+            <option value="expired">Expired replay window (snapshot + tail)</option>
+            <option value="restart">Producer restart (new epoch)</option>
+            <option value="outageRewrite">Rewrite during outage</option>
+            <option value="crashReload">Page crash &amp; reload (durable)</option>
+            <option value="cancel">Cancel mid-stream</option>
+          </select>
+          <label class="field-label" for="seed-input">Seed</label>
+          <input id="seed-input" type="number" class="input" value="1" min="1" max="999999" />
+          <div class="btn-row">
+            <button id="run-btn" type="button" class="btn btn-primary">Run stream</button>
+            <button id="cancel-btn" type="button" class="btn btn-secondary">Stop</button>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Live metrics">
+          <h2 class="panel-title">Telemetry</h2>
+          <dl class="metrics">
+            <div><dt>Mode</dt><dd id="m-mode">Browser parse</dd></div>
+            <div><dt>Cursor</dt><dd id="m-seq">-</dd></div>
+            <div><dt>Nodes</dt><dd id="m-nodes">0 settled / 0 open</dd></div>
+            <div><dt>Elements touched</dt><dd id="m-touched">0</dd></div>
+            <div><dt>Wire</dt><dd id="m-wire">0 B</dd></div>
+            <div><dt>Recovery</dt><dd id="m-dups">0 suppressed / 0 resyncs</dd></div>
+            <div><dt>Avg DOM update</dt><dd id="m-dom">0.00 ms</dd></div>
+            <div><dt>Full-parse parity</dt><dd id="m-parity">-</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel" aria-label="Event log">
+          <h2 class="panel-title">Stream events</h2>
+          <ul id="fault-log" class="fault-log"></ul>
+        </section>
+      </aside>
+
+      <section id="reading-pane" class="reading-pane" aria-label="Rendered answer">
+        <div class="reading-bar">
+          <span class="reading-hint">Settled blocks stay still; open blocks carry an amber left mark.</span>
+          <span id="selection-status" class="selection-status">Select text to test retention</span>
+        </div>
+        <article id="answer-output" class="answer-output" tabindex="0" role="region" aria-label="Streamed answer"></article>
+      </section>
+    </main>
+
+    <script type="module" src="/src/app.mjs"></script>
+  </body>
+</html>

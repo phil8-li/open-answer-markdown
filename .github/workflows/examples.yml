@@ -1,0 +1,32 @@
+# Reference applications install sibling packages too, so a failure here does not block the library's own test job.
+name: Examples
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  streaming-response:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/streaming-response
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: examples/streaming-response/package-lock.json
+      - run: npm ci
+      # The job below runs the Swift half.
+      - run: SWIFT_TEST_COMMAND=none npm test
+      - run: npm run stress -- --rounds 500 --seed 1
+  streaming-response-swift:
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/streaming-response
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
