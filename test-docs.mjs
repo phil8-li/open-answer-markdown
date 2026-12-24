@@ -40,34 +40,72 @@ test("each JavaScript sample runs, and prints the text below it", async () => {
   assert.ok(count >= 9, `${count} samples`)
 })
 
-test("the DOM sample keeps the elements of blocks that did not change", async () => {
+test("the DOM sample keeps the element of each block, row and item while it grows", async () => {
   const sample = blocks(read("docs/EXAMPLES.md")).find(({ text }) => text.includes("createAnswerView")).text
   const { createAnswerView } = await import(`data:text/javascript,${encodeURIComponent(sample)}`)
-  // As much of an element as the sample uses.
+  // As much of the DOM as the sample uses. `children` has elements only; a text node is `firstChild`.
   class Element {
     children = []
+    firstChild = undefined
+    constructor(name) { this.localName = name }
+    get lastElementChild() { return this.children.at(-1) }
     remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1) }
     replaceWith(element) { this.parent.children[this.parent.children.indexOf(this)] = Object.assign(element, { parent: this.parent }) }
+    appendChild(node) {
+      if (node instanceof Element) this.insertBefore(node, null)
+      else this.firstChild = node
+      return node
+    }
     insertBefore(element, place) {
       if (element.parent) element.remove()
       this.children.splice(place ? this.children.indexOf(place) : this.children.length, 0, Object.assign(element, { parent: this }))
     }
+    get text() { return this.children.map((child) => child.text).join("") || this.firstChild?.data || "" }
   }
-  const container = new Element()
-  const show = createAnswerView(container, (node) => Object.assign(new Element(), { block: node.block }))
-  const answer = api.createAnswerDocument()
-  const check = (change, kept) => {
-    const before = new Set(container.children)
-    show(answer.snapshot())
-    assert.deepEqual(container.children.map(({ block }) => block), answer.snapshot().nodes.map(({ block }) => block))
-    assert.equal(container.children.filter((element) => before.has(element)).length, kept)
+  globalThis.document = { createElement: (name) => new Element(name), createTextNode: (data) => ({ data, appendData(more) { this.data += more } }) }
+  try {
+    const textOf = (block) => block.text ?? (block.runs ?? (block.header ? [block.header, ...block.rows] : block.items)).flat(3).map((run) => run.text).join("")
+    const container = new Element("main")
+    const show = createAnswerView(container)
+    const answer = api.createAnswerDocument()
+    const check = (change, kept) => {
+      const before = new Set(container.children)
+      show(answer.snapshot())
+      assert.deepEqual(container.children.map((element) => element.text), answer.snapshot().nodes.map(({ block }) => textOf(block)))
+      assert.equal(container.children.filter((element) => before.has(element)).length, kept)
+    }
+    check(answer.append("# A\n\nfirst\n\nsecond"), 0)
+    check(answer.append(" part\n\n- item"), 3) // the paragraph grew in its element
+    check(answer.finish(), 4)
+    check(answer.sync("# A\n\nnew\n\nsecond part\n\n- item"), 4)
+    check(answer.sync("# A\n\nsecond part\n\n- item"), 3)
+    check(answer.sync("top\n\n# A\n\nsecond part\n\n- item"), 3)
+    check(answer.append(" one\n- two\n\nDay | Rain\n--- | ---\nMon | 3\n"), 4)
+    const [item, row] = [container.children[3].children[0], container.children[4].children[1].children[0]]
+    // A character at a time: a code block and a table row never get a second element.
+    const seen = new Set(container.children)
+    for (const unit of "Tue | *5*\n\n```js\nlet x = 1\n") {
+      answer.append(unit)
+      show(answer.snapshot())
+      for (const element of container.children) seen.add(element)
+    }
+    check(answer.finish(), 6)
+    assert.equal(seen.size, 6)
+    assert.equal(container.children[3].children[0], item)
+    assert.equal(container.children[4].children[1].children[0], row)
+    assert.equal(container.children[5].text, "let x = 1")
+  } finally {
+    delete globalThis.document
   }
-  check(answer.append("# A\n\nfirst\n\nsecond"), 0)
-  check(answer.append(" part\n\n- item"), 2)
-  check(answer.finish(), 4)
-  check(answer.sync("# A\n\nnew\n\nsecond part\n\n- item"), 3)
-  check(answer.sync("# A\n\nsecond part\n\n- item"), 3)
-  check(answer.sync("top\n\n# A\n\nsecond part\n\n- item"), 3)
+})
+
+test("each data fence on the syntax page gives its own block", () => {
+  const fences = blocks(read("docs/SYNTAX.md")).filter(({ language }) => language === "markdown").map(({ text }) => api.parseAnswerDocument(text).nodes)
+  assert.deepEqual(fences.map((nodes) => nodes.map(({ block }) => block.type)), [["chart", "options", "insights", "tools", "context"], ["insights"]])
+  assert.ok(fences.flat().every((node) => node.dropped === undefined))
+  assert.equal(fences[1][0].block.items.length, 2)
+  assert.equal(api.parseAnswerDocument('```insights\n{"items":[{"label":"A","value":"1"}]}\n```').nodes[0].block.type, "code")
+  assert.deepEqual(api.readAnswerInline([{ text: "[0][01][999][1000]" }]).map((part) => part.kind), ["citation", "citation", "citation", "run"])
 })
 
 test("the API page has each public name, and the limits page each error code", () => {

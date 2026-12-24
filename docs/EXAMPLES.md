@@ -84,12 +84,12 @@ A revision counts the updates of one document object. After a restart of the ser
 
 ## Draw in the DOM
 
-This sample needs a browser. A block that did not change is the same object as before, so its element stays, and with it the selection, the scroll position and the focus.
+This sample needs a browser. Each block keeps its element while it grows, and with it the scroll position. Text that did not change keeps its selection. An element is replaced only when a block needs another tag, for example a paragraph that becomes a table.
 
 <!-- not run: needs a browser -->
 ```js
-/** `draw(node)` returns an element. The function that you get back takes each new snapshot. */
-export function createAnswerView(container, draw) {
+/** The function that you get back takes each new snapshot. `draw(node, element)` updates `element`, or returns a new one. */
+export function createAnswerView(container, draw = drawBlock) {
   let shown = new Map()
   return ({ nodes }) => {
     const keys = new Set(nodes.map((node) => node.key))
@@ -99,8 +99,8 @@ export function createAnswerView(container, draw) {
       const old = shown.get(node.key)
       let element = old?.element
       if (old?.block !== node.block) {
-        element = draw(node)
-        old?.element.replaceWith(element)
+        element = draw(node, old?.element)
+        if (old && old.element !== element) old.element.replaceWith(element)
       }
       const place = container.children[position]
       if (place !== element) container.insertBefore(element, place ?? null)
@@ -109,9 +109,42 @@ export function createAnswerView(container, draw) {
     shown = next
   }
 }
+
+function drawBlock({ block }, old) {
+  const tag = { heading: `h${block.level + 1}`, p: "p", quote: "blockquote", table: "table", list: block.ordered ? "ol" : "ul", divider: "hr" }[block.type] ?? "pre"
+  const element = old?.localName === tag ? old : document.createElement(tag)
+  if (block.runs) drawRuns(element, block.runs)
+  else if (block.type === "list") match(element, block.items, "li", drawRuns)
+  else if (block.type === "table") match(element, [[block.header], block.rows], "tbody", (body, rows) => match(body, rows, "tr", drawRow))
+  else if (tag === "pre") setText(element, block.text ?? JSON.stringify(block, null, 2)) // your views for the other types
+  return element
+}
+
+const drawRow = (row, cells) => match(row, cells, "td", drawRuns)
+const drawRuns = (element, runs) => match(element, runs, "span", (span, run) => {
+  span.className = ["bold", "italic", "code"].filter((style) => run[style]).join(" ")
+  setText(span, run.text) // for a link, check the scheme of `run.href` first
+})
+
+const drawn = new WeakMap() // the value that an element shows
+function match(parent, values, tag, draw) {
+  values.forEach((value, i) => {
+    const element = parent.children[i] ?? parent.appendChild(document.createElement(tag))
+    if (drawn.get(element) === value) return // the same object: a row or an item that did not change
+    draw(element, value)
+    drawn.set(element, value)
+  })
+  while (parent.children.length > values.length) parent.lastElementChild.remove()
+}
+
+function setText(element, text) {
+  const node = element.firstChild ?? element.appendChild(document.createTextNode(""))
+  if (text.startsWith(node.data)) node.appendData(text.slice(node.data.length)) // keeps a selection
+  else node.data = text
+}
 ```
 
-In a long table or list, do the same one level deeper: a row or an item that did not change is also the same object.
+If your `draw` returns a new element each time, the open block loses its scroll position, selection and focus with every piece of text. An open block can still lose the selection at its end: a mark such as `**` splits the last text.
 
 ## React
 

@@ -1,5 +1,5 @@
 // The document API next to v1 patches: what one 64-character append costs from the parser to the state on the other side,
-// and how much JSON a streamed answer sends. The final state is checked outside the timers. No rendering.
+// how much JSON a streamed answer sends, and how much text the parser reads for pieces of 1 to 64 characters. The final state is checked outside the timers. No rendering.
 import assert from "node:assert/strict"
 import { performance } from "node:perf_hooks"
 import {
@@ -80,4 +80,16 @@ for (const shape in shapes) {
   }
   side.check()
   console.log(JSON.stringify({ case: "whole answer", shape, mode: "changes", kib: 100, deltaChars: DELTA, jsonCharsPerSourceChar: +(sent / text.length).toFixed(2) }))
+}
+
+// An open row or item is read again for each piece, so small pieces and long rows read more. This does not depend on the load.
+const rows = { ...shapes, "wide table": [`|${" A |".repeat(8)}\n|${" -- |".repeat(8)}\n`, `| ${"cell text here | ".repeat(8)}\n`] }
+for (const shape in rows) {
+  const [header, pattern] = rows[shape]
+  const text = (header + pattern.repeat(Math.ceil(128 * 1024 / pattern.length))).slice(0, 128 * 1024)
+  for (const deltaChars of [1, 4, 8, 64]) {
+    const document = createAnswerDocument()
+    for (let at = 0; at < text.length; at += deltaChars) document.append(text.slice(at, at + deltaChars))
+    console.log(JSON.stringify({ case: "work", shape, kib: 128, lineChars: pattern.length, deltaChars, readCharsPerSourceChar: +(document.stats().parsed / text.length).toFixed(1) }))
+  }
 }
