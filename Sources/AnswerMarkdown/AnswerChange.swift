@@ -897,56 +897,56 @@ private struct WireChartKind: Codable {
     self.encoded = encoded
   }
 
+  // Both ways walk the arrays in a loop: a thread of 512 KB has no room for 500 nested calls in a debug build.
   init(from decoder: Decoder) throws {
-    let (canonical, encoded) = try Self.decodeKind(from: decoder, depth: 0)
-    self.canonical = canonical
-    self.encoded = encoded
+    if let single = try? decoder.singleValueContainer(), let text = try? single.decode(String.self) {
+      self.init(canonical: try Self.checked(text), encoded: .string(text))
+      return
+    }
+    var array = try decoder.unkeyedContainer()
+    var depth = 1
+    while true {
+      if depth > maxNodeKindDepth {
+        throw invalid("chart.kind nesting exceeds the limit of \(maxNodeKindDepth)")
+      }
+      guard !array.isAtEnd else { throw invalid("chart.kind array must have exactly 1 element") }
+      let text = try? array.decode(String.self)
+      let inner = text == nil ? try array.nestedUnkeyedContainer() : nil
+      guard array.isAtEnd else { throw invalid("chart.kind array must have exactly 1 element") }
+      if let text {
+        var tree = JSONTree.string(try Self.checked(text))
+        for _ in 0..<depth { tree = .array([tree]) }
+        self.init(canonical: text, encoded: tree)
+        return
+      }
+      if let inner { array = inner }
+      depth += 1
+    }
   }
 
-  private static func decodeKind(from decoder: Decoder, depth: Int) throws -> (String, JSONTree) {
-    if depth > maxNodeKindDepth {
-      throw invalid("chart.kind nesting exceeds the limit of \(maxNodeKindDepth)")
-    }
-    if let single = try? decoder.singleValueContainer(),
-      let text = try? single.decode(String.self)
-    {
-      switch text {
-      case "bar", "line", "area", "pie":
-        return (text, .string(text))
-      default:
-        throw invalid("Unknown chart kind '\(text)'")
-      }
-    }
-    var unkeyed = try decoder.unkeyedContainer()
-    guard !unkeyed.isAtEnd else {
-      throw invalid("chart.kind array must have exactly 1 element")
-    }
-    let innerDecoder = try unkeyed.superDecoder()
-    let (canonical, innerTree) = try decodeKind(from: innerDecoder, depth: depth + 1)
-    guard unkeyed.isAtEnd else {
-      throw invalid("chart.kind array must have exactly 1 element")
-    }
-    return (canonical, .array([innerTree]))
+  private static func checked(_ text: String) throws -> String {
+    guard ["bar", "line", "area", "pie"].contains(text) else { throw invalid("Unknown chart kind") }
+    return text
   }
 
   func encode(to encoder: Encoder) throws {
-    try Self.encodeTree(encoded, to: encoder, depth: 0)
-  }
-
-  private static func encodeTree(_ tree: JSONTree, to encoder: Encoder, depth: Int) throws {
+    var name = encoded
+    var depth = 0
+    while case .array(let items) = name, items.count == 1, depth <= maxNodeKindDepth {
+      name = items[0]
+      depth += 1
+    }
     if depth > maxNodeKindDepth {
       throw invalid("chart.kind nesting exceeds the limit of \(maxNodeKindDepth)")
     }
-    switch tree {
-    case .string(let s):
+    guard case .string(let text) = name else { throw invalid("Invalid chart.kind representation") }
+    if depth == 0 {
       var single = encoder.singleValueContainer()
-      try single.encode(s)
-    case .array(let items) where items.count == 1:
-      var unkeyed = encoder.unkeyedContainer()
-      try encodeTree(items[0], to: unkeyed.superEncoder(), depth: depth + 1)
-    default:
-      throw invalid("Invalid chart.kind representation")
+      return try single.encode(text)
     }
+    var array = encoder.unkeyedContainer()
+    for _ in 1..<depth { array = array.nestedUnkeyedContainer() }
+    try array.encode(text)
   }
 }
 

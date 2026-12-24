@@ -4,7 +4,7 @@ For the next maintainer. Rules for changes are in [AGENTS.md](../AGENTS.md).
 
 ## State of 0.2.0
 
-- All Node tests pass on Node 22.24, 24.24 and 26.8, and all 58 Swift tests pass on a development machine without the real XCTest. [What was tested where](COMPATIBILITY.md)
+- All Node tests pass on Node 22.24, 24.24 and 26.8, and all 59 Swift tests pass on a development machine without the real XCTest. [What was tested where](COMPATIBILITY.md)
 - The archive, the 0.1.0 programs and the way back to 0.1.0 are checked by `npm run test:integration`.
 - No runtime dependency. The only development dependency is TypeScript 5.9.3.
 

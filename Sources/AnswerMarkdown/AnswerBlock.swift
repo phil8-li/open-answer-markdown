@@ -89,8 +89,16 @@ func jsonAny(_ value: JSONTree) -> Any {
     return jsonNumber(number)
   case .bool(let flag):
     return flag
-  case .array(let items):
-    return items.map(jsonAny)
+  case .array(var items):
+    // The arrays around a chart kind, in a loop: a small stack has no room for hundreds of nested calls.
+    var around = 0
+    while items.count == 1, case .array(let inner) = items[0] {
+      items = inner
+      around += 1
+    }
+    var result: Any = items.map(jsonAny)
+    for _ in 0..<around { result = [result] }
+    return result
   case .object(let object):
     var result: [String: Any] = [:]
     for (key, item) in object { result[key] = jsonAny(item) }

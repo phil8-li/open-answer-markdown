@@ -249,6 +249,29 @@ final class ChangeTests: XCTestCase {
     }
   }
 
+  /// The deepest kind must fit on the stack of a background thread, also in a debug build.
+  func testDeepChartKindOnASmallStack() throws {
+    final class Result: @unchecked Sendable { var message = "not finished" }
+    let result = Result()
+    let done = DispatchSemaphore(value: 0)
+    let thread = Thread {
+      defer { done.signal() }
+      do {
+        let kind = String(repeating: "[", count: 500) + "\"bar\"" + String(repeating: "]", count: 500)
+        let body = "{\"title\":\"T\",\"kind\":\(kind),\"labels\":[\"A\"],\"series\":[{\"label\":\"S\",\"values\":[1]}]}"
+        var document = AnswerDocument()
+        var copy = AnswerSnapshot()
+        try copy.apply(AnswerChange(json: document.append("```chart\n\(body)\n```\n").json()))
+        let read = try AnswerSnapshot(json: copy.json())
+        result.message = read == document.snapshot && answerBlocksJSON(read.blocks).count == 1 ? "same" : "different"
+      } catch { result.message = "\(error)" }
+    }
+    thread.stackSize = 512 * 1024
+    thread.start()
+    done.wait()
+    XCTAssertEqual(result.message, "same")
+  }
+
   func testAtomicityAfterBadLastOp() throws {
     let initial = AnswerSnapshot(
       revision: 3,

@@ -11,7 +11,7 @@ Version 0.2.0. "Tested" means that the tests ran there on a development machine 
 | Bundlers | esbuild 0.28.1 tested. It leaves out the parser when an app imports only the receiver. |
 | Chrome 160, Chromium 153 | Tested: the demos of the project page in Chrome, and DOM updates in Chromium |
 | Safari, Firefox | Not tested |
-| Swift 6.4 on macOS | All 58 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. The workflow runs the real `swift test` on macOS 15. |
+| Swift 6.4 on macOS | All 59 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. The workflow runs the real `swift test` on macOS 15. |
 | Swift 6.0 | The lowest version that `Package.swift` allows. Not tested on its own. |
 | iOS 16 | Type-checked for Mac Catalyst 16. Not compiled for a device, and not run on a simulator or a device. |
 | Swift on Linux | Not tested |
