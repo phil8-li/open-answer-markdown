@@ -7,8 +7,9 @@ For the next maintainer. Rules for changes are in [AGENTS.md](../AGENTS.md).
 - All Node tests pass on Node 22.24, 24.24 and 26.8, and all 59 Swift tests pass on a development machine without the real XCTest. [What was tested where](COMPATIBILITY.md)
 - The archive, the 0.1.0 programs and the way back to 0.1.0 are checked by `npm run test:integration`.
 - No runtime dependency. The only development dependency is TypeScript 5.9.3.
+- The workflow passed for commit `e55dddd`: Node 22, 24 and 26 on Linux, and the real `swift test` on macOS 15 with both corpora.
 
-Not verified: 0.2.0 with a compiler older than Swift 6.4, and the real `swift test`, before the workflow on macOS 15 passes; phones and simulators, Safari and Firefox, Linux with Swift, and times on a quiet machine.
+Not verified: Swift 6.0 itself, phones and simulators, Safari and Firefox, Linux with Swift, and times on a quiet machine.
 
 ## Release
 
