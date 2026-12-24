@@ -1,0 +1,2880 @@
+[
+  {
+    "name": "inline-citation-single-digit",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "See [1]."
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "See "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "."
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-zero",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "array[0]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "array"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "0",
+        "run": {
+          "text": "[0]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-three-digits",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[999]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "citation",
+        "id": "999",
+        "run": {
+          "text": "[999]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-four-digits-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[1000]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "[1000]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-empty-brackets",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "a[]b"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "a[]b"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-caret-id",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "Ref [^doc_1-A] here"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "Ref "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "doc_1-A",
+        "run": {
+          "text": "[^doc_1-A]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": " here"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-id-64-limit",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[^aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "citation",
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run": {
+          "text": "[^aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-id-65-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[^aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "[^aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-caret-empty",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[^]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "[^]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-caret-invalid-char",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[^a.b] [^a b]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "[^a.b] [^a b]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-escaped-odd-1",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[1] \\[^a]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\[1] \\[^a]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-escaped-even-2",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\\\[1] \\\\[^a]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\\\"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": " \\\\"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "a",
+        "run": {
+          "text": "[^a]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-escaped-odd-3",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\\\\\[1]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\\\\\[1]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-accept-filter",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "array[0] see [1] and [^ok-1] not [^bad]"
+      }
+    ],
+    "accept": [
+      "1",
+      "ok-1"
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "array[0] see "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": " and "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "ok-1",
+        "run": {
+          "text": "[^ok-1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": " not [^bad]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-accept-none",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "See [1] and [^a]"
+      }
+    ],
+    "accept": [],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "See [1] and [^a]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-adjacent",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[1][2][^x]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "2",
+        "run": {
+          "text": "[2]"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "x",
+        "run": {
+          "text": "[^x]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-preserves-bold-italic",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "a [1] b",
+        "bold": true,
+        "italic": true
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "a ",
+          "bold": true,
+          "italic": true
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]",
+          "bold": true,
+          "italic": true
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": " b",
+          "bold": true,
+          "italic": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-skips-non-plain-runs",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[1]",
+        "code": true
+      },
+      {
+        "text": "[2]",
+        "link": true,
+        "href": "https://example.com"
+      },
+      {
+        "text": "[^a]",
+        "ref": "doc-1"
+      },
+      {
+        "text": "[3]",
+        "href": "https://example.com/2"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "[1]",
+          "code": true
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "[2]",
+          "link": true,
+          "href": "https://example.com"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "[^a]",
+          "ref": "doc-1"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "[3]",
+          "href": "https://example.com/2"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-combining-mark-after-bracket",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[1]́ [^a]́"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "́ "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "a",
+        "run": {
+          "text": "[^a]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "́"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-combining-mark-inside",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[1́] [^á]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "[1́] [^á]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-emoji-neighbors",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "🚀[1]👩‍💻[^fn_2]🇫🇷"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "🚀"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "👩‍💻"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "fn_2",
+        "run": {
+          "text": "[^fn_2]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "🇫🇷"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-citation-nested-brackets",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "[[1]] [^a[^b]]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "["
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "] [^a"
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "b",
+        "run": {
+          "text": "[^b]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-empty-runs-and-empty-text",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": ""
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": ""
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-empty-list",
+    "reader": "inline",
+    "runs": [],
+    "expected": []
+  },
+  {
+    "name": "inline-math-dollar-display",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x*y$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "x*y",
+        "display": true,
+        "run": {
+          "text": "$$x*y$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-bracket-display",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[a + b\\]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "a + b",
+        "display": true,
+        "run": {
+          "text": "\\[a + b\\]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-paren-inline",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\(a*b*c\\)"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "a*b*c",
+        "display": false,
+        "run": {
+          "text": "\\(a*b*c\\)"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-styled-plain-run",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\(x\\)",
+        "bold": true
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "x",
+        "display": false,
+        "run": {
+          "text": "\\(x\\)",
+          "bold": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-empty-bodies-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$$$"
+      },
+      {
+        "text": "\\[\\]"
+      },
+      {
+        "text": "\\(\\)"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$$$"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\[\\]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\(\\)"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-escaped-closer-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[x\\\\]"
+      },
+      {
+        "text": "\\(x\\\\)"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\[x\\\\]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\(x\\\\)"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-double-backslash-before-closer",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[x\\\\\\]"
+      },
+      {
+        "text": "\\(x\\\\\\)"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "x\\\\",
+        "display": true,
+        "run": {
+          "text": "\\[x\\\\\\]"
+        }
+      },
+      {
+        "kind": "math",
+        "source": "x\\\\",
+        "display": false,
+        "run": {
+          "text": "\\(x\\\\\\)"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-embedded-in-longer-run",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "Area \\(a*b\\) ok"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "Area \\(a*b\\) ok"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-code-run-ignored",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x$$",
+        "code": true
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$x$$",
+          "code": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-beats-citation",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[a[1]\\]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "a[1]",
+        "display": true,
+        "run": {
+          "text": "\\[a[1]\\]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-unicode-emoji",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$α + 🚀$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "α + 🚀",
+        "display": true,
+        "run": {
+          "text": "$$α + 🚀$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-combining-mark-after-closer",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x$$́"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$x$$́"
+        }
+      }
+    ]
+  },
+  {
+    "name": "callout-tone-note",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE] Message"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "note",
+      "runs": [
+        {
+          "text": "Message"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-tone-tip",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!TIP] Message"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "tip",
+      "runs": [
+        {
+          "text": "Message"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-tone-important",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!IMPORTANT] Message"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "important",
+      "runs": [
+        {
+          "text": "Message"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-tone-warning",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!WARNING] Message"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "warning",
+      "runs": [
+        {
+          "text": "Message"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-tone-caution",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!CAUTION] Message"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "caution",
+      "runs": [
+        {
+          "text": "Message"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-mixed-case",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!WaRnInG] Heads up"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "warning",
+      "runs": [
+        {
+          "text": "Heads up"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-empty-rest-end",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE]"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "note",
+      "runs": [
+        {
+          "text": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-empty-rest-one-space",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!TIP] "
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "tip",
+      "runs": [
+        {
+          "text": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-two-spaces-keeps-second",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE]  indented"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "note",
+      "runs": [
+        {
+          "text": " indented"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-unicode-whitespace",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!TIP]　東京"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "tip",
+      "runs": [
+        {
+          "text": "東京"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-tab-separator",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE]\tTabbed"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "note",
+      "runs": [
+        {
+          "text": "Tabbed"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-multi-run-drops-empty-first",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!IMPORTANT] "
+        },
+        {
+          "text": "Bold",
+          "bold": true
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "important",
+      "runs": [
+        {
+          "text": "Bold",
+          "bold": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-multi-run-keeps-prefix",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!CAUTION] See "
+        },
+        {
+          "text": "guide",
+          "link": true,
+          "href": "https://example.com"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "callout",
+      "tone": "caution",
+      "runs": [
+        {
+          "text": "See "
+        },
+        {
+          "text": "guide",
+          "link": true,
+          "href": "https://example.com"
+        }
+      ]
+    }
+  },
+  {
+    "name": "callout-near-miss-styled-bold",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE] Bold",
+          "bold": true
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-styled-italic",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE] Italic",
+          "italic": true
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-code-run",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE] Code",
+          "code": true
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-unknown-tone",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!INFO] Unknown"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-no-space",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE]Attached"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-no-space-next-run",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE]"
+        },
+        {
+          "text": "Bold",
+          "bold": true
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-combining-mark",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[!NOTE]́ text"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-leading-space",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": " [!NOTE] text"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "callout-near-miss-paragraph",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[!NOTE] text"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "footnotes-single",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: First note"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": "First note"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-multiple-in-one-run",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: First [^2]: Second [^a_b-3]: Third"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": "First"
+            }
+          ]
+        },
+        {
+          "id": "2",
+          "runs": [
+            {
+              "text": "Second"
+            }
+          ]
+        },
+        {
+          "id": "a_b-3",
+          "runs": [
+            {
+              "text": "Third"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-empty-body-no-space",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]:"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-empty-body-one-space",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: "
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-back-to-back-empty-first",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: [^2]: Second"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": ""
+            }
+          ]
+        },
+        {
+          "id": "2",
+          "runs": [
+            {
+              "text": "Second"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-two-spaces-after-colon",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]:  Two spaces"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": " Two spaces"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-no-space-after-colon",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]:Compact"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": "Compact"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-multi-run-skips-code",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: See "
+        },
+        {
+          "text": "bold",
+          "bold": true
+        },
+        {
+          "text": " and "
+        },
+        {
+          "text": " [^2]: literal",
+          "code": true
+        },
+        {
+          "text": " [^2]: Real "
+        },
+        {
+          "text": "link",
+          "link": true,
+          "href": "https://example.com"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": "See "
+            },
+            {
+              "text": "bold",
+              "bold": true
+            },
+            {
+              "text": " and "
+            },
+            {
+              "text": " [^2]: literal",
+              "code": true
+            }
+          ]
+        },
+        {
+          "id": "2",
+          "runs": [
+            {
+              "text": "Real "
+            },
+            {
+              "text": "link",
+              "link": true,
+              "href": "https://example.com"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-id-64-limit",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]: Ok"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "runs": [
+            {
+              "text": "Ok"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-id-65-near-miss",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]: Too long"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "footnotes-combining-mark-after-colon",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]:́mark"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": "́mark"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-emoji",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^fn-1]: 🚀 launch [^fn-2]: 👩‍💻 team"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "fn-1",
+          "runs": [
+            {
+              "text": "🚀 launch"
+            }
+          ]
+        },
+        {
+          "id": "fn-2",
+          "runs": [
+            {
+              "text": "👩‍💻 team"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-near-miss-no-colon",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1] Not a definition"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "footnotes-near-miss-leading-space",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": " [^1]: Indented"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "footnotes-near-miss-code-first-run",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: In code",
+          "code": true
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "footnotes-near-miss-quote-block",
+    "reader": "content",
+    "block": {
+      "type": "quote",
+      "runs": [
+        {
+          "text": "[^1]: In quote"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "name": "math-block-basic",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "math",
+      "text": "E = mc^2\n\\sum_{i=1}^n i"
+    },
+    "expected": {
+      "kind": "math",
+      "source": "E = mc^2\n\\sum_{i=1}^n i"
+    }
+  },
+  {
+    "name": "math-block-empty",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "math",
+      "text": ""
+    },
+    "expected": {
+      "kind": "math",
+      "source": ""
+    }
+  },
+  {
+    "name": "math-block-wrong-case-lang",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "MATH",
+      "text": "x = 1"
+    },
+    "expected": null
+  },
+  {
+    "name": "diff-unified-headers-and-signs",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "diff --git a/f.txt b/f.txt\nindex 111..222 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@\n keep\n-old\n+new"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": "@",
+          "text": "diff --git a/f.txt b/f.txt"
+        },
+        {
+          "sign": "@",
+          "text": "index 111..222 100644"
+        },
+        {
+          "sign": "@",
+          "text": "--- a/f.txt"
+        },
+        {
+          "sign": "@",
+          "text": "+++ b/f.txt"
+        },
+        {
+          "sign": "@",
+          "text": "@@ -1,2 +1,2 @@"
+        },
+        {
+          "sign": " ",
+          "text": "keep"
+        },
+        {
+          "sign": "-",
+          "text": "old"
+        },
+        {
+          "sign": "+",
+          "text": "new"
+        }
+      ]
+    }
+  },
+  {
+    "name": "diff-empty",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": ""
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": []
+    }
+  },
+  {
+    "name": "diff-crlf",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "+added\r\n-removed\r\n context"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": "+",
+          "text": "added"
+        },
+        {
+          "sign": "-",
+          "text": "removed"
+        },
+        {
+          "sign": " ",
+          "text": "context"
+        }
+      ]
+    }
+  },
+  {
+    "name": "diff-standalone-triple-dash",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "--- removed divider\n+next"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": "-",
+          "text": "-- removed divider"
+        },
+        {
+          "sign": "+",
+          "text": "next"
+        }
+      ]
+    }
+  },
+  {
+    "name": "diff-standalone-triple-plus",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "+first\n+++ added pluses"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": "+",
+          "text": "first"
+        },
+        {
+          "sign": "+",
+          "text": "++ added pluses"
+        }
+      ]
+    }
+  },
+  {
+    "name": "diff-header-followed-by-extra-triple-plus",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "--- a/x\n+++ b/x\n+++ literal"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": "@",
+          "text": "--- a/x"
+        },
+        {
+          "sign": "@",
+          "text": "+++ b/x"
+        },
+        {
+          "sign": "+",
+          "text": "++ literal"
+        }
+      ]
+    }
+  },
+  {
+    "name": "diff-no-sign-and-empty-line",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "\\ No newline at end of file\n\nplain"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": " ",
+          "text": "\\ No newline at end of file"
+        },
+        {
+          "sign": " ",
+          "text": ""
+        },
+        {
+          "sign": " ",
+          "text": "plain"
+        }
+      ]
+    }
+  },
+  {
+    "name": "diff-combining-mark-after-sign",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "+́a\n-́b\n ́c"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": "+",
+          "text": "́a"
+        },
+        {
+          "sign": "-",
+          "text": "́b"
+        },
+        {
+          "sign": " ",
+          "text": "́c"
+        }
+      ]
+    }
+  },
+  {
+    "name": "diff-emoji",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "+🚀 東京\n-👩‍💻 café"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": "+",
+          "text": "🚀 東京"
+        },
+        {
+          "sign": "-",
+          "text": "👩‍💻 café"
+        }
+      ]
+    }
+  },
+  {
+    "name": "embed-required-only",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: att-1\nkind: file.pdf\ntitle: Q3 Report"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "att-1",
+        "kind": "file.pdf",
+        "title": "Q3 Report"
+      }
+    }
+  },
+  {
+    "name": "embed-all-fields",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: ui-42\nkind: ui.card-v1\ntitle: Revenue: Q3\nmedia: application/json\nbytes: 4096\nfallback: View summary: 4 KB"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "ui-42",
+        "kind": "ui.card-v1",
+        "title": "Revenue: Q3",
+        "media": "application/json",
+        "bytes": 4096,
+        "fallback": "View summary: 4 KB"
+      }
+    }
+  },
+  {
+    "name": "embed-case-insensitive-names-and-unknowns",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "\n  ID : x-1 \r\nKind: image\r\nTITLE: Photo\r\nCustom-Key: ignored\r\nBYTES: 0\r\n"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "x-1",
+        "kind": "image",
+        "title": "Photo",
+        "bytes": 0
+      }
+    }
+  },
+  {
+    "name": "embed-last-value-wins-valid",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: old\nid: new\nkind: widget\ntitle: One\ntitle: Two\nbytes: bad\nbytes: 12"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "new",
+        "kind": "widget",
+        "title": "Two",
+        "bytes": 12
+      }
+    }
+  },
+  {
+    "name": "embed-last-value-wins-invalid",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: ok\nkind: widget\ntitle: One\nbytes: 12\nbytes: bad"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-id-256-limit",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nkind: a\ntitle: T"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "kind": "a",
+        "title": "T"
+      }
+    }
+  },
+  {
+    "name": "embed-id-257-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nkind: a\ntitle: T"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-id-control-char-nul",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: a\u0000b\nkind: a\ntitle: T"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-id-control-char-tab",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: a\tb\nkind: a\ntitle: T"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-id-control-char-nel",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: ab\nkind: a\ntitle: T"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-kind-64-limit",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: ab0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-cde\ntitle: T"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "1",
+        "kind": "ab0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-b0.-cde",
+        "title": "T"
+      }
+    }
+  },
+  {
+    "name": "embed-kind-65-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ntitle: T"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-kind-uppercase-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: Image\ntitle: T"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-kind-leading-digit-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: 1img\ntitle: T"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-title-240-emoji-codepoints",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: 🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "1",
+        "kind": "a",
+        "title": "🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀"
+      }
+    }
+  },
+  {
+    "name": "embed-title-241-codepoints-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: 🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-media-127-limit",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nmedia: mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "1",
+        "kind": "a",
+        "title": "T",
+        "media": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+      }
+    }
+  },
+  {
+    "name": "embed-media-128-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nmedia: mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-media-empty-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nmedia:   "
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-bytes-max-safe-int",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nbytes: 9007199254740991"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "1",
+        "kind": "a",
+        "title": "T",
+        "bytes": 9007199254740991
+      }
+    }
+  },
+  {
+    "name": "embed-bytes-above-max-safe-int-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nbytes: 9007199254740992"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-bytes-negative-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nbytes: -1"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-bytes-leading-zero-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nbytes: 01"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-bytes-float-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nbytes: 1.5"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-fallback-2000-codepoints",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nfallback: 🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀"
+    },
+    "expected": {
+      "kind": "embed",
+      "embed": {
+        "id": "1",
+        "kind": "a",
+        "title": "T",
+        "fallback": "🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀"
+      }
+    }
+  },
+  {
+    "name": "embed-fallback-2001-codepoints-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nfallback: 🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-missing-required-title",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a"
+    },
+    "expected": null
+  },
+  {
+    "name": "embed-line-without-colon-rejected",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: 1\nkind: a\ntitle: T\nstray line"
+    },
+    "expected": null
+  },
+  {
+    "name": "content-other-blocks-return-null",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "ts",
+      "text": "const x = 1"
+    },
+    "expected": null
+  },
+  {
+    "name": "content-divider-returns-null",
+    "reader": "content",
+    "block": {
+      "type": "divider"
+    },
+    "expected": null
+  },
+  {
+    "name": "task-unchecked",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[ ] Ship release"
+      }
+    ],
+    "expected": {
+      "checked": false,
+      "runs": [
+        {
+          "text": "Ship release"
+        }
+      ]
+    }
+  },
+  {
+    "name": "task-checked-lower",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[x] Write tests"
+      }
+    ],
+    "expected": {
+      "checked": true,
+      "runs": [
+        {
+          "text": "Write tests"
+        }
+      ]
+    }
+  },
+  {
+    "name": "task-checked-upper",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[X] Verify Swift"
+      }
+    ],
+    "expected": {
+      "checked": true,
+      "runs": [
+        {
+          "text": "Verify Swift"
+        }
+      ]
+    }
+  },
+  {
+    "name": "task-multi-run-drops-empty-first",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[x] "
+      },
+      {
+        "text": "Bold",
+        "bold": true
+      },
+      {
+        "text": " task"
+      }
+    ],
+    "expected": {
+      "checked": true,
+      "runs": [
+        {
+          "text": "Bold",
+          "bold": true
+        },
+        {
+          "text": " task"
+        }
+      ]
+    }
+  },
+  {
+    "name": "task-empty-rest",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[ ] "
+      }
+    ],
+    "expected": {
+      "checked": false,
+      "runs": [
+        {
+          "text": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "task-combining-mark-after-space",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[ ] ́a"
+      }
+    ],
+    "expected": {
+      "checked": false,
+      "runs": [
+        {
+          "text": "́a"
+        }
+      ]
+    }
+  },
+  {
+    "name": "task-near-miss-combining-mark-after-bracket",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[ ]́ a"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "task-near-miss-no-trailing-space",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[ ]"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "task-near-miss-wrong-char",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[y] bad"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "task-near-miss-tab-after-bracket",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[x]\ttab"
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "task-near-miss-code-first-run",
+    "reader": "task",
+    "item": [
+      {
+        "text": "[x] code",
+        "code": true
+      }
+    ],
+    "expected": null
+  },
+  {
+    "name": "task-near-miss-empty-item",
+    "reader": "task",
+    "item": [],
+    "expected": null
+  },
+  {
+    "name": "depths-spec-example",
+    "reader": "depths",
+    "indents": [
+      0,
+      2,
+      4,
+      2,
+      0
+    ],
+    "expected": [
+      0,
+      1,
+      2,
+      1,
+      0
+    ]
+  },
+  {
+    "name": "depths-empty",
+    "reader": "depths",
+    "indents": [],
+    "expected": []
+  },
+  {
+    "name": "depths-flat",
+    "reader": "depths",
+    "indents": [
+      0,
+      0,
+      0
+    ],
+    "expected": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "depths-one-space-steps-stay-flat",
+    "reader": "depths",
+    "indents": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "expected": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "depths-irregular-dedent",
+    "reader": "depths",
+    "indents": [
+      0,
+      4,
+      2,
+      6,
+      4,
+      0
+    ],
+    "expected": [
+      0,
+      1,
+      1,
+      2,
+      2,
+      0
+    ]
+  },
+  {
+    "name": "depths-leading-indent",
+    "reader": "depths",
+    "indents": [
+      4,
+      6,
+      4,
+      0
+    ],
+    "expected": [
+      0,
+      1,
+      0,
+      0
+    ]
+  },
+  {
+    "name": "depths-negative-clamped",
+    "reader": "depths",
+    "indents": [
+      -2,
+      0,
+      2,
+      4,
+      0
+    ],
+    "expected": [
+      0,
+      0,
+      1,
+      2,
+      0
+    ]
+  },
+  {
+    "name": "inline-math-two-dollar-formulas-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$a$$ and $$b$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$a$$ and $$b$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-two-paren-formulas-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\(a\\) and \\(b\\)"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\(a\\) and \\(b\\)"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-two-bracket-formulas-preserves-citation",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[x\\] was shown in [1], and so was \\[y\\]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\[x\\] was shown in "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "1",
+        "run": {
+          "text": "[1]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": ", and so was \\[y\\]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-prose-between-dollars-preserves-citation",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$5 to $$6 per unit [2], or 7$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$5 to $$6 per unit "
+        }
+      },
+      {
+        "kind": "citation",
+        "id": "2",
+        "run": {
+          "text": "[2]"
+        }
+      },
+      {
+        "kind": "run",
+        "run": {
+          "text": ", or 7$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-empty-bracket-then-formula-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "\\[\\] and \\[y\\]"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "\\[\\] and \\[y\\]"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-escaped-dollar-closer-near-miss",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x\\$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "run",
+        "run": {
+          "text": "$$x\\$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-double-backslash-before-dollar-closer",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x\\\\$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "x\\\\",
+        "display": true,
+        "run": {
+          "text": "$$x\\\\$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-escaped-dollar-then-closer",
+    "reader": "inline",
+    "runs": [
+      {
+        "text": "$$x\\$$$"
+      }
+    ],
+    "expected": [
+      {
+        "kind": "math",
+        "source": "x\\$",
+        "display": true,
+        "run": {
+          "text": "$$x\\$$$"
+        }
+      }
+    ]
+  },
+  {
+    "name": "diff-near-miss-headers-stay-context",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "diff",
+      "text": "index.html\ndifferent\n@name"
+    },
+    "expected": {
+      "kind": "diff",
+      "lines": [
+        {
+          "sign": " ",
+          "text": "index.html"
+        },
+        {
+          "sign": " ",
+          "text": "different"
+        },
+        {
+          "sign": " ",
+          "text": "@name"
+        }
+      ]
+    }
+  },
+  {
+    "name": "footnotes-empty-middle-note",
+    "reader": "content",
+    "block": {
+      "type": "p",
+      "runs": [
+        {
+          "text": "[^1]: a [^2]: [^3]: c"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "footnotes",
+      "notes": [
+        {
+          "id": "1",
+          "runs": [
+            {
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "id": "2",
+          "runs": [
+            {
+              "text": ""
+            }
+          ]
+        },
+        {
+          "id": "3",
+          "runs": [
+            {
+              "text": "c"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "embed-media-control-char-null",
+    "reader": "content",
+    "block": {
+      "type": "code",
+      "lang": "embed",
+      "text": "id: e-1\nkind: ui.card\ntitle: Card\nmedia: image/\u0007png"
+    },
+    "expected": null
+  }
+]

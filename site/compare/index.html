@@ -106,7 +106,7 @@
         "TypeScript",
         "Swift"
       ],
-      "version": "0.1.0",
+      "version": "0.2.0",
       "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg"
     },
     {
@@ -122,7 +122,7 @@
         "@id": "https://phil8-li.github.io/open-answer-markdown/#site"
       },
       "inLanguage": "en",
-      "dateModified": "2026-12-22"
+      "dateModified": "2026-12-24"
     },
     {
       "@type": "FAQPage",
@@ -144,7 +144,7 @@
           "name": "Can I send just the next chunk?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "In TypeScript, call stream.append(delta) for new text and stream.diff(fullText) for a correction. In Swift, pass the accumulated string with streaming enabled. Parse the complete text with streaming off when the reply ends."
+            "text": "Yes, in both languages. Create one document for each answer and call append with new text, sync with the full text after a correction, and finish when the reply ends."
           }
         },
         {
@@ -152,7 +152,7 @@
           "name": "What happens if a chart arrives in pieces?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Until the chart data is valid, the parser can return a code block with the chart language tag. Keep the source text and parse again as more data arrives."
+            "text": "Until the chart data is valid, you get a code block with the chart language tag. The same block becomes the chart when the data is complete."
           }
         },
         {
@@ -160,7 +160,7 @@
           "name": "Does it implement all of CommonMark?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. It supports a Markdown subset plus structured fences for charts, options, insights, tools and context. Check the shared fixtures before relying on a specific syntax."
+            "text": "No. It supports a Markdown subset, formulas, and structured fences for charts, options, insights, tools and context. The syntax page in the repository lists what it reads."
           }
         },
         {
@@ -191,7 +191,7 @@
       <thead><tr><th scope="col">Decision</th><th scope="col">Open Answer Markdown</th><th scope="col">Markdown to HTML</th><th scope="col">General syntax tree</th></tr></thead>
       <tbody>
         <tr><th scope="row">What you get</th><td><span aria-hidden="true">Open Answer Markdown</span>Typed blocks in TypeScript and Swift</td><td><span aria-hidden="true">Markdown to HTML</span>HTML for a web view</td><td><span aria-hidden="true">General syntax tree</span>Nodes you can inspect and rewrite</td></tr>
-        <tr><th scope="row">While text arrives</th><td><span aria-hidden="true">Open Answer Markdown</span>TypeScript emits patches. Swift parses the text so far.</td><td><span aria-hidden="true">Markdown to HTML</span>Choose how to update the rendered HTML.</td><td><span aria-hidden="true">General syntax tree</span>Choose how to reconcile changes to the tree.</td></tr>
+        <tr><th scope="row">While text arrives</th><td><span aria-hidden="true">Open Answer Markdown</span>Each update is a small change. Blocks keep their key, and you know which ones are final.</td><td><span aria-hidden="true">Markdown to HTML</span>Choose how to update the rendered HTML.</td><td><span aria-hidden="true">General syntax tree</span>Choose how to reconcile changes to the tree.</td></tr>
         <tr><th scope="row">Chart fences</th><td><span aria-hidden="true">Open Answer Markdown</span>Valid chart data becomes a chart block. Your app draws it.</td><td><span aria-hidden="true">Markdown to HTML</span>Add a rendering rule for chart data.</td><td><span aria-hidden="true">General syntax tree</span>Visit code nodes and parse their contents.</td></tr>
         <tr><th scope="row">Markdown coverage</th><td><span aria-hidden="true">Open Answer Markdown</span>A defined subset for answers and reports</td><td><span aria-hidden="true">Markdown to HTML</span>Choose a renderer for your dialect.</td><td><span aria-hidden="true">General syntax tree</span>Choose a grammar and extensions for your documents.</td></tr>
         <tr><th scope="row">What you build</th><td><span aria-hidden="true">Open Answer Markdown</span>Views for blocks and a policy for links and references</td><td><span aria-hidden="true">Markdown to HTML</span>Styles and a safe way to display HTML</td><td><span aria-hidden="true">General syntax tree</span>A visitor, transformer or renderer for the tree</td></tr>
@@ -200,15 +200,15 @@
   </div>
   <p class="caveat">These are common workflows, not limits on individual libraries. Extensions and streaming support vary by implementation.</p>
   <div class="choice">
-    <section><h2>When typed blocks fit</h2><p>Use Open Answer Markdown when your web and Swift apps need the same table cells, chart series and reference IDs. On the web, apply patches to keep earlier blocks in place as the answer grows.</p></section>
+    <section><h2>When typed blocks fit</h2><p>Use Open Answer Markdown when your web and Swift apps need the same table cells, chart series and reference IDs. Each block keeps its key while the answer grows, so your views stay in place.</p></section>
     <section><h2>When another tool fits</h2><p>Choose an HTML renderer to publish a page with existing styles. Choose a general syntax tree for document rewrites, lint rules or a specific Markdown dialect. For editing or drawing charts, pair the parser with a UI library.</p></section>
   </div>
   <section id="faq" aria-labelledby="faq-heading">
     <h2 id="faq-heading">Frequently asked questions</h2>
     <article><h3>Does Open Answer Markdown render HTML?</h3><p>No. Both parsers return typed blocks. Your app chooses the view for each heading, list, table, chart or other block.</p></article>
-    <article><h3>Can I send just the next chunk?</h3><p>In TypeScript, call stream.append(delta) for new text and stream.diff(fullText) for a correction. In Swift, pass the accumulated string with streaming enabled. Parse the complete text with streaming off when the reply ends.</p></article>
-    <article><h3>What happens if a chart arrives in pieces?</h3><p>Until the chart data is valid, the parser can return a code block with the chart language tag. Keep the source text and parse again as more data arrives.</p></article>
-    <article><h3>Does it implement all of CommonMark?</h3><p>No. It supports a Markdown subset plus structured fences for charts, options, insights, tools and context. Check the shared fixtures before relying on a specific syntax.</p></article>
+    <article><h3>Can I send just the next chunk?</h3><p>Yes, in both languages. Create one document for each answer and call append with new text, sync with the full text after a correction, and finish when the reply ends.</p></article>
+    <article><h3>What happens if a chart arrives in pieces?</h3><p>Until the chart data is valid, you get a code block with the chart language tag. The same block becomes the chart when the data is complete.</p></article>
+    <article><h3>Does it implement all of CommonMark?</h3><p>No. It supports a Markdown subset, formulas, and structured fences for charts, options, insights, tools and context. The syntax page in the repository lists what it reads.</p></article>
     <article><h3>Does the parser authorize links or run tools?</h3><p>No. Treat the output as untrusted data. Allow only approved URL schemes, check document access in your app and never execute tools or options from a reply.</p></article>
   </section>
   <div class="next"><a class="btn btn-primary" href="../#demo">Try the playground</a><a class="btn btn-secondary" href="https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json">Read shared fixtures</a></div>

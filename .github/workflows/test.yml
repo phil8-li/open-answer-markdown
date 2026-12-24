@@ -5,15 +5,25 @@ permissions:
 jobs:
   typescript:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # A regular expression fault in one V8 version changed blocks on one Node version only. Keep all three.
+        node: [22, 24, 26]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The consumer check reads the 0.1.0 build from the history.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: node example.mjs
+      - run: node example.mjs && node example-document.mjs
+      - run: npm run test:integration
       - run: npm pack --dry-run
       - name: Verify packed tarball installs and works in a clean directory
         run: |
@@ -65,6 +75,17 @@ jobs:
         run: test -z "$(git status --porcelain -- dist)"
   swift:
     runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # TypeScript writes what it reads from 12,000 answers, and from 10,000 documents while they arrive. Swift must read the same.
+      - run: node scripts/generate-corpus.mjs --parity --each 3000 --out "$RUNNER_TEMP/blocks.json"
+      - run: node scripts/generate-document-corpus.mjs --count 10000 --out "$RUNNER_TEMP/documents.json"
+      - run: swift --version
       - run: swift test
+        env:
+          ANSWER_MARKDOWN_CORPUS: ${{ runner.temp }}/blocks.json
+          ANSWER_DOCUMENT_CORPUS: ${{ runner.temp }}/documents.json

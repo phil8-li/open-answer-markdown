@@ -48,7 +48,7 @@ for (const file of files) {
   }
 }
 assert(bytes < 700 * 1024, 'Pages build exceeds 700 KiB')
-assert.deepEqual(JSON.parse(read('../package.json')).files, ['dist', 'schema'])
+assert.deepEqual(JSON.parse(read('../package.json')).files, ['dist', '!dist/answer-engine.d.ts', 'schema'])
 const jpg = readFileSync(source('og.jpg'))
 const frame = jpg.indexOf(Buffer.from([255, 192]))
 assert(frame >= 0 && jpg.readUInt16BE(frame+5) === 630 && jpg.readUInt16BE(frame+7) === 1200, 'Expected baseline 1200×630 JPEG')

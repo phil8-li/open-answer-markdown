@@ -4,80 +4,103 @@
 
 [Home](https://phil8-li.github.io/open-answer-markdown/) · [Overview](https://phil8-li.github.io/open-answer-markdown/index.md) · [Comparison](https://phil8-li.github.io/open-answer-markdown/compare/index.md) · [Source](https://github.com/phil8-li/open-answer-markdown)
 
-## 1. Choose a toolchain and clone
+## 1. Install
 
-Use Git. For TypeScript, check `node --version` (22 or later; CI uses 24) and `npm --version`. For Swift, check `swift --version` (Swift 6). A Swift-only checkout does not require npm. If already in the repository, skip cloning and work from its root.
+For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub:
+
+```sh
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/7cec65714cdf086cd42221c66114f28de2128438
+```
+
+For Swift 6, iOS 16 or macOS 13, add the same commit to `Package.swift`, and the product `AnswerMarkdown` to your target:
+
+```swift
+.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "7cec65714cdf086cd42221c66114f28de2128438")
+```
+
+## 2. Follow an answer
+
+Decode the transport into text first. Keep one document for each answer. Give `append` only new text, and always call `finish`, also after an error or a stop: text at the end can wait until then.
+
+```js
+import { applyAnswerChange, createAnswerDocument, emptyAnswerSnapshot } from '@phil8-li/open-answer-markdown'
+
+const answer = createAnswerDocument()
+let view = emptyAnswerSnapshot
+for (const delta of ['# Forecast\n\n', '- Ra', 'in']) {
+  const change = answer.append(delta)
+  view = applyAnswerChange(view, change) // here, or in another process that gets the change as JSON
+}
+view = applyAnswerChange(view, answer.finish())
+for (const { key, settled, block } of view.nodes) console.log(key, settled, block.type)
+```
+
+```text
+0 true heading
+12 true list
+```
+
+```swift
+import AnswerMarkdown
+
+var answer = AnswerDocument()
+for delta in ["# Forecast\n\n", "- Ra", "in"] { _ = try answer.append(delta) }
+_ = answer.finish()
+for node in answer.snapshot.nodes { print(node.key, node.settled, node.block) }
+```
+
+- Use `node.key` as the key of your view, and skip a block when `node.block` is the same object.
+- Call `answer.sync(fullText)` after an edit of earlier text.
+- Over a network, send a snapshot first on each connection, then changes. On any error of `applyAnswerChange`, ask for a snapshot again. [A whole server and client](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md#a-server-that-parses-and-clients-that-only-draw)
+- Store the source text. A snapshot is only a cache.
+
+Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.
+
+## 3. Work from source
+
+Use this to change the package or to check it. If you are already in the repository, skip the first two lines.
 
 ```sh
 git clone https://github.com/phil8-li/open-answer-markdown.git
 cd open-answer-markdown
-```
-
-## 2. Build and verify the implementation you need
-
-### TypeScript
-
-```sh
 npm ci
 npm run typecheck && npm test
-node example.mjs
-npm pack --dry-run
+npm run test:integration
+node example.mjs && node example-document.mjs
 ```
 
-The tests build the package first. Expect 167 Node tests, including the 139 shared fixtures and a 1000-case generated corpus. The example prints a Forecast heading and a Rain list. Check that the archive contains dist and schema. Keep site assets out of the package.
+The tests build the package first. Expect 471 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
 
-For a local install, run `npm install ../open-answer-markdown` from a sibling npm project **after** building. For a distribution test, follow the [clean archive install](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md#distribution-check). The ESM entry point is `@phil8-li/open-answer-markdown` and the JSON Schema export is `@phil8-li/open-answer-markdown/schema/v1`.
-
-### Swift
-
-```sh
-swift test
-```
-
-Expect the native tests to finish without failures, including the fixture loop. Add this checkout as a local Swift package and link the AnswerMarkdown product (iOS 16+ or macOS 13+ on Apple platforms).
-
-```swift
-import AnswerMarkdown
-let partial = parseAnswerMarkdown("# Forecast\n\n- Ra", options: .init(streaming: true))
-let finalBlocks = parseAnswerMarkdown("# Forecast\n\n- Rain")
-```
-
-## 3. Connect a stream
-
-Decode the transport into text first. In Swift pass all text received so far. In TypeScript keep one stream per answer and apply each update in order:
-
-```js
-import { createAnswerMarkdownStream, applyAnswerBlockPatches, parseAnswerMarkdown, validateAnswerBlocks } from '@phil8-li/open-answer-markdown'
-
-const stream = createAnswerMarkdownStream({ streaming: true })
-const visible = []
-let text = ''
-for (const delta of ['# Forecast\n\n', '- Ra', 'in']) {
-  text += delta
-  applyAnswerBlockPatches(visible, stream.append(delta).patches)
-}
-const finalBlocks = parseAnswerMarkdown(text)
-const check = validateAnswerBlocks(finalBlocks)
-if (!check.valid) throw new Error(JSON.stringify(check.errors))
-```
-
-Use `stream.diff(fullText)` for a correction. Reserve append for new text. Rebuild from the full snapshot after a missed update. Finish with a settled parse; if you use a custom reference policy, supply the same predicate in both modes.
-
-Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.
+Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md) before an edit.
 
 ## 4. Handle failures
 
-- Build fails: confirm the checkout root, Node version and lockfile, then run `npm ci` and `npm run build`. Do not edit generated JavaScript to fix TypeScript errors.
-- Missing Swift toolchain: report native tests as skipped. Run them on a Swift 6 host.
-- Invalid chart: keep the source. Malformed data can produce a code block; try again once the full chart arrives. Reject invalid stored blocks using the validator’s error paths.
-- Test mismatch: record the failing command, versions, smallest synthetic input and expected blocks in an [issue](https://github.com/phil8-li/open-answer-markdown/issues). Keep private replies out of fixtures.
+| What you see | What to do |
+| --- | --- |
+| The end of the answer is missing | Call `finish()` |
+| `gap` or `invalid` from `applyAnswerChange` | Ask the sender for a snapshot. Nothing was applied. |
+| `limit` | The text is longer than `maxChars`. Finish it, or start a new document. |
+| A chart appears as code | Its JSON is not complete or not valid. Keep the text, and wait or correct it. |
+| `dist` is out of date | `npm run build`. Never edit generated files. |
+
+[All error codes](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/LIMITS.md#error-codes) · [Troubleshooting](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TROUBLESHOOTING.md) · [Report a bug](https://github.com/phil8-li/open-answer-markdown/issues) with a short synthetic text, without private answers.
 
 ## Project references
 
-- [API, block shapes and error handling](https://github.com/phil8-li/open-answer-markdown#readme)
-- [Schema v1](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
+- [Overview and quick start](https://github.com/phil8-li/open-answer-markdown#readme)
+- [Examples](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md)
+- [API](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md)
+- [Syntax](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/SYNTAX.md)
+- [Limits and error codes](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/LIMITS.md)
+- [Troubleshooting](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TROUBLESHOOTING.md)
+- [Migration from 0.1.0](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/MIGRATION.md)
+- [Compatibility](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/COMPATIBILITY.md)
+- [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
+- [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
+- [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
 - [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
-- [Testing and benchmark procedure](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
+- [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
+- [Rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md)
 - [Contributing](https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md)
 - [MIT license](https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE)

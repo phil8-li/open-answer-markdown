@@ -1,27 +1,87 @@
 # Architecture
 
-## Source of truth
+How the package works inside. To use it, read the [API](API.md).
 
-Start in `src/answer-markdown.ts`, `src/answer-chart.ts`, `src/schema.ts`, `schema/answer-blocks.v1.json`, and `Sources/AnswerMarkdown/`.
+## Data flow
 
-Both TypeScript (`options.acceptReference`) and Swift (`parseAnswerMarkdown(_:options:acceptReference:)`) accept an optional reference predicate for `context` fences in streaming and settled modes while preserving the default policy when omitted. Supply the same predicate for incremental and settled parsing.
+```text
+ text pieces ──▶ hold rule ──▶ engine ──▶ blocks ──▶ nodes ──▶ change ──▶ JSON ──▶ receiver ──▶ view
+                 waits for     reads only  schema v1   key,      4 ops,    your      no parser    yours
+                 a decision    new text                settled   revision  transport
+```
 
-## Consumer boundary
+`createAnswerMarkdownStream`, the API of 0.1.0, uses the same engine without the hold rule and gives blocks and v1 patches.
 
-Keep document lookup, link authorization, URL-scheme validation (`href` and `action.href`), and custom report types in the host. Never execute `tools` or `options` descriptions.
+## Modules
 
-## Composition
+| TypeScript | Swift | Content |
+| --- | --- | --- |
+| `answer-engine.ts`, internal | `AnswerMarkdownParser.swift`, `AnswerUnits.swift`, `AnswerJSON.swift` | The grammar and how it goes on from the last state |
+| `answer-document.ts` | `AnswerDocument.swift` | Documents: keys, settled nodes, edits, ops |
+| `answer-document-types.ts` | `AnswerDocumentTypes.swift` | Nodes, snapshots, changes, errors |
+| `answer-change.ts` | `AnswerChange.swift` | The receiver. It imports no parser. |
+| `answer-content.ts` | `AnswerContent.swift` | The content readers. They import no parser. |
+| `answer-markdown.ts` | | Options, blocks, v1 patches, mutable copies |
+| `answer-chart.ts`, `schema.ts`, `types.ts` | `AnswerBlock.swift` | Block types and checks |
 
-[Open Resumable Chat Stream](https://github.com/phil8-li/open-resumable-chat-stream) — Use a decoder to assemble text before parsing it.
+The two engines share no code. They share the test cases in `Tests/AnswerMarkdownTests/*.json`, and each reads generated answers of the other. `src/index.ts` exports by name; nothing from the engine is public.
 
-Treat the exported TypeScript/Swift contracts and versioned block schema (`ANSWER_BLOCK_SCHEMA_VERSION = 1`, `schema/answer-blocks.v1.json`) as the integration boundary. Keep optional adapters separate from the core. A breaking change needs a new schema version, a migration example, and a way to read existing data.
+## Who owns what
 
-## Incremental parser ownership
+- **The document** owns the source text and its state. Its answers are frozen.
+- **The receiver** owns nothing. It takes a snapshot and gives a new one that shares what did not change.
+- **Your app** owns transport, storage, permission, link checks, drawing, and the life of each document. One document is one answer.
 
-The TypeScript callable owns an append-only array of frozen settled blocks, a short array for the active suffix, and the raw prefix, offset and line checkpoint needed for future full snapshots. Settling requires a complete boundary; a heading containing a pipe could still become a table. A prefix mismatch switches to a new array. A lazy snapshot captures the old array and its visible length so later updates do not change the result. Legacy calls copy the tree for caller mutation. Patch consumers can skip snapshot construction entirely.
+## Invariants
 
-Full snapshots use a boundary check followed by exact equality, not a probabilistic fingerprint. On V8 the parser detaches the active suffix from large growing strings before taking slices so a small paragraph does not retain a previous full snapshot. True deltas retain the raw active suffix for fallback. At 512 UTF-16 units, the parser attempts a checkpoint inside a single growing block. Lists and tables keep the final row or item live for lookahead and streaming healing. Ordinary code keeps both the visible text and the complete text including trailing LFs. Prose and quotes retain ambiguous openers, trailing whitespace and scalar/escape context, committing only stable spans. The next delta parses that remainder plus new input. Full snapshots start a new checkpoint. Callback policies, structural changes, ambiguous line starts, special fences and long unmatched openers may still require a large reparse.
+Tests prove each one, in both languages where it applies.
 
-For rows, items and runs, a frozen block captures a length in an append-only prefix and a frozen suffix. Array getters combine them lazily into a stable frozen array. Comparison within a lineage skips shared positions, including on old snapshots read late. Enumerating or cloning every output array at every chunk still has cumulative quadratic cost; patch-only consumers can avoid that materialization. Storage scales with source and output, not a fixed budget; callers should discard obsolete snapshots and release streams after each answer.
+1. **The pieces do not matter.** Key, settled flag, block and facts of a node depend only on the text and its edits.
+2. **An update equals a full read.** The engine gives what the whole grammar gives for the same text.
+3. **`apply(before, change)` equals `snapshot()`** of the sender, also through JSON.
+4. **Settled is final** until `sync` changes earlier text.
+5. **Keys are unique** in a document, and a block that only grows keeps its key.
+6. **All or nothing.** A call that throws changes nothing. A change applies completely or not at all.
+7. **A callback never runs for a read that is thrown away,** and a document asks once for each line and each fence until a rewrite.
+8. **A rejected reference** is in no node, change or error.
+9. **Documents share no state.** There is no global state, no network and no log.
+10. **TypeScript and Swift agree.** The one known exception is in [Compatibility](COMPATIBILITY.md#typescript-and-swift).
+11. **Output of 0.1.0** stays the same with `legacyFences: true`.
 
-`includeRanges` indexes original raw lines before CRLF normalization. Non-enumerable `range` metadata is compared explicitly for patches but never written to the v1 JSON format. Trusted custom fence handlers return validated, detached v1 data, not arbitrary new block variants. Both these options and incremental update methods are TypeScript-only. Swift shares the default wire format and streaming-tail semantics, not a persistent stream cache.
+## The engine
+
+`readBlocks` in TypeScript and `BlockReader` in Swift are the whole grammar. The tests use a read of the whole text as the reference.
+
+The engine keeps the finished blocks, the place where the open part starts, and one checkpoint for the open block: complete rows or items, final runs of a paragraph or a quote, or the body of a fence. An update reads the open end and the new text.
+
+- A block is final when a blank line, a closing line, a divider or a heading without a pipe ends it, or when a later block starts on a complete line. In a table, the separator line must be complete too, if the line above it could still belong to the block before.
+- Text in a paragraph is final up to the first opening mark that later text can still close.
+- Lists of runs, items and rows only grow. A block remembers a length, not a copy. So an old snapshot stays right and costs nothing.
+- An update makes a new state. The state becomes current after all callbacks have returned.
+- Text is kept in flat pieces of 4,096 units. Without that, a megabyte that arrives one character at a time would keep a million small strings.
+
+`settledCount` of the 0.1.0 stream still reports only the boundaries that 0.1.0 had.
+
+## The hold rule
+
+A document parses only the text whose meaning is decided. [`scripts/hold-oracle.mjs`](../scripts/hold-oracle.mjs) says in 45 lines how much that is; the engine must agree with it. The shown length never goes back while text grows. It costs one line of delay for a table, and for the first line below a table. Without it, blocks appear, change their type and vanish.
+
+## Edits
+
+`sync` compares the texts exactly, never by a hash. It goes back to the last boundary before the first difference, and stops at the first boundary in the common end that the old text also had. Nodes before and after keep key and object. In between, old and new nodes pair by position while their types are equal. New nodes get a key with `.n`, so a key is never used twice for different blocks.
+
+`finish` keeps the state from before it. A longer text after it goes on from there.
+
+## Ops
+
+The change compares each old and new node only from where the engine knows that they can differ. So its cost follows the new text, not the size of the block. The [four ops](API.md#changes) address positions, because the revision already fixes the order. JSON Patch was not used: it cannot add text to a string.
+
+A Swift snapshot applies ops in place. The payload of a block leaves the enum before it changes, so that its arrays have one owner; a second reference makes a copy. If a later op of a change fails, the ops before it are undone.
+
+## Swift and Unicode
+
+The Swift parser reads UTF-16 units. It never uses `Character`, `==` on strings or regular expressions on the text: they hide a delimiter behind a combining mark, and they treat `é` and `e` with an accent as equal. `AnswerJSON` is as strict as `JSON.parse` and has no recursion.
+
+## Extend it
+
+There is no plugin system inside the grammar. Three ways exist: a fence parser of your app that returns a v1 block, a reader over blocks, or an `embed` fence that names something in your app.

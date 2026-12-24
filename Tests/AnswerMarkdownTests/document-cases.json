@@ -1,0 +1,788 @@
+[
+  {
+    "name": "marker-is-held",
+    "markdown": "- One\n-",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "list",
+          "items": [
+            [
+              {
+                "text": "One"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "marker-is-shown-at-the-end",
+    "markdown": "- One\n-",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "list",
+          "items": [
+            [
+              {
+                "text": "One"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0
+          }
+        ]
+      },
+      {
+        "key": "6",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "-"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "later-block-settles-the-one-before",
+    "markdown": "Main points:\n- a\n",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Main points:"
+            }
+          ]
+        }
+      },
+      {
+        "key": "13",
+        "settled": false,
+        "block": {
+          "type": "list",
+          "items": [
+            [
+              {
+                "text": "a"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "unfinished-line-settles-nothing",
+    "markdown": "Main points:\n- a",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Main points:"
+            }
+          ]
+        }
+      },
+      {
+        "key": "13",
+        "settled": false,
+        "block": {
+          "type": "list",
+          "items": [
+            [
+              {
+                "text": "a"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "table-header-is-held",
+    "markdown": "Text\n\n| A | B |\n| --",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Text"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "table-with-open-row",
+    "markdown": "| A | B |\n| -- | -- |\n| 1",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "table",
+          "header": [
+            [
+              {
+                "text": "A"
+              }
+            ],
+            [
+              {
+                "text": "B"
+              }
+            ]
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "1"
+                }
+              ]
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "row-without-outer-pipes-is-held",
+    "markdown": "Day | Rain\n--- | ---\nMon | 3\nTue",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "table",
+          "header": [
+            [
+              {
+                "text": "Day"
+              }
+            ],
+            [
+              {
+                "text": "Rain"
+              }
+            ]
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Mon"
+                }
+              ],
+              [
+                {
+                  "text": "3"
+                }
+              ]
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "text-below-a-table-shows-after-its-first-line",
+    "markdown": "Day | Rain\n--- | ---\nMon | 3\nTotal is 3\nand",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "table",
+          "header": [
+            [
+              {
+                "text": "Day"
+              }
+            ],
+            [
+              {
+                "text": "Rain"
+              }
+            ]
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Mon"
+                }
+              ],
+              [
+                {
+                  "text": "3"
+                }
+              ]
+            ]
+          ]
+        }
+      },
+      {
+        "key": "29",
+        "settled": false,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Total is 3 and"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "numbers-continue-after-code",
+    "markdown": "1. Install\n\n```sh\nnpm i\n```\n\n2. Build\n",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "list",
+          "ordered": true,
+          "items": [
+            [
+              {
+                "text": "Install"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0,
+            "number": 1
+          }
+        ]
+      },
+      {
+        "key": "12",
+        "settled": true,
+        "block": {
+          "type": "code",
+          "text": "npm i",
+          "lang": "sh"
+        }
+      },
+      {
+        "key": "29",
+        "settled": true,
+        "block": {
+          "type": "list",
+          "ordered": true,
+          "items": [
+            [
+              {
+                "text": "Build"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0,
+            "number": 2
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "indent-of-items",
+    "markdown": "- a\n  - b\n\t- c",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "list",
+          "items": [
+            [
+              {
+                "text": "a"
+              }
+            ],
+            [
+              {
+                "text": "b"
+              }
+            ],
+            [
+              {
+                "text": "c"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0
+          },
+          {
+            "indent": 2
+          },
+          {
+            "indent": 4
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "indent-of-a-block",
+    "markdown": "1. A\n   ```sh\n   x\n   ```\n",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "list",
+          "ordered": true,
+          "items": [
+            [
+              {
+                "text": "A"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0,
+            "number": 1
+          }
+        ]
+      },
+      {
+        "key": "5",
+        "settled": true,
+        "block": {
+          "type": "code",
+          "text": "   x",
+          "lang": "sh"
+        },
+        "indent": 3
+      }
+    ]
+  },
+  {
+    "name": "rejected-fence-is-readable",
+    "markdown": "```insights\nRevenue grew.\n```\n",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "code",
+          "text": "Revenue grew.",
+          "lang": "insights"
+        }
+      }
+    ]
+  },
+  {
+    "name": "partly-rejected-fence",
+    "markdown": "```tools\n:: query\nsearch :: x\n```",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "tools",
+          "items": [
+            {
+              "tool": "search",
+              "target": "x"
+            }
+          ]
+        },
+        "dropped": 1
+      }
+    ]
+  },
+  {
+    "name": "empty-fence-gives-no-node",
+    "markdown": "```options\n\n```\nA",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "16",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "A"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "withheld-reference",
+    "markdown": "```context\ndoc-1\nreport-7\n```\n",
+    "final": true,
+    "withheld": 1,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "context",
+          "refs": [
+            "doc-1"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "every-reference-withheld",
+    "markdown": "```context\nreport-7\n```\nA",
+    "final": true,
+    "withheld": 1,
+    "nodes": [
+      {
+        "key": "24",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "A"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "unfinished-reference-is-held",
+    "markdown": "```context\ndoc-1\ndoc-2",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "context",
+          "refs": [
+            "doc-1"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "inline-math-is-opaque",
+    "markdown": "Area \\(a*b*c\\) and $$x*y$$ ok",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Area "
+            },
+            {
+              "text": "\\(a*b*c\\)"
+            },
+            {
+              "text": " and "
+            },
+            {
+              "text": "$$x*y$$"
+            },
+            {
+              "text": " ok"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "one-dollar-is-text",
+    "markdown": "It costs $5 or $7.",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "It costs $5 or $7."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "math-block",
+    "markdown": "$$\n- a*b\n$$\nDone",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "code",
+          "text": "- a*b",
+          "lang": "math"
+        }
+      },
+      {
+        "key": "12",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Done"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "info-line",
+    "markdown": "```js title=app.js\nx\n```",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "code",
+          "text": "x",
+          "lang": "js"
+        },
+        "info": "js title=app.js"
+      }
+    ]
+  },
+  {
+    "name": "bold-line-stays-text-until-newline",
+    "markdown": "**Title**",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "Title",
+              "bold": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "bold-line-is-a-heading",
+    "markdown": "**Title**\n",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "heading",
+          "level": 3,
+          "runs": [
+            {
+              "text": "Title",
+              "bold": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "crlf-offsets",
+    "markdown": "a\r\n\r\nb",
+    "final": true,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "a"
+            }
+          ]
+        }
+      },
+      {
+        "key": "5",
+        "settled": true,
+        "block": {
+          "type": "p",
+          "runs": [
+            {
+              "text": "b"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "chart-ignores-a-partial-closer",
+    "markdown": "```chart\n{\"title\":\"T\",\"kind\":\"bar\",\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}\n``",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "chart",
+          "title": "T",
+          "kind": "bar",
+          "labels": [
+            "a"
+          ],
+          "series": [
+            {
+              "label": "s",
+              "values": [
+                1
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "task-box-is-held",
+    "markdown": "- One\n- [x",
+    "final": false,
+    "withheld": 0,
+    "nodes": [
+      {
+        "key": "0",
+        "settled": false,
+        "block": {
+          "type": "list",
+          "items": [
+            [
+              {
+                "text": "One"
+              }
+            ]
+          ]
+        },
+        "marks": [
+          {
+            "indent": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "callout-marker-is-held",
+    "markdown": "> [!NOTE",
+    "final": false,
+    "withheld": 0,
+    "nodes": []
+  }
+]

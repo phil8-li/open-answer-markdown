@@ -6,7 +6,10 @@ export const files = [
   'favicon.svg', 'og.jpg', 'index.md', 'setup.md', 'llms.txt', 'robots.txt', 'sitemap.xml',
   'compare/index.html', 'compare/index.md', 'fonts/InstrumentSans-latin.woff2',
   'fonts/InterVariable-latin.woff2', 'fonts/LICENSE-OFL.txt', 'fonts/LICENSE-Inter.txt',
-  'LICENSE', ...['index', 'types', 'answer-chart', 'answer-markdown', 'schema'].map(name => `dist/${name}.js`),
+  'LICENSE', ...[
+    'index', 'types', 'answer-chart', 'answer-markdown', 'schema', 'answer-engine',
+    'answer-document', 'answer-document-types', 'answer-change', 'answer-content',
+  ].map(name => `dist/${name}.js`),
 ]
 export function source(file) {
   return join(import.meta.dirname, file === 'LICENSE' || file.startsWith('dist/') ? '..' : '.', file)

@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/phil8-li/open-answer-markdown/schema/answer-change.v1.json",
+  "title": "AnswerChange or AnswerSnapshot (v1)",
+  "description": "Version 1 JSON Schema for incremental document changes and snapshots produced by @phil8-li/open-answer-markdown and AnswerMarkdown (Swift).",
+  "x-schema-version": 1,
+  "oneOf": [
+    { "$ref": "#/$defs/AnswerChange" },
+    { "$ref": "#/$defs/AnswerSnapshot" }
+  ],
+  "$defs": {
+    "AnswerItemMark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["indent"],
+      "properties": {
+        "indent": { "type": "integer", "minimum": 0 },
+        "number": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "AnswerNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "settled", "block"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "settled": { "type": "boolean" },
+        "block": {
+          "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json#/$defs/AnswerBlock"
+        },
+        "indent": { "type": "integer", "minimum": 1 },
+        "marks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/AnswerItemMark" }
+        },
+        "info": { "type": "string", "minLength": 1 },
+        "dropped": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "AnswerChild": {
+      "oneOf": [
+        {
+          "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json#/$defs/AnswerRun"
+        },
+        {
+          "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json#/$defs/AnswerRuns"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json#/$defs/AnswerRuns"
+          }
+        }
+      ]
+    },
+    "SpliceOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "remove", "nodes"],
+      "properties": {
+        "op": { "const": "splice" },
+        "at": { "type": "integer", "minimum": 0 },
+        "remove": { "type": "integer", "minimum": 0 },
+        "nodes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnswerNode" }
+        }
+      }
+    },
+    "ChildrenOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "keep", "add"],
+      "properties": {
+        "op": { "const": "children" },
+        "at": { "type": "integer", "minimum": 0 },
+        "keep": { "type": "integer", "minimum": 0 },
+        "add": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnswerChild" }
+        },
+        "marks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnswerItemMark" }
+        }
+      }
+    },
+    "TextOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "keep", "add"],
+      "properties": {
+        "op": { "const": "text" },
+        "at": { "type": "integer", "minimum": 0 },
+        "run": { "type": "integer", "minimum": 0 },
+        "keep": { "type": "integer", "minimum": 0 },
+        "add": { "type": "string" }
+      }
+    },
+    "SettleOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "count"],
+      "properties": {
+        "op": { "const": "settle" },
+        "at": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "AnswerChangeOp": {
+      "oneOf": [
+        { "$ref": "#/$defs/SpliceOp" },
+        { "$ref": "#/$defs/ChildrenOp" },
+        { "$ref": "#/$defs/TextOp" },
+        { "$ref": "#/$defs/SettleOp" }
+      ]
+    },
+    "AnswerChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "from", "to", "ops"],
+      "properties": {
+        "v": { "const": 1 },
+        "from": { "type": "integer", "minimum": 0 },
+        "to": { "type": "integer", "minimum": 0 },
+        "ops": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnswerChangeOp" }
+        },
+        "finished": { "type": "boolean" },
+        "withheld": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "AnswerSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "revision", "finished", "withheld", "nodes"],
+      "properties": {
+        "v": { "const": 1 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "finished": { "type": "boolean" },
+        "withheld": { "type": "integer", "minimum": 0 },
+        "nodes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnswerNode" }
+        }
+      }
+    }
+  }
+}

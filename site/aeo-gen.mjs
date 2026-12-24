@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import entity from './entity.json' with { type: 'json' }
 import pkg from '../package.json' with { type: 'json' }
+import { installPin } from './set-install-pin.mjs'
 
 const { name, owner, url, codeRepository: repo, updatedDate, facts, comparison: compare } = entity
 const source = `${repo}/blob/main/`
@@ -53,11 +54,22 @@ const coverage = `${facts.fixtures} shared fixtures, ${facts.tests} Node tests, 
 const clone = `git clone ${repo}.git\ncd open-answer-markdown`
 const test = `npm ci\nnpm run typecheck && npm test`
 const boundary = 'Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.'
-const docs = `- [API, block shapes and error handling](${repo}#readme)
-- [Schema v1](${source}schema/answer-blocks.v1.json)
+const install = `npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/${installPin()}`
+const docs = `- [Overview and quick start](${repo}#readme)
+- [Examples](${source}docs/EXAMPLES.md)
+- [API](${source}docs/API.md)
+- [Syntax](${source}docs/SYNTAX.md)
+- [Limits and error codes](${source}docs/LIMITS.md)
+- [Troubleshooting](${source}docs/TROUBLESHOOTING.md)
+- [Migration from 0.1.0](${source}docs/MIGRATION.md)
+- [Compatibility](${source}docs/COMPATIBILITY.md)
+- [Performance](${source}docs/PERFORMANCE.md)
+- [Schema for blocks](${source}schema/answer-blocks.v1.json)
+- [Schema for snapshots and changes](${source}schema/answer-change.v1.json)
 - [Shared examples](${source}Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](${source}docs/ARCHITECTURE.md)
-- [Testing and benchmark procedure](${source}docs/TESTING.md)
+- [Testing](${source}docs/TESTING.md)
+- [Rules for coding agents](${source}AGENTS.md)
 - [Contributing](${source}CONTRIBUTING.md)
 - [MIT license](${source}LICENSE)`
 
@@ -77,32 +89,36 @@ Both parsers handle a Markdown subset with headings, lists, quotes, code, tables
 
 In the [playground](${url}#demo), scrub through an unfinished link, edit an earlier line and compare the rendered answer with the AST JSON and patch log. Try a Unicode report, options and insights, tool descriptions and context references, or a custom TypeScript fence. Optional ranges show UTF-16 and UTF-8 offsets.
 
-For example, the TypeScript stream receives these chunks:
+For example, a document receives these pieces:
 
 \`\`\`js
-import { createAnswerMarkdownStream } from '${pkg.name}'
+import { createAnswerDocument } from '${pkg.name}'
 
-const stream = createAnswerMarkdownStream({ streaming: true })
-stream.append('# Forecast\\n\\n') // append heading at index 0
-stream.append('- Ra')           // append list at index 1
-stream.append('in')             // replace list at index 1
+const answer = createAnswerDocument()
+answer.append('# Forecast\\n\\n') // a heading, already final
+answer.append('- Ra')           // a list with one item
+answer.append('in')             // the change says only that the item is now "Rain"
+answer.finish()                 // everything is final
+console.log(JSON.stringify(answer.snapshot().nodes.map(node => node.block)))
 \`\`\`
 
-The heading stays in place. The finished answer has these v1 blocks:
+It prints these v1 blocks:
 
-\`\`\`json
+\`\`\`text
 [{"type":"heading","level":1,"runs":[{"text":"Forecast"}]},{"type":"list","items":[[{"text":"Rain"}]]}]
 \`\`\`
 
-Streaming mode can close unfinished bold, italic, code and link syntax for display without changing the source. Compare streaming and settled modes in the sample answer at the bottom of the page. Its controls also change the chunk speed, reference filter and custom fence handler.
+Each block has a key that stays the same while the block grows, and a flag that says when it is final. Another process can apply the changes without a parser. Swift has the same document.
+
+The playground shows the API that returns only blocks. Its streaming mode closes unfinished bold, italic, code and link syntax for display without changing the source. Compare streaming and settled modes in the sample answer at the bottom of the page. Its controls also change the chunk speed, reference filter and custom fence handler.
 
 ${boundary}
 
 ## What does a full reparse cost?
 
-The [browser benchmark](${url}#performance) compares incremental append with full reparsing over the same 200 chunks, checks the final blocks and excludes rendering. An unfinished block can still leave a long suffix to reparse.
+The [browser benchmark](${url}#performance) compares incremental append with full reparsing over the same 200 chunks, checks the final blocks and excludes rendering.
 
-In a separate [repository benchmark](${repo}#benchmarks--differential-corpus), TypeScript append took a median 15.891 ms across 200 chunks of a 500 KiB report (7,740 blocks, Node 24.23.0, Linux x64, 11 measured runs). This measures patch generation, not display time or Swift performance. Results depend on input and device.
+On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 new characters for a table of 1 MB took 0.12 to 0.16 ms from the parser through JSON to the receiver. The patches of version 0.1.0 took 26 to 42 ms for the same job. The JSON has 264 characters instead of 2.6 million. These are medians of 100 updates in two rounds, without drawing. [All numbers, what costs more, and the commands](${source}docs/PERFORMANCE.md)
 
 ## Test coverage
 
@@ -132,71 +148,84 @@ const setup = `# ${name} setup for developers and coding agents
 
 [Home](${url}) · [Overview](${url}index.md) · [Comparison](${url}compare/index.md) · [Source](${repo})
 
-## 1. Choose a toolchain and clone
+## 1. Install
 
-Use Git. For TypeScript, check \`node --version\` (22 or later; CI uses 24) and \`npm --version\`. For Swift, check \`swift --version\` (Swift 6). A Swift-only checkout does not require npm. If already in the repository, skip cloning and work from its root.
-
-\`\`\`sh
-${clone}
-\`\`\`
-
-## 2. Build and verify the implementation you need
-
-### TypeScript
+For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub:
 
 \`\`\`sh
-${test}
-node example.mjs
-npm pack --dry-run
+${install}
 \`\`\`
 
-The tests build the package first. Expect ${facts.tests} Node tests, including the ${facts.fixtures} shared fixtures and a ${facts.corpus}-case generated corpus. The example prints a Forecast heading and a Rain list. Check that the archive contains dist and schema. Keep site assets out of the package.
+For Swift 6, iOS 16 or macOS 13, add the same commit to \`Package.swift\`, and the product \`AnswerMarkdown\` to your target:
 
-For a local install, run \`npm install ../open-answer-markdown\` from a sibling npm project **after** building. For a distribution test, follow the [clean archive install](${source}docs/TESTING.md#distribution-check). The ESM entry point is \`${pkg.name}\` and the JSON Schema export is \`${pkg.name}/schema/v1\`.
-
-### Swift
-
-\`\`\`sh
-swift test
+\`\`\`swift
+.package(url: "${repo}.git", revision: "${installPin()}")
 \`\`\`
 
-Expect the native tests to finish without failures, including the fixture loop. Add this checkout as a local Swift package and link the AnswerMarkdown product (iOS 16+ or macOS 13+ on Apple platforms).
+## 2. Follow an answer
+
+Decode the transport into text first. Keep one document for each answer. Give \`append\` only new text, and always call \`finish\`, also after an error or a stop: text at the end can wait until then.
+
+\`\`\`js
+import { applyAnswerChange, createAnswerDocument, emptyAnswerSnapshot } from '${pkg.name}'
+
+const answer = createAnswerDocument()
+let view = emptyAnswerSnapshot
+for (const delta of ['# Forecast\\n\\n', '- Ra', 'in']) {
+  const change = answer.append(delta)
+  view = applyAnswerChange(view, change) // here, or in another process that gets the change as JSON
+}
+view = applyAnswerChange(view, answer.finish())
+for (const { key, settled, block } of view.nodes) console.log(key, settled, block.type)
+\`\`\`
+
+\`\`\`text
+0 true heading
+12 true list
+\`\`\`
 
 \`\`\`swift
 import AnswerMarkdown
-let partial = parseAnswerMarkdown("# Forecast\\n\\n- Ra", options: .init(streaming: true))
-let finalBlocks = parseAnswerMarkdown("# Forecast\\n\\n- Rain")
+
+var answer = AnswerDocument()
+for delta in ["# Forecast\\n\\n", "- Ra", "in"] { _ = try answer.append(delta) }
+_ = answer.finish()
+for node in answer.snapshot.nodes { print(node.key, node.settled, node.block) }
 \`\`\`
 
-## 3. Connect a stream
-
-Decode the transport into text first. In Swift pass all text received so far. In TypeScript keep one stream per answer and apply each update in order:
-
-\`\`\`js
-import { createAnswerMarkdownStream, applyAnswerBlockPatches, parseAnswerMarkdown, validateAnswerBlocks } from '${pkg.name}'
-
-const stream = createAnswerMarkdownStream({ streaming: true })
-const visible = []
-let text = ''
-for (const delta of ['# Forecast\\n\\n', '- Ra', 'in']) {
-  text += delta
-  applyAnswerBlockPatches(visible, stream.append(delta).patches)
-}
-const finalBlocks = parseAnswerMarkdown(text)
-const check = validateAnswerBlocks(finalBlocks)
-if (!check.valid) throw new Error(JSON.stringify(check.errors))
-\`\`\`
-
-Use \`stream.diff(fullText)\` for a correction. Reserve append for new text. Rebuild from the full snapshot after a missed update. Finish with a settled parse; if you use a custom reference policy, supply the same predicate in both modes.
+- Use \`node.key\` as the key of your view, and skip a block when \`node.block\` is the same object.
+- Call \`answer.sync(fullText)\` after an edit of earlier text.
+- Over a network, send a snapshot first on each connection, then changes. On any error of \`applyAnswerChange\`, ask for a snapshot again. [A whole server and client](${source}docs/EXAMPLES.md#a-server-that-parses-and-clients-that-only-draw)
+- Store the source text. A snapshot is only a cache.
 
 ${boundary}
 
+## 3. Work from source
+
+Use this to change the package or to check it. If you are already in the repository, skip the first two lines.
+
+\`\`\`sh
+${clone}
+${test}
+npm run test:integration
+node example.mjs && node example-document.mjs
+\`\`\`
+
+The tests build the package first. Expect ${facts.tests} Node tests, including the ${facts.fixtures} shared cases and ${facts.corpus} generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run \`swift test\`. If a machine cannot run it, report the Swift tests as skipped.
+
+Read [the rules for coding agents](${source}AGENTS.md) before an edit.
+
 ## 4. Handle failures
 
-- Build fails: confirm the checkout root, Node version and lockfile, then run \`npm ci\` and \`npm run build\`. Do not edit generated JavaScript to fix TypeScript errors.
-- Missing Swift toolchain: report native tests as skipped. Run them on a Swift 6 host.
-- Invalid chart: keep the source. Malformed data can produce a code block; try again once the full chart arrives. Reject invalid stored blocks using the validator’s error paths.
-- Test mismatch: record the failing command, versions, smallest synthetic input and expected blocks in an [issue](${repo}/issues). Keep private replies out of fixtures.
+| What you see | What to do |
+| --- | --- |
+| The end of the answer is missing | Call \`finish()\` |
+| \`gap\` or \`invalid\` from \`applyAnswerChange\` | Ask the sender for a snapshot. Nothing was applied. |
+| \`limit\` | The text is longer than \`maxChars\`. Finish it, or start a new document. |
+| A chart appears as code | Its JSON is not complete or not valid. Keep the text, and wait or correct it. |
+| \`dist\` is out of date | \`npm run build\`. Never edit generated files. |
+
+[All error codes](${source}docs/LIMITS.md#error-codes) · [Troubleshooting](${source}docs/TROUBLESHOOTING.md) · [Report a bug](${repo}/issues) with a short synthetic text, without private answers.
 
 ## Project references
 
@@ -207,14 +236,20 @@ const llms = `# ${name}
 
 > ${summary}
 
-${coverage} Schema v1 describes the output. TypeScript accepts deltas and emits patches; Swift parses accumulated text. The host renders the blocks.
+${coverage} Both languages keep finished blocks and report small changes. Each block has a stable key and a flag that says when it is final. A receiver without a parser can apply the changes. The host renders the blocks.
 
 ## Start here
 
-- [Setup for coding agents](${url}setup.md): source install, TypeScript and Swift verification, error recovery.
+- [Setup for coding agents](${url}setup.md): install, first program in TypeScript and Swift, checks, error recovery.
 - [Homepage in Markdown](${url}index.md): streaming example, benchmark context and scope.
 - [Compare approaches and read FAQs](${url}compare/index.md): typed blocks, HTML or a general syntax tree.
 - [Interactive playground](${url}#demo): inspect edits, JSON and patches.
+
+## Install
+
+\`\`\`sh
+${install}
+\`\`\`
 
 ## Source checkout
 

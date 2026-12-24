@@ -213,25 +213,336 @@ export function generateDifferentialCorpus(count = 250, seed = 0x5eed2026) {
   return corpus
 }
 
+function makeChunkCuts(markdown, rand) {
+  const codePoints = Array.from(markdown)
+  if (codePoints.length === 0) return [0]
+  const chunkCount = 3 + Math.floor(rand() * 10)
+  const cuts = new Set()
+  for (let c = 0; c < chunkCount; c++) {
+    const cpIndex = 1 + Math.floor(rand() * Math.max(1, codePoints.length - 1))
+    cuts.add(cpIndex)
+  }
+  cuts.add(codePoints.length)
+  return [...cuts].sort((a, b) => a - b)
+}
+
+/**
+ * Generates a four-kind deterministic parity corpus (valid, invalid, truncated,
+ * random) covering control characters, combining marks after delimiters,
+ * 17-digit and large JSON numbers, trailing commas, duplicate keys, and nested
+ * 3-to-5-backtick fences.
+ */
+export function generateParityCorpus({ each = 3000, seed = 20261223 } = {}) {
+  const rand = mulberry32(seed)
+  const pick = (list) => list[Math.floor(rand() * list.length)]
+  const times = (min, max, make) =>
+    Array.from({ length: min + Math.floor(rand() * (max - min + 1)) }, make)
+
+  const words = [
+    "revenue",
+    "café",
+    "cafe\u0301",
+    "東京",
+    "한국어",
+    "👩‍💻",
+    "🇫🇷",
+    "🚀",
+    "𐐀",
+    "Αλφα",
+    "naïve",
+    "Q3-2026",
+    "x_1",
+    "العربية",
+    "नमस्ते",
+  ]
+  const word = () => pick(words)
+  const inline = () =>
+    pick([
+      word,
+      word,
+      () => `**${word()}**`,
+      () => `*${word()}*`,
+      () => `\`${word()}\``,
+      () => `[${word()}](https://example.com/${pick(["a", "b?q=1"])})`,
+      () => `[${word()}](ref:doc-${pick(["a", "b"])})`,
+      () => `${word()}*${word()}`,
+      () => `[${pick([1, 2, 3])}]`,
+    ])()
+  const line = () => times(2, 6, inline).join(" ")
+  const number = () =>
+    pick([
+      0,
+      1,
+      -1,
+      12.5,
+      0.1,
+      0.009363354416564107,
+      123456789012345680000,
+      1e21,
+      1.5e-7,
+      123456789.123,
+      9007199254740991,
+      -0.5,
+      +(rand() * 1000).toFixed(3),
+      rand(),
+    ])
+
+  const nestedFence = () => {
+    const outerLen = pick([4, 5])
+    const innerLen = outerLen - 1
+    const outer = "`".repeat(outerLen)
+    const inner = "`".repeat(innerLen)
+    const inner2 = "`".repeat(Math.max(3, innerLen - 1))
+    return `${outer}markdown\n${inner}ts\nconst x = "${word()}"\n${inner}\n${inner2}\n${word()}\n${inner2}\n${outer}`
+  }
+
+  const chart = () => {
+    const labels = times(1, 4, word)
+    return (
+      "```chart\n" +
+      JSON.stringify({
+        title: line(),
+        kind: pick(["bar", "line", "area", ["bar"]]),
+        labels,
+        series: times(1, 2, () => ({ label: word(), values: labels.map(number) })),
+      }) +
+      "\n```"
+    )
+  }
+
+  const block = () =>
+    pick([
+      () => `${pick(["#", "##", "###"])} ${line()}`,
+      () => `**${word()}:**`,
+      line,
+      () => times(1, 3, line).join("\n"),
+      () => times(1, 4, () => `${pick(["-", "*", "•"])} ${line()}`).join("\n"),
+      () => times(1, 4, (_, i) => `${i + 1}${pick([".", ")"])} ${line()}`).join("\n"),
+      () => times(1, 3, () => `> ${line()}`).join("\n"),
+      () => "---",
+      () => ["| A | B |", "| -- | :-: |", ...times(1, 3, () => `| ${inline()} | ${inline()} |`)].join("\n"),
+      () => ["A | B", "--- | :-:", ...times(1, 3, () => `${inline()} | ${inline()}`)].join("\n"),
+      () => `\`\`\`${pick(["", "ts", "c++"])}\n${times(1, 3, line).join("\n")}\n\`\`\``,
+      nestedFence,
+      chart,
+      () =>
+        "```options\n" +
+        times(1, 3, () => `${word()} :: ${word()}${pick(["", " :: why"])}`).join("\n") +
+        "\n```",
+      () =>
+        "```insights\n" +
+        pick([
+          () => `${word()} :: 12% :: note :: [Open](https://example.com)`,
+          () => JSON.stringify([{ label: word(), value: "1", description: word() }]),
+        ])() +
+        "\n```",
+      () => `\`\`\`tools\nsearch :: ${word()}\n\`\`\``,
+      () => "```context\ndoc-1\n- person-a.b\ncustom:x\nother\n```",
+    ])()
+
+  const valid = () => times(1, 6, block).join("\n\n")
+
+  const breakers = [
+    '```chart\n{"title":"T"\n```',
+    '```chart\n{"title":" ","kind":"bar","labels":["a"],"series":[]}\n```',
+    '```chart\n{"title":"A","kind":"bar","labels":["a",],"series":[{"label":"s","values":[1]}]}\n```',
+    '```chart\n{"title":"A","title":"B","kind":"bar","labels":["a"],"series":[{"label":"s","values":[1]}]}\n```',
+    '```chart\n{"title":"A","kind":"bar","labels":["a"],"series":[{"label":"s","values":[0.009363354416564107]}]}\n```',
+    '```chart\n{"title":"A","kind":"bar","labels":["a"],"series":[{"label":"s","values":[123456789012345680000]}]}\n```',
+    '```chart\n{"title":"A","kind":"bar","labels":["a"],"series":[{"label":"s","values":[1e400]}]}\n```',
+    '```chart\n{"title":"A","kind":"bar","labels":["a"],"series":[{"label":"s","values":[-0.0]}]}\n```',
+    '```chart\n\ufeff{"title":"A","kind":"bar","labels":["a"],"series":[{"label":"s","values":[1]}]}\n```',
+    '```insights\n[{"label":"A","value":"1"},]\n```',
+    '```insights\n{"label":"a","value":"1","value":"2"}\n```',
+    '```insights\n[{"label":1}]\n```',
+    "```options\n:: x\n```",
+    "```options\nA ::\u0301 B\n```",
+    "```tools\nA::\u0301b\n```",
+    "| A | B |\n| - | - |\n| 1 |",
+    "| A | B |\n| -- |\n",
+    "a|\u0301b\n--|--\n1|\u03012",
+    "# a\u0085b",
+    "# a\u000bb",
+    "> a\fb",
+    "-\ufeffx",
+    "#\ufeffx",
+    "```\u0085js\nx\n```",
+    "a\n\u0301b",
+    "a\r\n\u0301b",
+    "a\rb",
+    "```\nx\n```\u0301\ny",
+    "[a](ref:\u0301x)",
+    "````md\n```js\nunclosed\n```",
+    "`````md\n````\nx\n````\n`````",
+    "**open",
+    "[a](b",
+    "`code",
+    "#no space",
+    "1.no space",
+    "```js\nunclosed",
+    "](",
+    "\\*\\[x](y)",
+    "*a **b*",
+  ]
+
+  const invalid = () =>
+    times(1, 5, () => (rand() < 0.6 ? pick(breakers) : block())).join(pick(["\n", "\n\n", "\r\n", "\r"]))
+
+  const truncated = () => {
+    const points = Array.from(valid())
+    return points.slice(0, Math.floor(rand() * points.length)).join("")
+  }
+
+  const atoms = [
+    "*",
+    "**",
+    "`",
+    "```",
+    "````",
+    "`````",
+    "[",
+    "]",
+    "(",
+    ")",
+    "](",
+    "\\",
+    " ",
+    "\t",
+    "\n",
+    "\n\n",
+    "\r\n",
+    "\r",
+    "|",
+    "> ",
+    ">",
+    "- ",
+    "* ",
+    "1. ",
+    "# ",
+    "```chart\n",
+    "```options\n",
+    "```insights\n",
+    "::",
+    "--",
+    "---",
+    "|--|--|\n",
+    "a",
+    "é",
+    "🚀",
+    "\u0301",
+    "\u200d",
+    "\u00a0",
+    "\u3000",
+    "\ufeff",
+    "\u000b",
+    "\u000c",
+    "\u0085",
+    "\u2028",
+    "ref:",
+    "0",
+    ":",
+    "{",
+    "}",
+    '"',
+    ",",
+  ]
+  const random = () => times(1, 40, () => pick(atoms)).join("")
+
+  const out = []
+  const makers = [
+    ["valid", valid],
+    ["invalid", invalid],
+    ["truncated", truncated],
+    ["random", random],
+  ]
+  for (const [kind, make] of makers) {
+    for (let i = 0; i < each; i++) {
+      const markdown = make()
+      const streaming = kind === "truncated" || rand() < 0.5
+      out.push({
+        name: `${kind}-${String(i).padStart(5, "0")}`,
+        kind,
+        markdown,
+        streaming,
+        chunkCuts: makeChunkCuts(markdown, rand),
+      })
+    }
+  }
+  return out
+}
+
+function parsePositiveIntArg(raw, flag) {
+  if (raw === undefined || !/^[1-9]\d*$/.test(raw)) {
+    console.error(`Invalid ${flag} value: ${raw ?? "(missing)"} (expected a positive integer)`)
+    process.exit(1)
+  }
+  const n = Number(raw)
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    console.error(`Invalid ${flag} value: ${raw} (expected a positive safe integer)`)
+    process.exit(1)
+  }
+  return n
+}
+
+function parseSeedArg(raw) {
+  if (raw === undefined || raw.trim() === "" || !Number.isSafeInteger(Number(raw))) {
+    console.error(`Invalid --seed value: ${raw ?? "(missing)"} (expected an integer)`)
+    process.exit(1)
+  }
+  return Number(raw)
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   let count = 250
+  let each = 3000
+  let seed = undefined
+  let parity = false
   let outPath = null
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--count" && args[i + 1]) count = Number(args[++i])
-    if (args[i] === "--out" && args[i + 1]) outPath = args[++i]
+    const arg = args[i]
+    if (arg === "--parity") parity = true
+    else if (arg === "--count") count = parsePositiveIntArg(args[++i], "--count")
+    else if (arg === "--each") each = parsePositiveIntArg(args[++i], "--each")
+    else if (arg === "--seed") seed = parseSeedArg(args[++i])
+    else if (arg === "--out") {
+      outPath = args[++i]
+      if (!outPath) {
+        console.error("Missing path after --out")
+        process.exit(1)
+      }
+    }
   }
-  const cases = generateDifferentialCorpus(count).map(({ name, markdown, streaming }) => ({
-    name,
-    markdown,
-    streaming,
-    blocks: JSON.parse(JSON.stringify(parseAnswerMarkdown(markdown, { streaming }))),
-  }))
-  const json = JSON.stringify(cases, null, 2)
-  if (outPath) {
-    writeFileSync(outPath, json + "\n")
-    console.log(`Wrote ${cases.length} differential corpus cases to ${outPath}`)
+  if (parity) {
+    const raw = generateParityCorpus({ each, seed: seed ?? 20261223 })
+    const lines = raw.map(({ name, markdown, streaming }) =>
+      JSON.stringify({
+        name,
+        markdown,
+        streaming,
+        blocks: JSON.parse(JSON.stringify(parseAnswerMarkdown(markdown, { streaming }))),
+      }),
+    )
+    const json = "[\n" + lines.join(",\n") + "\n]\n"
+    if (outPath) {
+      writeFileSync(outPath, json)
+      console.log(`Wrote ${lines.length} parity corpus cases (${each} each) to ${outPath}`)
+    } else {
+      console.log(`Generated ${lines.length} deterministic parity corpus cases (pass --out <path> to write JSON).`)
+    }
   } else {
-    console.log(`Generated ${cases.length} deterministic differential corpus cases (pass --out <path> to write JSON).`)
+    const cases = generateDifferentialCorpus(count, seed).map(({ name, markdown, streaming }) => ({
+      name,
+      markdown,
+      streaming,
+      blocks: JSON.parse(JSON.stringify(parseAnswerMarkdown(markdown, { streaming }))),
+    }))
+    const json = JSON.stringify(cases, null, 2)
+    if (outPath) {
+      writeFileSync(outPath, json + "\n")
+      console.log(`Wrote ${cases.length} differential corpus cases to ${outPath}`)
+    } else {
+      console.log(`Generated ${cases.length} deterministic differential corpus cases (pass --out <path> to write JSON).`)
+    }
   }
 }
