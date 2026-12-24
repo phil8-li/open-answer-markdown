@@ -124,7 +124,12 @@ struct AnswerJSON {
       case 114: out.append(13)
       case 116: out.append(9)
       case 117:
-        out.append(units[i..<i + 4].reduce(0) { $0 << 4 | (hexValue($1) ?? 0) })
+        var value: UInt16 = 0
+        for unit in units[i..<i + 4] {
+          let digit: UInt16 = hexValue(unit) ?? 0
+          value = (value << 4) | digit
+        }
+        out.append(value)
         i += 4
       default: out.append(escape)
       }

@@ -28,11 +28,15 @@ private func decodeUTF8(_ bytes: UnsafeBufferPointer<UInt8>, into out: UnsafeMut
       out[n] = UInt16(first & 0x1F) << 6 | UInt16(bytes[i + 1] & 0x3F)
       i += 2
     } else if first < 0xF0 {
-      out[n] = UInt16(first & 0x0F) << 12 | UInt16(bytes[i + 1] & 0x3F) << 6 | UInt16(bytes[i + 2] & 0x3F)
+      let high: UInt16 = UInt16(first & 0x0F) << 12
+      let low: UInt16 = UInt16(bytes[i + 1] & 0x3F) << 6
+      out[n] = high | low | UInt16(bytes[i + 2] & 0x3F)
       i += 3
     } else {
-      let high = UInt32(first & 0x07) << 18 | UInt32(bytes[i + 1] & 0x3F) << 12
-      let scalar = (high | UInt32(bytes[i + 2] & 0x3F) << 6 | UInt32(bytes[i + 3] & 0x3F)) - 0x10000
+      let plane: UInt32 = UInt32(first & 0x07) << 18
+      let high: UInt32 = UInt32(bytes[i + 1] & 0x3F) << 12
+      let low: UInt32 = UInt32(bytes[i + 2] & 0x3F) << 6
+      let scalar: UInt32 = (plane | high | low | UInt32(bytes[i + 3] & 0x3F)) - 0x10000
       out[n] = 0xD800 | UInt16(scalar >> 10)
       n += 1
       out[n] = 0xDC00 | UInt16(scalar & 0x3FF)

@@ -104,7 +104,7 @@ func isBlank(_ text: String) -> Bool { text.utf16.allSatisfy(isJSTrimWhitespace)
 private func readInsights(_ units: AnswerUnits, _ start: Int, _ end: Int) -> (items: [AnswerInsight], dropped: Int)? {
   let range = units.trimmed(start, end)
   guard let json = AnswerJSON(units, range.lowerBound, range.upperBound) else { return nil }
-  let values = json.elements(json.root) ?? [json.root]
+  let values: [Int] = json.elements(json.root) ?? [json.root]
   let items = values.compactMap { readInsight(json, $0) }
   return (items, values.count - items.count)
 }
@@ -510,7 +510,7 @@ struct InlineReader {
       if italic == -1 && next != 42 && !isJSTrimWhitespace(next) && !isHealWord(before: i, from: lo) { italic = i }
     }
     let found = [(code, Kind.code), (bold, .bold), (italic, .italic)].filter { $0.0 != -1 }
-    return found.min { $0.0 < $1.0 }.map { (at: $0.0, kind: $0.1) }
+    return found.min(by: { $0.0 < $1.0 }).map { (at: $0.0, kind: $0.1) }
   }
 
   /// `[\p{L}\p{M}\p{N}\p{So}\p{Sk}\u200d*]` on the scalar before `at`. Marks and emoji belong to the word before them.
@@ -588,7 +588,7 @@ struct InlineReader {
   }
 
   /// Text after `hi` goes into the last run, not into a destination that `pendingLabel` hides.
-  private func labelStaysOpen(_ lo: Int, _ hi: Int) -> Bool { hiddenLink(lo, hi).map { $0.end == hi } ?? true }
+  private func labelStaysOpen(_ lo: Int, _ hi: Int) -> Bool { hiddenLink(lo, hi).map({ $0.end == hi }) ?? true }
 
   /// What no later text can change in a paragraph that is still arriving.
   struct Decided {
@@ -1127,7 +1127,8 @@ struct BlockReader {
   private func mark(_ line: Line, ordered: Bool) -> AnswerItemMark {
     var number: Int?
     if ordered {
-      let digits = units.string(line.lo..<(line.lo..<line.hi).first { !isDigit(units[$0]) }!)
+      let digitsEnd: Int = (line.lo..<line.hi).first(where: { !isDigit(units[$0]) }) ?? line.hi
+      let digits = units.string(line.lo, digitsEnd)
       number = digits.utf8.count <= 9 ? Int(digits) : nil
     }
     return AnswerItemMark(indent: indent(line), number: number)
@@ -1365,7 +1366,7 @@ struct BlockReader {
         body: line.next, at: line.next, textEnd: line.next)
     }
     let info = units.trimmed(line.lo + width, line.hi)
-    let tagEnd = info.first { isJSTrimWhitespace(units[$0]) } ?? info.upperBound
+    let tagEnd: Int = info.first(where: { isJSTrimWhitespace(units[$0]) }) ?? info.upperBound
     let tag = units.string(info.lowerBound, tagEnd)
     var type = Fence.Kind.code
     var lang: String?
@@ -1377,7 +1378,7 @@ struct BlockReader {
       lang = "\(name)"
     } else {
       if !tag.isEmpty && customFences[tag] != nil { type = .custom }
-      let end = (info.lowerBound..<tagEnd).first { !isLanguageUnit(units[$0]) } ?? tagEnd
+      let end: Int = (info.lowerBound..<tagEnd).first(where: { !isLanguageUnit(units[$0]) }) ?? tagEnd
       if end > info.lowerBound { lang = units.string(info.lowerBound, end) }
     }
     let text = document && !info.isEmpty ? units.string(info) : nil
@@ -1477,7 +1478,7 @@ struct BlockReader {
     }
     if let closer, closer.complete { settle(closer.next, proof: closer.next) }
     if provisional && !isClosed && from.body <= end {
-      var state = saved ?? fence
+      var state: Fence = saved ?? fence
       state.showsText = showsText
       for at in from.textEnd..<state.textEnd where !isLineEnd(at, state.textEnd) { state.text.add(units, at..<at + 1) }
       safe = Resume(offset: state.at, node: lastBoundary.nodes, context: .fence(state))
@@ -1505,7 +1506,7 @@ struct BlockReader {
       let id = units.string(units.withoutBullet(line.start, line.end))
       if document && id.isEmpty { return }
       let known = judged.flatMap { $0.start == line.start && sameText($0.id, id) ? $0.isAccepted : nil }
-      let isAccepted = known ?? accept(id)
+      let isAccepted: Bool = known ?? accept(id)
       if !line.complete { judged = JudgedLine(start: line.start, id: id, isAccepted: isAccepted) }
       if isAccepted { fence.refs.append(id) } else { withheld += 1 }
     default:
@@ -1646,7 +1647,7 @@ extension Prose {
       let hi = text.count
       if hi == 0 { return true }
       if text[0] == 35 {
-        let level = text.indices.first { text[$0] != 35 } ?? hi
+        let level: Int = text.indices.first(where: { text[$0] != 35 }) ?? hi
         return level <= 3 && (level == hi || isJSTrimWhitespace(text[level]))
       }
       guard text[0] == 42, hi < 2 || text[1] == 42 else { return false }

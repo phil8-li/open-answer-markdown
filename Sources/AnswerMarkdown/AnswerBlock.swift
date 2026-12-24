@@ -97,7 +97,7 @@ func jsonAny(_ value: JSONTree) -> Any {
       around += 1
     }
     var result: Any = items.map(jsonAny)
-    for _ in 0..<around { result = [result] }
+    for _ in 0..<around { result = [result] as [Any] }
     return result
   case .object(let object):
     var result: [String: Any] = [:]

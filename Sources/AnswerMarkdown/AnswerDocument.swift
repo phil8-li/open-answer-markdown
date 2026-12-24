@@ -262,7 +262,8 @@ public struct AnswerDocument: Sendable {
       drafts = reader.drafts
       if reader.isStopped { stop = find(boundaries[boundaries.count - 1].offset) }
     }
-    let window = from.nodes..<(stop.map { old[$0].nodes } ?? starts.count)
+    let windowEnd: Int = stop.map({ old[$0].nodes }) ?? starts.count
+    let window = from.nodes..<windowEnd
     for index in window.upperBound..<starts.count { starts[index] += shift }
     if let stop {
       let last = boundaries[boundaries.count - 1]
@@ -411,7 +412,7 @@ private struct Hold: Sendable {
     if let width = units.fenceWidth(lo, hi) {
       fence = width
       let info = units.trimmed(lo + width, hi)
-      let tagEnd = info.first { isJSTrimWhitespace(units[$0]) } ?? info.upperBound
+      let tagEnd: Int = info.first(where: { isJSTrimWhitespace(units[$0]) }) ?? info.upperBound
       isContext = units.equalsIgnoringCase("context", info.lowerBound, tagEnd)
       isTable = false
       header = -1

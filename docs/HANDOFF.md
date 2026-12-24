@@ -25,6 +25,7 @@ There are no tags and no npm releases. A version is a commit on `main`.
 
 - **Regular expressions with `$` and the `u` flag.** Some versions of V8 judge an emoji at the end wrongly. Anchor at the start, and keep all three Node versions in CI.
 - **`trim`, `\s` and `.`** mean different characters in JavaScript and in Swift. Swift has its own functions for them in `AnswerUnits.swift`.
+- **Older Swift compilers.** `Package.swift` allows Swift 6.0, and a newer compiler accepts more. Give a value a type when it comes from `??` after a closure, and write `first(where: { })`. Only the workflow proves the older compiler.
 - **Swift arrays in an enum.** One hidden reference to the block makes each update copy the whole table. Measure after a change in `AnswerChange.swift`.
 - **Callbacks.** A read that may be thrown away must not call one. Read rows directly, not by a trial parse.
 - **The hold rule** has a reference in `scripts/hold-oracle.mjs`. Change both, and Swift, in one commit.

@@ -141,7 +141,7 @@ private func randomText(_ random: inout Random, _ count: Int) -> String {
 }
 
 /// Generated documents for each property. Set ANSWER_DOCUMENT_ROUNDS for a longer run.
-private let rounds = ProcessInfo.processInfo.environment["ANSWER_DOCUMENT_ROUNDS"].flatMap(Int.init) ?? 150
+private let rounds: Int = ProcessInfo.processInfo.environment["ANSWER_DOCUMENT_ROUNDS"].flatMap({ Int($0) }) ?? 150
 
 final class DocumentTests: XCTestCase {
   func testDocumentFixtures() throws {
@@ -168,7 +168,8 @@ final class DocumentTests: XCTestCase {
   func testBlockFixturesHaveTheSameBlocks() throws {
     for row in try Fixture.bundled("cases") {
       let markdown = try XCTUnwrap(row["markdown"]?.text)
-      if ["$", "\\(", "\\[", "```options", "```insights", "```tools"].contains(where: markdown.contains) { continue }
+      let onlyInDocuments: [String] = ["$", "\\(", "\\[", "```options", "```insights", "```tools"]
+      if onlyInDocuments.contains(where: { markdown.contains($0) }) { continue }
       let nodes = try parseAnswerDocument(markdown).nodes
       XCTAssertEqual(exact(nodes.map(\.block)), exact(parseAnswerMarkdown(markdown)), row["name"]?.text ?? markdown)
     }
@@ -318,7 +319,8 @@ final class DocumentTests: XCTestCase {
   func testLimitThrowsAndChangesNothing() throws {
     var document = try document("🚀🚀", options: .init(maxUnits: 6))
     let before = document.snapshot
-    for call in [{ try document.append("abc") }, { try document.sync("🚀🚀abc") }] {
+    let calls: [() throws -> AnswerChange] = [{ try document.append("abc") }, { try document.sync("🚀🚀abc") }]
+    for call in calls {
       XCTAssertThrowsError(try call()) { error in
         XCTAssertEqual((error as? AnswerDocumentError)?.code, .limit)
         XCTAssertFalse((error as? AnswerDocumentError)?.message.contains("🚀") ?? true)
@@ -381,7 +383,7 @@ final class DocumentTests: XCTestCase {
       }
       try live.finish()
       // An ID at the end of a finished text is judged as it is there, and again only when its line went on.
-      let last = start.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+      let last: String = start.split(separator: "\n", omittingEmptySubsequences: false).last.map({ String($0) }) ?? ""
       let isCut = log.ids.last == last && !last.isEmpty && !["bad", "doc-1", "doc-2", "doc-3", "doc-4"].contains(last)
       try live.sync(lines)
       try live.append("doc-5")

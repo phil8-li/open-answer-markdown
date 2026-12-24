@@ -13,7 +13,7 @@ final class ContentTests: XCTestCase {
     for entry in cases {
       let name = try XCTUnwrap(entry["name"] as? String)
       let reader = try XCTUnwrap(entry["reader"] as? String)
-      let expected = entry["expected"] ?? NSNull()
+      let expected: Any = entry["expected"] ?? NSNull()
 
       switch reader {
       case "content":
@@ -26,7 +26,7 @@ final class ContentTests: XCTestCase {
         let runsObj = try XCTUnwrap(entry["runs"] as? [[String: Any]], name)
         let runs = try runsObj.map(decodeRun)
         let acceptList = entry["accept"] as? [String]
-        let accept: ((String) -> Bool)? = acceptList.map { list in
+        let accept: ((String) -> Bool)? = acceptList.map { list -> (String) -> Bool in
           let set = Set(list)
           return { set.contains($0) }
         }
@@ -46,8 +46,10 @@ final class ContentTests: XCTestCase {
         let itemObj = try XCTUnwrap(entry["item"] as? [[String: Any]], name)
         let item = try itemObj.map(decodeRun)
         let actual = readTaskItem(item)
-        let encoded: Any =
-          actual.map { ["checked": $0.checked, "runs": $0.runs.map(encodeRun)] } ?? NSNull()
+        var encoded: Any = NSNull()
+        if let actual {
+          encoded = ["checked": actual.checked, "runs": actual.runs.map(encodeRun)] as [String: Any]
+        }
         assertUTF16Equal(encoded, expected, name)
 
       case "depths":
