@@ -8,7 +8,22 @@ enum JSONTree: Equatable, Sendable {
   case array([JSONTree])
   case object([String: JSONTree])
   case null
+
+  /// How many arrays are around the value.
+  var arrayDepth: Int {
+    var depth = 0
+    var tree = self
+    while case .array(let items) = tree, let first = items.first {
+      depth += 1
+      tree = first
+    }
+    return depth
+  }
 }
+
+/// The deepest `chart.kind` in a document, a snapshot or a change, as in TypeScript. Foundation reads at most 512 levels in one
+/// JSON message, and a change has six of its own around the kind.
+let maxNodeKindDepth = 500
 
 func jsonTree(_ value: Any) -> JSONTree {
   if value is NSNull { return .null }

@@ -20,6 +20,19 @@ private func invalid(_ message: String) -> AnswerDocumentError {
   AnswerDocumentError(.invalid, message)
 }
 
+extension AnswerDocumentError {
+  /// The same cause, with what the caller of a public function can do. Other codes already say it.
+  fileprivate func advising(_ action: String) -> AnswerDocumentError {
+    code == .invalid ? AnswerDocumentError(.invalid, "\(message). \(action)") : self
+  }
+  fileprivate static let received = "Ask the sender for a snapshot."
+  fileprivate static let made = "Correct the block that your app made."
+}
+
+private func unsupported(_ message: String) -> AnswerDocumentError {
+  AnswerDocumentError(.version, "\(message). Update this client, or ask the sender for blocks.")
+}
+
 private func validateMark(_ mark: AnswerItemMark) throws {
   if !isSafeNonNegInt(mark.indent) {
     throw invalid("List mark indent must be a non-negative safe integer")
@@ -116,6 +129,9 @@ private func validateNode(_ node: AnswerNode, at index: Int) throws {
     }
     if chart.labels.isEmpty || chart.series.isEmpty {
       throw invalid("Chart node at index \(index) requires non-empty labels and series")
+    }
+    if chart.encodedKind.arrayDepth > maxNodeKindDepth {
+      throw invalid("Chart node at index \(index) has a kind in more than \(maxNodeKindDepth) arrays")
     }
   }
 }
@@ -304,6 +320,14 @@ extension AnswerSnapshot {
   /// non-zero UTF-16 `keep` offset scans the string's UTF-8 buffer (linear in that single open
   /// string's length).
   public mutating func apply(_ change: AnswerChange) throws {
+    do {
+      try applyChecked(change)
+    } catch let error as AnswerDocumentError {
+      throw error.advising(AnswerDocumentError.received)
+    }
+  }
+
+  private mutating func applyChecked(_ change: AnswerChange) throws {
     if !isSafeNonNegInt(revision) || !isSafeNonNegInt(withheld) {
       throw invalid("Snapshot revision and withheld must be non-negative safe integers")
     }
@@ -331,7 +355,7 @@ extension AnswerSnapshot {
     // Gap check.
     if change.from != revision {
       throw AnswerDocumentError(
-        .gap, "Revision gap: snapshot is at \(revision), change starts at \(change.from)")
+        .gap, "Revision gap: snapshot is at \(revision), change starts at \(change.from). Ask the sender for a snapshot.")
     }
 
     let opCount = change.ops.count
@@ -569,9 +593,9 @@ extension AnswerSnapshot {
       let wire = try decoder.decode(WireSnapshot.self, from: json)
       self = wire.value
     } catch let error as AnswerDocumentError {
-      throw error
+      throw error.advising(AnswerDocumentError.received)
     } catch {
-      throw invalid("Invalid snapshot JSON: \(error.localizedDescription)")
+      throw invalid("The snapshot is broken JSON, or a field is missing or has another type").advising(AnswerDocumentError.received)
     }
   }
 
@@ -582,9 +606,9 @@ extension AnswerSnapshot {
     do {
       return try encoder.encode(WireSnapshot(value: self))
     } catch let error as AnswerDocumentError {
-      throw error
+      throw error.advising(AnswerDocumentError.made)
     } catch {
-      throw invalid("Failed to encode snapshot JSON: \(error.localizedDescription)")
+      throw invalid("The snapshot cannot be written as JSON").advising(AnswerDocumentError.made)
     }
   }
 }
@@ -601,9 +625,9 @@ extension AnswerChange {
       let wire = try decoder.decode(WireChange.self, from: json)
       self = wire.value
     } catch let error as AnswerDocumentError {
-      throw error
+      throw error.advising(AnswerDocumentError.received)
     } catch {
-      throw invalid("Invalid change JSON: \(error.localizedDescription)")
+      throw invalid("The change is broken JSON, or a field is missing or has another type").advising(AnswerDocumentError.received)
     }
   }
 
@@ -614,9 +638,9 @@ extension AnswerChange {
     do {
       return try encoder.encode(WireChange(value: self))
     } catch let error as AnswerDocumentError {
-      throw error
+      throw error.advising(AnswerDocumentError.made)
     } catch {
-      throw invalid("Failed to encode change JSON: \(error.localizedDescription)")
+      throw invalid("The change cannot be written as JSON").advising(AnswerDocumentError.made)
     }
   }
 }
@@ -644,17 +668,17 @@ private func checkAllowedKeys(
 private func checkVersion(_ container: KeyedDecodingContainer<RawKey>, context: String) throws {
   let key = RawKey("v")
   guard container.contains(key) else {
-    throw AnswerDocumentError(.version, "Missing version field 'v' in \(context)")
+    throw unsupported("Missing version field 'v' in \(context)")
   }
   do {
     let version = try container.decode(Int.self, forKey: key)
     if version != answerChangeVersion {
-      throw AnswerDocumentError(.version, "Unsupported \(context) version: \(version)")
+      throw unsupported("Unsupported \(context) version: \(version)")
     }
   } catch let error as AnswerDocumentError {
     throw error
   } catch {
-    throw AnswerDocumentError(.version, "Unsupported \(context) version")
+    throw unsupported("Unsupported \(context) version")
   }
 }
 
@@ -880,8 +904,8 @@ private struct WireChartKind: Codable {
   }
 
   private static func decodeKind(from decoder: Decoder, depth: Int) throws -> (String, JSONTree) {
-    if depth > 512 {
-      throw invalid("chart.kind nesting exceeds limit of 512")
+    if depth > maxNodeKindDepth {
+      throw invalid("chart.kind nesting exceeds the limit of \(maxNodeKindDepth)")
     }
     if let single = try? decoder.singleValueContainer(),
       let text = try? single.decode(String.self)
@@ -910,8 +934,8 @@ private struct WireChartKind: Codable {
   }
 
   private static func encodeTree(_ tree: JSONTree, to encoder: Encoder, depth: Int) throws {
-    if depth > 512 {
-      throw invalid("chart.kind nesting exceeds limit of 512")
+    if depth > maxNodeKindDepth {
+      throw invalid("chart.kind nesting exceeds the limit of \(maxNodeKindDepth)")
     }
     switch tree {
     case .string(let s):

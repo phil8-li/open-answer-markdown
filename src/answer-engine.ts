@@ -569,13 +569,17 @@ function parseInsightValue(value: unknown): AnswerInsight | null {
 export const wellFormed = (text: string) => /[\ud800-\udfff]/.test(text)
   ? text.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, (unit) => (unit.length === 2 ? unit : "\ufffd")) : text
 
-// Strings of a document are well-formed, also when they come from a JSON escape or a host handler.
+// Strings of a document are well-formed, also when they come from a JSON escape or a host handler. A key without a value
+// is dropped: the block schema ignores it, JSON loses it, and a receiver knows no other names.
 function wellFormedTree<T>(value: T): T {
   if (typeof value === "string") return wellFormed(value) as T
   if (Array.isArray(value)) for (let i = 0; i < value.length; i++) value[i] = wellFormedTree(value[i])
   else if (value && typeof value === "object") {
     const record = value as Record<string, unknown>
-    for (const key of Object.keys(record)) record[key] = wellFormedTree(record[key])
+    for (const key of Object.keys(record)) {
+      if (record[key] === undefined) delete record[key]
+      else record[key] = wellFormedTree(record[key])
+    }
   }
   return value
 }
@@ -596,9 +600,20 @@ function readInsightsJSON(source: string, g: Grammar): Structured | null {
   return { block: g.document ? wellFormedTree(block) : block, dropped: values.length - items.length }
 }
 
+// Deeper arrays in `chart.kind` make the whole chart code, because a Swift client cannot read more than 512 levels in one JSON
+// message. The receiver and Swift have the same limit. The functions of 0.1.0 have none.
+const MAX_KIND_DEPTH = 500
+
+function isKindTooDeep(kind: unknown): boolean {
+  let depth = 0
+  for (; Array.isArray(kind) && depth <= MAX_KIND_DEPTH; depth++) kind = kind[0]
+  return depth > MAX_KIND_DEPTH
+}
+
 function readChart(source: string, g: Grammar): Structured | null {
   const chart = parseAnswerChart(source)
   if (chart && g.document) {
+    if (isKindTooDeep(chart.kind)) return null
     chart.title = wellFormed(chart.title)
     chart.labels = chart.labels.map(wellFormed)
     for (const entry of chart.series) entry.label = wellFormed(entry.label)
@@ -722,6 +737,7 @@ function customFence(g: Grammar, tag: string, body: string): AnswerBlock | null 
   try {
     const block = structuredClone(g.fences![tag](body, tag))
     if (!block || !validateAnswerBlocks([block]).valid) return null
+    if (g.document && block.type === "chart" && isKindTooDeep(block.kind)) return null
     return g.document ? wellFormedTree(cloneAnswerBlock(block)) : cloneAnswerBlock(block)
   } catch {
     return null

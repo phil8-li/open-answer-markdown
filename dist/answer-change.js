@@ -22,6 +22,8 @@ const INSIGHT_ACTION_KEYS = new Set(["label", "href"]);
 const TOOL_KEYS = new Set(["tool", "target"]);
 const CHART_SERIES_KEYS = new Set(["label", "values"]);
 const CHART_KINDS = new Set(["bar", "line", "area", "pie"]);
+/** The same limit as in the engine and in Swift. */
+const MAX_KIND_DEPTH = 500;
 const BLOCK_KEYS = Object.assign(Object.create(null), {
     p: new Set(["type", "runs"]),
     heading: new Set(["type", "level", "runs"]),
@@ -58,7 +60,7 @@ function isNonNegSafeInt(value) {
     return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 function invalid(message) {
-    throw new AnswerDocumentError("invalid", message);
+    throw new AnswerDocumentError("invalid", `${message}. Ask the sender for a snapshot.`);
 }
 function isValidMark(value) {
     if (!isPlainObject(value) || !hasOnlyKeys(value, MARK_KEYS))
@@ -110,7 +112,7 @@ function isValidChartKind(value) {
     let current = value;
     let depth = 0;
     while (Array.isArray(current)) {
-        if (current.length !== 1 || depth >= 512)
+        if (current.length !== 1 || depth >= MAX_KIND_DEPTH)
             return false;
         depth++;
         current = current[0];
@@ -413,10 +415,10 @@ export function applyAnswerChange(snapshot, change) {
         invalid("Change must be an object");
     // 1. Version check
     if (snapshot.v !== ANSWER_CHANGE_VERSION) {
-        throw new AnswerDocumentError("version", "Unsupported snapshot version");
+        throw new AnswerDocumentError("version", "Unsupported snapshot version. Update this client, or ask the sender for blocks.");
     }
     if (change.v !== ANSWER_CHANGE_VERSION) {
-        throw new AnswerDocumentError("version", "Unsupported change version");
+        throw new AnswerDocumentError("version", "Unsupported change version. Update this client, or ask the sender for blocks.");
     }
     // Validate snapshot envelope
     if (!hasOnlyKeys(snapshot, SNAPSHOT_KEYS) ||
@@ -455,7 +457,7 @@ export function applyAnswerChange(snapshot, change) {
     }
     // 4. Gap check
     if (from !== snapshot.revision) {
-        throw new AnswerDocumentError("gap", `Revision gap: snapshot is at ${snapshot.revision}, change starts at ${from}`);
+        throw new AnswerDocumentError("gap", `Revision gap: snapshot is at ${snapshot.revision}, change starts at ${from}. Ask the sender for a snapshot.`);
     }
     // 5. Apply ops in order
     if (ops.length === 0) {

@@ -33,6 +33,9 @@ final class ChangeTests: XCTestCase {
         }
         let err = try XCTUnwrap(caught, "Expected error '\(expectedError)' for case \(name)")
         XCTAssertEqual(err.code.rawValue, expectedError, "Case \(name): \(err.message)")
+        // The message says what the app can do.
+        let action = expectedError == "version" ? ". Update this client, or ask the sender for blocks." : ". Ask the sender for a snapshot."
+        XCTAssertTrue(err.message.hasSuffix(action), "\(name): \(err.message)")
         if expectedError == "gap",
           let first = rawChanges.first as? [String: Any],
           let from = first["from"] as? Int
@@ -232,15 +235,17 @@ final class ChangeTests: XCTestCase {
       XCTAssertEqual((err as? AnswerDocumentError)?.code, .invalid)
     }
 
-    // Chart kind nesting limit (deep nesting succeeds within Foundation's 512 JSON depth limit; > 512 rejected)
+    // The limit of arrays around a chart kind. Foundation reads at most 512 levels in one message.
     func chartKindJSON(depth: Int) -> Data {
       let kind = String(repeating: "[", count: depth) + #""bar""# + String(repeating: "]", count: depth)
       let s = #"{"v":1,"revision":1,"finished":true,"withheld":0,"nodes":[{"key":"0","settled":true,"block":{"type":"chart","title":"T","kind":\#(kind),"labels":["A"],"series":[{"label":"S","values":[1]}]}}]}"#
       return Data(s.utf8)
     }
     XCTAssertNoThrow(try AnswerSnapshot(json: chartKindJSON(depth: 500)))
-    XCTAssertThrowsError(try AnswerSnapshot(json: chartKindJSON(depth: 513))) { err in
-      XCTAssertEqual((err as? AnswerDocumentError)?.code, .invalid)
+    for depth in [501, 513] {
+      XCTAssertThrowsError(try AnswerSnapshot(json: chartKindJSON(depth: depth))) { err in
+        XCTAssertEqual((err as? AnswerDocumentError)?.code, .invalid)
+      }
     }
   }
 

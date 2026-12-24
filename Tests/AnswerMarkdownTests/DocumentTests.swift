@@ -559,6 +559,37 @@ final class DocumentTests: XCTestCase {
     }
   }
 
+  /// What a document accepts can be written as JSON and read again. The other side has the same limit.
+  func testDeepChartKindsStayReadable() throws {
+    let options = AnswerDocumentOptions(customFences: ["plot": { body, _ in parseAnswerChart(body).map { .chart($0) } }])
+    for (depth, isChart) in [(1, true), (500, true), (501, false), (506, false), (512, false), (513, false), (1000, false)] {
+      let kind = String(repeating: "[", count: depth) + "\"bar\"" + String(repeating: "]", count: depth)
+      let body = "{\"title\":\"T\",\"kind\":\(kind),\"labels\":[\"A\"],\"series\":[{\"label\":\"S\",\"values\":[1]}]}"
+      for tag in ["chart", "plot"] {
+        var document = AnswerDocument(options: options)
+        let change = try document.append("```\(tag)\n\(body)\n```\n")
+        if case .chart = document.snapshot.nodes[0].block { XCTAssertTrue(isChart, "\(tag) \(depth)") } else {
+          assertBlocks(document.snapshot.nodes.map(\.block), [.code(text: body, lang: tag)])
+          XCTAssertFalse(isChart, "\(tag) \(depth)")
+        }
+        var copy = AnswerSnapshot()
+        try copy.apply(AnswerChange(json: change.json()))
+        XCTAssertEqual(copy, document.snapshot)
+        XCTAssertEqual(try AnswerSnapshot(json: document.snapshot.json()), document.snapshot)
+      }
+    }
+    // A host can put such a chart into a node by itself. It is refused before it can break the JSON.
+    let kind = String(repeating: "[", count: 501) + "\"bar\"" + String(repeating: "]", count: 501)
+    let chart = try XCTUnwrap(parseAnswerChart("{\"title\":\"T\",\"kind\":\(kind),\"labels\":[\"A\"],\"series\":[{\"label\":\"S\",\"values\":[1]}]}"))
+    let node = AnswerNode(key: "0", settled: true, block: .chart(chart))
+    var snapshot = AnswerSnapshot()
+    XCTAssertThrowsError(try snapshot.apply(AnswerChange(from: 0, to: 1, ops: [.splice(at: 0, remove: 0, nodes: [node])])))
+    XCTAssertEqual(snapshot, AnswerSnapshot())
+    XCTAssertThrowsError(try AnswerSnapshot(revision: 1, finished: true, withheld: 0, nodes: [node]).json()) { error in
+      XCTAssertTrue((error as? AnswerDocumentError)?.message.hasSuffix("Correct the block that your app made.") ?? false)
+    }
+  }
+
   /// A list from a host has marks like every other list: one for each item, with the columns before the fence.
   func testListFromACustomFenceHasMarks() throws {
     let items = [[AnswerRun(text: "a")], [AnswerRun(text: "b")]]

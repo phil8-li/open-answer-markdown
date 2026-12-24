@@ -2,7 +2,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createAnswerDocument, parseAnswerDocument, readAnswerNodes } from "./dist/answer-document.js"
-import { createAnswerMarkdownStream, parseAnswerMarkdown, validateAnswerBlocks } from "./dist/index.js"
+import {
+  applyAnswerChange, createAnswerMarkdownStream, emptyAnswerSnapshot, parseAnswerChart, parseAnswerMarkdown, validateAnswerBlocks,
+} from "./dist/index.js"
 import { generateDocumentInputs } from "./scripts/generate-document-corpus.mjs"
 import { shownLength } from "./scripts/hold-oracle.mjs"
 
@@ -540,6 +542,19 @@ test("a change says only what the text added", () => {
   }
 })
 
+test("an open row is read again for small pieces, but the cost does not grow with the answer", () => {
+  const cost = (count, step) => {
+    const row = `| ${"cell text here | ".repeat(8)}\n`
+    const text = `|${" A |".repeat(8)}\n|${" -- |".repeat(8)}\n${row.repeat(count)}`
+    const document = createAnswerDocument()
+    for (let i = 0; i < text.length; i += step) document.append(text.slice(i, i + step))
+    const ratio = document.stats().parsed / text.length
+    assert.ok(ratio < (row.length / step) * 0.6 + 3, `${step}: ${ratio}`)
+    return ratio
+  }
+  for (const step of [1, 8, 64]) assert.ok(cost(400, step) < cost(100, step) * 1.1)
+})
+
 test("rows, items and nodes that did not change keep their object", () => {
   const document = createAnswerDocument()
   document.append("Intro\n\n| A | B |\n|--|--|\n" + "| 1 | 2 |\n".repeat(500))
@@ -629,6 +644,43 @@ test("a row of a table without outer pipes waits for its first pipe, and no bloc
   take(document.sync(table + "Note"))
   take(document.finish())
   assert.deepEqual(plain(document.snapshot().nodes[1].block), { type: "p", runs: [{ text: "Note" }] })
+})
+
+test("the receiver takes every block that a document makes: deep chart kinds, and host blocks with keys that have no value", () => {
+  const source = (depth) => `{"title":"T","kind":${"[".repeat(depth)}"bar"${"]".repeat(depth)},"labels":["A"],"series":[{"label":"S","values":[1]}]}`
+  const customFences = { plot: (body) => ({ type: "chart", ...JSON.parse(body) }) }
+  const received = (text, options) => {
+    const document = createAnswerDocument(options)
+    const change = document.append(text)
+    const view = applyAnswerChange(emptyAnswerSnapshot, change)
+    assert.deepEqual(plain(view), plain(document.snapshot()))
+    assert.deepEqual(applyAnswerChange(emptyAnswerSnapshot, plain(change)), plain(document.snapshot()))
+    return view.nodes[0].block
+  }
+  for (const [depth, type] of [[1, "chart"], [500, "chart"], [501, "code"], [513, "code"], [1000, "code"]]) {
+    assert.equal(received(`\`\`\`chart\n${source(depth)}\n\`\`\`\n`).type, type, `${depth}`)
+    const block = received(`\`\`\`plot\n${source(depth)}\n\`\`\`\n`, { customFences })
+    assert.equal(block.type, type, `fence parser, ${depth}`)
+    if (type === "code") assert.equal(block.text, source(depth))
+    // The functions of 0.1.0 have no such limit.
+    assert.equal(parseAnswerMarkdown(`\`\`\`chart\n${source(depth)}\n\`\`\``)[0].type, "chart")
+    assert.ok(validateAnswerBlocks([{ type: "chart", ...parseAnswerChart(source(depth)) }]).valid)
+  }
+
+  const none = undefined
+  const run = { text: "ok", extra: none, bold: none }
+  for (const block of [
+    { type: "p", runs: [run], extra: none }, { type: "quote", runs: [run] }, { type: "heading", level: 1, runs: [run] },
+    { type: "list", ordered: none, items: [[run]], extra: none }, { type: "table", header: [[run]], rows: [[[run]]] },
+    { type: "code", text: "x", lang: none, extra: none }, { type: "divider", extra: none },
+    { type: "options", prompt: none, options: [{ label: "a", prompt: "b", icon: none, extra: none }] },
+    { type: "insights", items: [{ label: "a", value: "b", action: { label: "x", href: "y", extra: none }, extra: none }] },
+    { type: "tools", items: [{ tool: "a", target: none, extra: none }] }, { type: "context", refs: ["a"], extra: none },
+    { type: "chart", title: "T", kind: "bar", labels: ["A"], series: [{ label: "S", values: [1], extra: none }] },
+  ]) {
+    assert.ok(validateAnswerBlocks([block]).valid)
+    assert.deepEqual(plain(received("```own\n```\n", { customFences: { own: () => block } })), plain(block))
+  }
 })
 
 test("every short string of formula and style markers gives the full grammar, one marker at a time", () => {

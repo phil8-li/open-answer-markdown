@@ -53,15 +53,16 @@ private func isWordByte(_ unit: UInt16) -> Bool {
 
 // MARK: - Structured fences
 
-/// The deepest `kind` array that Swift accepts. JavaScript has no such limit.
+/// The deepest `kind` array that `parseAnswerMarkdown` and `parseAnswerChart` accept. JavaScript has no such limit there.
+/// A document accepts `maxNodeKindDepth`.
 private let maxKindDepth = 512
 
-private func readChart(_ units: AnswerUnits, _ start: Int, _ end: Int) -> AnswerChart? {
+private func readChart(_ units: AnswerUnits, _ start: Int, _ end: Int, maxDepth: Int = maxKindDepth) -> AnswerChart? {
   guard let json = AnswerJSON(units, start, end), json.isObject(json.root) else { return nil }
   let fields = json.members(json.root, ["title", "kind", "labels", "series"])
   guard let title = json.string(fields[0]), isChartText(title) else { return nil }
   // JavaScript converts `[["bar"]]` to "bar", so the v1 grammar accepts it and keeps the arrays.
-  guard let kindAt = fields[1], let (inner, depth) = json.unwrap(kindAt, limit: maxKindDepth),
+  guard let kindAt = fields[1], let (inner, depth) = json.unwrap(kindAt, limit: maxDepth),
     let kind = json.string(inner), ["bar", "line", "area", "pie"].contains(kind)
   else { return nil }
   guard let labelsAt = fields[2], let labelPositions = json.elements(labelsAt, limit: 200), !labelPositions.isEmpty
@@ -1524,7 +1525,7 @@ struct BlockReader {
       guard fence.json.isComplete else { return nil }
       if fence.jsonBlock == nil {
         if fence.kind == .chart {
-          fence.jsonBlock = readChart(units, fence.body, bodyEnd).map { .chart($0) }
+          fence.jsonBlock = readChart(units, fence.body, bodyEnd, maxDepth: document ? maxNodeKindDepth : maxKindDepth).map { .chart($0) }
         } else if let read = readInsights(units, fence.body, bodyEnd), !read.items.isEmpty {
           fence.jsonBlock = .insights(read.items)
           fence.dropped = read.dropped
@@ -1689,6 +1690,7 @@ func isValid(_ block: AnswerBlock) -> Bool {
   case .context(let refs): return !refs.isEmpty
   case .chart(let chart):
     return ["bar", "line", "area", "pie"].contains(chart.kind) && isChartText(chart.title)
+      && chart.encodedKind.arrayDepth <= maxNodeKindDepth
       && (1...200).contains(chart.labels.count) && chart.labels.allSatisfy(isChartText)
       && (1...12).contains(chart.series.count) && (chart.kind != "pie" || chart.series.count == 1)
       && chart.series.allSatisfy { series in

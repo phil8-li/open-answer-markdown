@@ -216,6 +216,8 @@ for (const row of CHANGE_CASES) {
       }
       assert.ok(caught instanceof AnswerDocumentError, `Expected AnswerDocumentError for ${row.name}`)
       assert.equal(caught.code, row.error, `Wrong error code for ${row.name}: ${caught.message}`)
+      // The message says what the app can do.
+      assert.match(caught.message, row.error === "version" ? /\. Update this client, or ask the sender for blocks\.$/ : /[^.]\. Ask the sender for a snapshot\.$/)
       if (row.error === "gap") {
         assert.ok(
           caught.message.includes(String(current.revision)) &&
