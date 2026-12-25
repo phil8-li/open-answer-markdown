@@ -193,6 +193,9 @@ function verifyEveryCheckpoint(label, text, chunks, {
   checkDoc = true,
   checkStream = true,
   checkReceiver = true,
+  docOracle = (shownText, opts) => readAnswerNodes(shownText, false, opts),
+  streamOracle = (prefix, opts) => parseAnswerMarkdown(prefix, { streaming: true, ...opts }),
+  holdOracle = shownLength,
 } = {}) {
   const doc = checkDoc ? createAnswerDocument(options) : null
   const stream = checkStream ? createAnswerMarkdownStream({ streaming: true, ...options }) : null
@@ -212,9 +215,9 @@ function verifyEveryCheckpoint(label, text, chunks, {
 
     if (doc) {
       const snap = doc.snapshot()
-      const shown = shownLength(prefix)
+      const shown = holdOracle(prefix)
       assert.equal(doc.stats().held, prefix.length - shown, `${label}@${idx}: held mismatch for tail ${JSON.stringify(prefix.slice(-20))}`)
-      const expected = readAnswerNodes(prefix.slice(0, shown).toWellFormed(), false, options)
+      const expected = docOracle(prefix.slice(0, shown).toWellFormed(), options)
       assert.deepEqual(
         plain(snap.nodes),
         plain(expected.nodes),
@@ -224,7 +227,7 @@ function verifyEveryCheckpoint(label, text, chunks, {
       if (checkReceiver) assert.deepEqual(plain(view), plain(snap), `${label}@${idx}: receiver mismatch`)
     }
     if (streamUpdate) {
-      const expectedStream = parseAnswerMarkdown(prefix, { streaming: true, ...options })
+      const expectedStream = streamOracle(prefix, options)
       assert.deepEqual(
         plain(streamUpdate.blocks),
         plain(expectedStream),
@@ -738,12 +741,26 @@ test("negative controls: assertions catch mutated oracle, tampered receiver, and
   // Positive control: valid input passes.
   verifyEndState(`**${"a".repeat(600)}**`, fixedChunks(`**${"a".repeat(600)}**`, 17))
 
-  // Negative control 1: mutated oracle must fail assert.deepEqual.
+  // Negative control 1: corrupted oracles passed through verifyEveryCheckpoint must fail the harness itself.
   const text = `| a | b |\n| --- | --- |\n| 1 | ${"a".repeat(600)} |`
-  const expected = plain(parseAnswerMarkdown(text))
-  const corrupted = structuredClone(expected)
-  corrupted[0].rows[0][1][0].text += "!"
-  assert.throws(() => assert.deepEqual(expected, corrupted), { name: "AssertionError" })
+  assert.throws(() => verifyEveryCheckpoint("bad-stream-oracle", text, fixedChunks(text, 64), {
+    streamOracle: (prefix, opts) => {
+      const out = plain(parseAnswerMarkdown(prefix, { streaming: true, ...opts }))
+      if (out[0]?.type === "table") out[0].rows[0][1][0].text += "!"
+      return out
+    },
+  }), { name: "AssertionError" })
+  assert.throws(() => verifyEveryCheckpoint("bad-doc-oracle", text, fixedChunks(text, 64), {
+    docOracle: (shownText, opts) => {
+      const out = readAnswerNodes(shownText, false, opts)
+      const nodes = plain(out.nodes)
+      if (nodes[0]?.block?.type === "table") nodes[0].block.rows[0][1][0].text += "!"
+      return { ...out, nodes }
+    },
+  }), { name: "AssertionError" })
+  assert.throws(() => verifyEveryCheckpoint("bad-hold-oracle", text, fixedChunks(text, 64), {
+    holdOracle: (prefix) => Math.max(0, shownLength(prefix) - 1),
+  }), { name: "AssertionError" })
 
   // Negative control 2: tampered receiver snapshot must fail equality against sender snapshot.
   const doc = createAnswerDocument()
