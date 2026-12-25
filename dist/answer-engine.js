@@ -1160,7 +1160,7 @@ export function freezeBlock(block) {
 }
 /** Forget how the text of a final block grew. */
 export function closeBlock(block) {
-    const shared = block.type === "p" || block.type === "quote" || block.type === "code" ? knownParts(block) : undefined;
+    const shared = block.type === "p" || block.type === "quote" || block.type === "heading" || block.type === "code" ? knownParts(block) : undefined;
     if (shared)
         shared.leads = undefined;
 }
@@ -1381,7 +1381,9 @@ function growInline(state, add, math, streaming) {
         return { inline: { ...state, plain, back, source: grow(state.source, add, false) }, again: 0 };
     }
     // A bare '(' matters only after ']' or '\\'. A healed code run shows '[' literally.
-    const marker = open?.last.code ? /[`*\])\\$]/ : math ? /[`*[\])\\$]/ : /[`*[\])]/;
+    const marker = open?.last.code
+        ? (math ? /[`*\])\\$]/ : /[`*\])\\]/)
+        : (math ? /[`*[\])\\$]/ : /[`*[\])]/);
     if (reuse && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer) : !marker.test(add))) {
         open.text = grow(open.text, add);
         return { inline: { ...state, plain, back, open, source: grow(state.source, add, false) }, again: 0 };

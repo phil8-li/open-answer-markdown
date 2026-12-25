@@ -602,6 +602,13 @@ test("a hidden destination is complete each time a document finishes or a stream
 })
 
 test("a closer rewinds the provisional runs without changing unread snapshots", () => {
+  // Unlike a document, a v1 stream has no formula opener at a dollar sign.
+  const code = "`echo " + "$A ".repeat(2048)
+  const shell = createAnswerMarkdownStream({ streaming: true })
+  for (const unit of code) shell.append(unit)
+  assert.ok(shell.stats().reparsedChars < 160000)
+  assert.deepEqual(shell.append("`").blocks, parseAnswerMarkdown(code + "`", { streaming: true }))
+
   const lead = "Earlier `text` and **more**. ".repeat(24)
   for (const [head, repeated, last] of [
     [lead + "`", "a*a*", "`"], [lead + "[", "a*a*", "](url)"], [lead + "*", "`x` ", "*"],
