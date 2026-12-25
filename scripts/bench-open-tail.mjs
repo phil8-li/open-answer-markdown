@@ -1,6 +1,6 @@
 // Offline benchmark for open-tail incremental parsing.
 // Usage:
-//   node --expose-gc scripts/bench-open-tail.mjs [baselineDistIndexJs] [--rounds 5] [--warmups 2] [--out report.json] [--quick]
+//   node --expose-gc scripts/bench-open-tail.mjs [baselineDistIndexJs] [--current dist/index.js] [--rounds 5] [--warmups 2] [--out report.json] [--quick]
 //
 // Compares baseline vs current builds with interleaved AB/BA round ordering when a baseline is passed.
 // All AST equality checks, JSON wire-byte measurements, and per-step rewind diagnostics run outside timers.
@@ -10,27 +10,37 @@ import { basename, dirname, resolve } from "node:path"
 import { performance } from "node:perf_hooks"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
-import * as current from "../dist/index.js"
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    current: { type: "string" },
     rounds: { type: "string", default: "5" },
     warmups: { type: "string", default: "2" },
     out: { type: "string" },
     quick: { type: "boolean", default: false },
     "no-extra": { type: "boolean", default: false },
     "mem-length": { type: "string", default: "8192" },
+    "mem-sessions": { type: "string", default: "32" },
+    "mem-step": { type: "string", default: "64" },
   },
 })
 
+const currentArg = values.current
+const current = currentArg
+  ? await import(pathToFileURL(resolve(currentArg)))
+  : await import(new URL("../dist/index.js", import.meta.url))
 const baselineArg = positionals[0]
 const baseline = baselineArg ? await import(pathToFileURL(resolve(baselineArg))) : null
 const rounds = Number(values.rounds)
 const warmups = Number(values.warmups)
 const memLength = Number(values["mem-length"])
+const memSessions = Number(values["mem-sessions"])
+const memStep = Number(values["mem-step"])
 if (!Number.isInteger(rounds) || rounds < 1) throw new RangeError(`--rounds must be a positive integer (got ${values.rounds})`)
 if (!Number.isInteger(warmups) || warmups < 0) throw new RangeError(`--warmups must be a non-negative integer (got ${values.warmups})`)
+if (!Number.isInteger(memSessions) || memSessions < 1) throw new RangeError(`--mem-sessions must be a positive integer (got ${values["mem-sessions"]})`)
+if (!Number.isInteger(memStep) || memStep < 1) throw new RangeError(`--mem-step must be a positive integer (got ${values["mem-step"]})`)
 
 const SMALL = 512
 const CORE_SHAPES = ["table", "marker", "list", "link", "plain", "boldLabelLines"]
@@ -185,53 +195,79 @@ function summarizeTimes(times) {
   }
 }
 
-function measureRetained(api, kind, text, step = 1) {
+function expectedBlocks(api, kind, text, opts) {
+  return JSON.parse(JSON.stringify(
+    kind === "document"
+      ? api.answerSnapshotBlocks(api.parseAnswerDocument(text, opts))
+      : api.parseAnswerMarkdown(text, { streaming: true, ...opts }),
+  ))
+}
+
+function measureRetained(api, kind, text, step = memStep, sessions = memSessions) {
   if (!globalThis.gc) return null
   const chunks = makeChunks(text, step)
+  // Warm up JIT/ICs for this shape before taking the baseline heap snapshot.
+  const warm = kind === "document" ? api.createAnswerDocument() : api.createAnswerMarkdownStream({ streaming: true })
+  for (let i = 0; i < chunks.length; i++) warm.append(chunks[i])
   globalThis.gc()
   globalThis.gc()
   const before = process.memoryUsage()
-  let holder
-  if (kind === "document") {
-    const doc = api.createAnswerDocument()
-    for (let i = 0; i < chunks.length; i++) doc.append(chunks[i])
-    holder = doc
-  } else {
-    const stream = api.createAnswerMarkdownStream({ streaming: true })
-    for (let i = 0; i < chunks.length; i++) stream.append(chunks[i])
-    holder = stream
+  const holders = new Array(sessions)
+  for (let s = 0; s < sessions; s++) {
+    if (kind === "document") {
+      const doc = api.createAnswerDocument()
+      for (let i = 0; i < chunks.length; i++) doc.append(chunks[i])
+      holders[s] = doc
+    } else {
+      const stream = api.createAnswerMarkdownStream({ streaming: true })
+      for (let i = 0; i < chunks.length; i++) stream.append(chunks[i])
+      holders[s] = stream
+    }
   }
   globalThis.gc()
   globalThis.gc()
   const after = process.memoryUsage()
-  // Touch holder after GC so it cannot be collected early.
-  const keepChars = kind === "document" ? holder.stats().chars : holder.stats().totalChars
-  assert.equal(keepChars, text.length)
+  // Touch every holder after GC so none can be collected early.
+  let totalKeep = 0
+  for (let s = 0; s < sessions; s++) {
+    totalKeep += kind === "document" ? holders[s].stats().chars : holders[s].stats().totalChars
+  }
+  assert.equal(totalKeep, text.length * sessions)
+  const retainedHeapBytes = after.heapUsed - before.heapUsed
   return {
     length: text.length,
     step,
+    sessions,
     rssBytes: after.rss,
     rssDeltaBytes: after.rss - before.rss,
     heapUsedBeforeBytes: before.heapUsed,
     heapUsedAfterBytes: after.heapUsed,
-    retainedHeapBytes: after.heapUsed - before.heapUsed,
+    retainedHeapBytes,
+    perSessionRetainedBytes: Math.round(retainedHeapBytes / sessions),
   }
 }
 
-const baselineLabel = baselineArg ? `${basename(dirname(resolve(baselineArg)))}/${basename(baselineArg)}` : null
+const shortLabel = (p) => `${basename(dirname(resolve(p)))}/${basename(p)}`
+const baselineLabel = baselineArg ? shortLabel(baselineArg) : null
+const currentLabel = currentArg ? shortLabel(currentArg) : "dist/index.js"
 const meta = {
   node: process.version,
   platform: process.platform,
   arch: process.arch,
   gcExposed: typeof globalThis.gc === "function",
+  current: currentLabel,
   baseline: baselineLabel,
   interleavedOrder: baseline ? "AB/BA alternating across rounds" : "single",
+  p95Method: "nearest-rank (equals max when n < 20)",
+  invalidationNote: "statsInvalidations reads public stats.rewrites (document) or stats.invalidations (stream); rewindStepsAfterSmall infers large-work steps past SMALL+64 outside timers",
   warmups,
   rounds,
   scaleLengths: SCALE_LENGTHS,
   probeLengths: PROBE_LENGTHS,
   probeSteps: PROBE_STEPS,
   memoryLength: memLength,
+  memorySessions: memSessions,
+  memoryStep: memStep,
   timestamp: new Date().toISOString(),
 }
 
@@ -245,11 +281,7 @@ for (const shape of CORE_SHAPES) {
         const text = makeSource(shape, n)
         const chunks = makeChunks(text, 1)
         const opts = optionsOf(acceptReference)
-        const expected = JSON.parse(JSON.stringify(
-          kind === "document"
-            ? current.parseAnswerMarkdown(text, opts)
-            : current.parseAnswerMarkdown(text, { streaming: true, ...opts }),
-        ))
+        const expected = expectedBlocks(current, kind, text, opts)
         // Deterministic work + AST check + wire bytes + rewind diagnostic outside timing loops.
         const curInspect = inspectRun(current, kind, text, chunks, 1, acceptReference, expected, {
           measureWire: !acceptReference,
@@ -340,8 +372,8 @@ for (const shape of probeShapes) {
       const refVariants = CORE_SHAPES.includes(shape) ? [false, true] : [false]
       for (const acceptReference of refVariants) {
         const opts = optionsOf(acceptReference)
-        const expDoc = JSON.parse(JSON.stringify(current.parseAnswerMarkdown(text, opts)))
-        const expStream = JSON.parse(JSON.stringify(current.parseAnswerMarkdown(text, { streaming: true, ...opts })))
+        const expDoc = expectedBlocks(current, "document", text, opts)
+        const expStream = expectedBlocks(current, "stream", text, opts)
         const curDoc = inspectRun(current, "document", text, chunks, step, acceptReference, expDoc)
         const curStream = inspectRun(current, "stream", text, chunks, step, acceptReference, expStream)
         const baseDoc = baseline ? inspectRun(baseline, "document", text, chunks, step, acceptReference, expDoc) : null
@@ -366,17 +398,27 @@ for (const shape of probeShapes) {
 const memory = []
 if (globalThis.gc) {
   for (const kind of ["document", "stream"]) {
-    const curPlain = measureRetained(current, kind, makeSource("plain", memLength), 1)
-    const basePlain = baseline ? measureRetained(baseline, kind, makeSource("plain", memLength), 1) : null
+    const curPlain = measureRetained(current, kind, makeSource("plain", memLength))
+    const basePlain = baseline ? measureRetained(baseline, kind, makeSource("plain", memLength)) : null
     for (const shape of CORE_SHAPES) {
       const text = makeSource(shape, memLength)
-      const curMem = shape === "plain" ? curPlain : measureRetained(current, kind, text, 1)
-      const baseMem = baseline ? (shape === "plain" ? basePlain : measureRetained(baseline, kind, text, 1)) : null
+      const curMem = shape === "plain" ? curPlain : measureRetained(current, kind, text)
+      const baseMem = baseline ? (shape === "plain" ? basePlain : measureRetained(baseline, kind, text)) : null
       const entry = {
         shape,
         kind,
-        current: { ...curMem, extraRetainedVsPlainBytes: curMem.retainedHeapBytes - curPlain.retainedHeapBytes },
-        baseline: baseMem ? { ...baseMem, extraRetainedVsPlainBytes: baseMem.retainedHeapBytes - basePlain.retainedHeapBytes } : null,
+        current: {
+          ...curMem,
+          extraRetainedVsPlainBytes: curMem.retainedHeapBytes - curPlain.retainedHeapBytes,
+          extraRetainedVsPlainPerSessionBytes: curMem.perSessionRetainedBytes - curPlain.perSessionRetainedBytes,
+        },
+        baseline: baseMem
+          ? {
+              ...baseMem,
+              extraRetainedVsPlainBytes: baseMem.retainedHeapBytes - basePlain.retainedHeapBytes,
+              extraRetainedVsPlainPerSessionBytes: baseMem.perSessionRetainedBytes - basePlain.perSessionRetainedBytes,
+            }
+          : null,
       }
       memory.push(entry)
       console.log(JSON.stringify({
@@ -384,10 +426,13 @@ if (globalThis.gc) {
         shape,
         kind,
         n: memLength,
+        sessions: memSessions,
+        step: memStep,
+        perSessionRetainedBytes: entry.current.perSessionRetainedBytes,
+        extraVsPlainPerSessionBytes: entry.current.extraRetainedVsPlainPerSessionBytes,
         retainedHeapBytes: entry.current.retainedHeapBytes,
-        extraVsPlainBytes: entry.current.extraRetainedVsPlainBytes,
         rssBytes: entry.current.rssBytes,
-        baseRetainedHeapBytes: entry.baseline?.retainedHeapBytes ?? null,
+        basePerSessionRetainedBytes: entry.baseline?.perSessionRetainedBytes ?? null,
       }))
     }
   }

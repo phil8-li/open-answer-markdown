@@ -674,6 +674,25 @@ test("adversarial edits: mid-stream prefix edits and tail-line edits via sync() 
       `${label}: reopen doc mismatch`,
     )
   }
+  // Regression for hidden-destination finish() -> sync(extend) -> finish() (and streaming toggle).
+  for (const lead of [
+    `${"word ".repeat(110)}[a](https://example.com/${"path/".repeat(12)}`,
+    `[x](${"a".repeat(508)}`,
+  ]) {
+    const doc = createAnswerDocument()
+    let view = emptyAnswerSnapshot
+    const take = (ch) => { view = applyAnswerChange(view, JSON.parse(JSON.stringify(ch))) }
+    take(doc.sync(lead))
+    take(doc.finish())
+    take(doc.sync(`${lead}rl`))
+    take(doc.finish())
+    assert.deepEqual(plain(view), plain(doc.snapshot()), "hidden-dest double-finish receiver mismatch")
+    assert.deepEqual(
+      plain(doc.snapshot().nodes).map(({ key, ...rest }) => rest),
+      plain(parseAnswerDocument(`${lead}rl`).nodes).map(({ key, ...rest }) => rest),
+      "hidden-dest double-finish doc mismatch",
+    )
+  }
 })
 
 test("lazy unread snapshots remain immutable across bold-line, table-row, list-item, and inline rewinds", () => {
