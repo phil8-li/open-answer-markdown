@@ -5,7 +5,7 @@
 - **Canonical website:** https://phil8-li.github.io/open-answer-markdown/
 - **LLM index:** https://phil8-li.github.io/open-answer-markdown/llms.txt
 - **Source repository (MIT):** https://github.com/phil8-li/open-answer-markdown
-- **Last updated:** 2026-12-24
+- **Last updated:** 2026-12-25
 
 ---
 
@@ -58,7 +58,7 @@ On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 ne
 
 ## Test coverage
 
-139 shared fixtures, 471 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
+139 shared fixtures, 496 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
 
 ## Get started from source
 
@@ -168,7 +168,7 @@ npm run test:integration
 node example.mjs && node example-document.mjs
 ```
 
-The tests build the package first. Expect 471 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
+The tests build the package first. Expect 496 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
 
 Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md) before an edit.
 

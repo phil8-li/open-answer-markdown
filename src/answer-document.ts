@@ -26,7 +26,7 @@ export type AnswerDocumentStats = {
   held: number
   nodes: number
   settled: number
-  /** Units that the parser has read in total. More than `chars` for small pieces, because an open row or item is read again. */
+  /** Units that the parser has read in total. Small pieces still exceed `chars` during short-prefix warmup or syntax rewinds. */
   parsed: number
   /** Calls of `sync` with a text that did not start with the text before. */
   rewrites: number
