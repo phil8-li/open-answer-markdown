@@ -181,6 +181,16 @@ input[type=checkbox] { width: 24px; height: 24px; flex: none; }
 .path-cmd { min-height: 96px; width: 100%; display: flex; align-items: start; background: var(--bg); border-radius: var(--radius-control); padding: 14px 10px 14px 14px; gap: 6px; margin-top: auto; }
 .path-cmd code { word-break: keep-all; flex: 1; min-width: 0; }
 .path-cmd code::before { content: '$ '; color: var(--accent-text); }
+.compat-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--surface); }
+.compat-table { width: 100%; min-width: 40rem; border-collapse: collapse; font-size: .9375rem; }
+.compat-table :is(th, td) { padding: 14px 18px; text-align: left; vertical-align: top; color: var(--text-2); }
+.compat-table thead th { background: var(--bg); color: var(--text); font-weight: 600; border-bottom: 1px solid var(--line); }
+.compat-table tbody th { color: var(--text); font-weight: 550; white-space: nowrap; }
+.compat-table tbody tr + tr { border-top: 1px solid var(--line); }
+.limits-grid { display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 22px; }
+.limits-list { margin: 4px 0 0; padding-left: 1.25rem; display: grid; gap: 10px; color: var(--text-2); font-size: .9375rem; }
+.limits-list strong { color: var(--text); font-weight: 600; }
+.doc-links { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: .9375rem; }
 [data-copy] { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: var(--accent-text); }
 .ways { list-style: none; padding: 0; margin-bottom: 0; counter-reset: way; grid-template-columns: repeat(3,minmax(0,1fr)); }
 .ways a { text-decoration: none; color: inherit; height: 100%; }
@@ -258,7 +268,7 @@ summary { width: fit-content; cursor: pointer; min-height: 26px; }
   .nav .nav-link { display: none; }
 }
 @media (max-width:860px) {
-  .ways,.paths,.bench { grid-template-columns: 1fr; }
+  .ways,.paths,.bench,.limits-grid { grid-template-columns: 1fr; }
   #preview .source { font-size: .75rem; }
   .footer-band .wrap { grid-template-columns: 1fr; }
   .cols { grid-column: 1; }

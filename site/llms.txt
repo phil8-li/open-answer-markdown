@@ -1,8 +1,8 @@
 # Open Answer Markdown
 
-> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+> Open Answer Markdown v0.2.0 by Phil Li (Haoyang Li, phil8-li) is an open-source, MIT-licensed parser (active 0.x release) that turns streaming Markdown into typed blocks in TypeScript and Swift.
 
-139 shared fixtures, 471 Node tests, 1000 generated cases and 0 runtime dependencies. Both languages keep finished blocks and report small changes. Each block has a stable key and a flag that says when it is final. A receiver without a parser can apply the changes. The host renders the blocks.
+v0.2.0 · 139 shared fixtures, 471 Node tests, 1000 generated cases and 0 runtime dependencies. Both languages keep finished blocks and report small changes. Each block has a stable key and a flag that says when it is final. A receiver without a parser can apply the changes. The host renders the blocks.
 
 ## Start here
 
@@ -14,8 +14,16 @@
 
 ## Install
 
+Pinned GitHub tarball (`v0.2.0`, not on the npm registry):
+
 ```sh
 npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/47752560b1ccd49701c1761991af61193b116483
+```
+
+SwiftPM (`Package.swift`, product `AnswerMarkdown`):
+
+```swift
+.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "47752560b1ccd49701c1761991af61193b116483")
 ```
 
 ## Source checkout
@@ -31,6 +39,7 @@ Use Node.js 22+ and npm for TypeScript. For Swift 6 run `swift test` instead of 
 
 ## Project references
 
+- [Author website (Phil Li)](https://www.haoyangli.com)
 - [Overview and quick start](https://github.com/phil8-li/open-answer-markdown#readme)
 - [Examples](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md)
 - [API](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md)

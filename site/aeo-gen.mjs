@@ -5,8 +5,10 @@ import entity from './entity.json' with { type: 'json' }
 import pkg from '../package.json' with { type: 'json' }
 import { installPin } from './set-install-pin.mjs'
 
-const { name, owner, url, codeRepository: repo, updatedDate, facts, comparison: compare } = entity
+const { name, version, owner, url, codeRepository: repo, updatedDate, facts, comparison: compare } = entity
+if (version !== pkg.version) throw new Error(`Version mismatch: entity.json (${version}) !== package.json (${pkg.version})`)
 const source = `${repo}/blob/main/`
+const spdxLicense = 'https://opensource.org/licenses/MIT'
 const image = `${url}og.jpg`
 const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const file = path => new URL(path, import.meta.url)
@@ -17,25 +19,47 @@ function metadata(comparison = false) {
   const { title, description } = comparison ? compare : entity
   const canonical = comparison ? `${url}compare/` : url
   const ref = id => ({ '@id': `${url}#${id}` })
+  const breadcrumbId = { '@id': `${canonical}#breadcrumb` }
   const graph = [
-    { '@type': 'Person', ...ref('author'), ...owner },
+    {
+      '@type': 'Person', ...ref('author'), name: owner.name, alternateName: owner.alternateName,
+      url: owner.url, sameAs: owner.sameAs,
+    },
     { '@type': 'WebSite', ...ref('site'), name, url, publisher: ref('author'), inLanguage: 'en' },
     {
       '@type': 'SoftwareSourceCode', ...ref('parser'), name, url, codeRepository: repo,
-      description: entity.description, author: ref('author'), license: `${source}LICENSE`,
+      description: entity.description, author: ref('author'), license: spdxLicense,
       programmingLanguage: ['TypeScript', 'Swift'], version: pkg.version, image,
     },
     {
+      '@type': 'SoftwareApplication', ...ref('app'), name, url,
+      description: entity.description, author: ref('author'),
+      applicationCategory: 'DeveloperApplication', operatingSystem: 'Browser (ES modules), Node.js 22+, iOS 16+, macOS 13+',
+      softwareVersion: pkg.version, license: spdxLicense, isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, downloadUrl: repo, image,
+    },
+    {
       '@type': 'WebPage', '@id': `${canonical}#page`, url: canonical, name: title, description,
-      about: ref('parser'), isPartOf: ref('site'), inLanguage: 'en', dateModified: updatedDate,
+      about: [ref('parser'), ref('app')], isPartOf: ref('site'), author: ref('author'), inLanguage: 'en',
+      dateModified: updatedDate, image,
+      ...(comparison ? { breadcrumb: breadcrumbId } : {}),
     },
   ]
-  if (comparison) graph.push({
-    '@type': 'FAQPage', '@id': `${canonical}#faq`, isPartOf: { '@id': `${canonical}#page` },
-    mainEntity: compare.faq.map(([question, answer]) => ({
-      '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer },
-    })),
-  })
+  if (comparison) {
+    graph.push({
+      '@type': 'BreadcrumbList', ...breadcrumbId,
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name, item: url },
+        { '@type': 'ListItem', position: 2, name: 'Compare', item: canonical },
+      ],
+    })
+    graph.push({
+      '@type': 'FAQPage', '@id': `${canonical}#faq`, isPartOf: { '@id': `${canonical}#page` },
+      mainEntity: compare.faq.map(([question, answer]) => ({
+        '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer },
+      })),
+    })
+  }
   const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }, null, 2).replaceAll('<', '\\u003c')
   return `${start}\n  <script type="application/ld+json">\n${json}\n  </script>\n  ${end}`
 }
@@ -49,13 +73,16 @@ function homeHTML() {
   return html.slice(0, a) + metadata() + html.slice(b + end.length)
 }
 
-const summary = `${name} by ${owner.name} (${owner.alternateName}) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.`
-const coverage = `${facts.fixtures} shared fixtures, ${facts.tests} Node tests, ${facts.corpus} generated cases and ${facts.dependencies} runtime dependencies.`
+const summary = `${name} v${version} by ${owner.name} (${owner.alternateName}, ${owner.handle}) is an open-source, MIT-licensed parser (active 0.x release) that turns streaming Markdown into typed blocks in TypeScript and Swift.`
+const coverage = `v${version} · ${facts.fixtures} shared fixtures, ${facts.tests} Node tests, ${facts.corpus} generated cases and ${facts.dependencies} runtime dependencies.`
 const clone = `git clone ${repo}.git\ncd open-answer-markdown`
 const test = `npm ci\nnpm run typecheck && npm test`
 const boundary = 'Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.'
-const install = `npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/${installPin()}`
-const docs = `- [Overview and quick start](${repo}#readme)
+const pin = installPin()
+const install = `npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/${pin}`
+const swiftInstall = `.package(url: "${repo}.git", revision: "${pin}")`
+const docs = `- [Author website (${owner.name})](${owner.url})
+- [Overview and quick start](${repo}#readme)
 - [Examples](${source}docs/EXAMPLES.md)
 - [API](${source}docs/API.md)
 - [Syntax](${source}docs/SYNTAX.md)
@@ -114,6 +141,12 @@ The playground shows the API that returns only blocks. Its streaming mode closes
 
 ${boundary}
 
+## Compatibility and limitations
+
+- **Version & maturity:** \`v${version}\` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply \`v: 1\` changes).
+- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (59/59 Swift tests; Swift 6.1 in CI at commit \`e55dddd\`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
+- **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
+
 ## What does a full reparse cost?
 
 The [browser benchmark](${url}#performance) compares incremental append with full reparsing over the same 200 chunks, checks the final blocks and excludes rendering.
@@ -150,7 +183,7 @@ const setup = `# ${name} setup for developers and coding agents
 
 ## 1. Install
 
-For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub:
+For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub (\`v${version}\`):
 
 \`\`\`sh
 ${install}
@@ -159,7 +192,7 @@ ${install}
 For Swift 6, iOS 16 or macOS 13, add the same commit to \`Package.swift\`, and the product \`AnswerMarkdown\` to your target:
 
 \`\`\`swift
-.package(url: "${repo}.git", revision: "${installPin()}")
+${swiftInstall}
 \`\`\`
 
 ## 2. Follow an answer
@@ -248,8 +281,16 @@ ${coverage} Both languages keep finished blocks and report small changes. Each b
 
 ## Install
 
+Pinned GitHub tarball (\`v${version}\`, not on the npm registry):
+
 \`\`\`sh
 ${install}
+\`\`\`
+
+SwiftPM (\`Package.swift\`, product \`AnswerMarkdown\`):
+
+\`\`\`swift
+${swiftInstall}
 \`\`\`
 
 ## Source checkout
@@ -300,10 +341,13 @@ function comparisonHTML() {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>${title}</title>
   <meta name="description" content="${description}">
+  <meta name="robots" content="index,follow,max-image-preview:large">
   <link rel="canonical" href="${url}compare/">
   <link rel="alternate" type="text/markdown" href="./index.md">
+  <link rel="alternate" type="text/plain" href="../llms.txt" title="Agent index">
   <link rel="icon" href="../favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <meta property="og:type" content="website">
@@ -394,7 +438,7 @@ ${compare.fit.map(([heading, body]) => `    <section><h2>${escape(heading)}</h2>
 ${compare.faq.map(([question, answer]) => `    <article><h3>${escape(question)}</h3><p>${escape(answer)}</p></article>`).join('\n')}
   </section>
   <div class="next"><a class="btn btn-primary" href="../#demo">Try the playground</a><a class="btn btn-secondary" href="${source}Tests/AnswerMarkdownTests/cases.json">Read shared fixtures</a></div>
-  <nav aria-label="References"><a href="./index.md">Comparison in Markdown</a><a href="../index.md">Overview</a><a href="../llms.txt">LLM index</a><a href="${source}schema/answer-blocks.v1.json">Schema v1</a><a href="${source}LICENSE">MIT · ${escape(owner.name)}</a></nav>
+  <nav aria-label="References"><a href="./index.md">Comparison in Markdown</a><a href="../index.md">Overview</a><a href="../llms.txt">LLM index</a><a href="${source}schema/answer-blocks.v1.json">Schema v1</a><a href="${owner.url}">${escape(owner.name)} (${escape(owner.alternateName)})</a><a href="${source}LICENSE">MIT</a></nav>
 </main>
 <script type="module">const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
 </body>
@@ -408,6 +452,8 @@ const llmsFull = `# ${name} — Complete Documentation
 
 - **Canonical website:** ${url}
 - **LLM index:** ${url}llms.txt
+- **Package:** \`${pkg.name}\` v${version} (${pkg.license})
+- **Author:** ${owner.name} (${owner.alternateName}) — ${owner.url}
 - **Source repository (MIT):** ${repo}
 - **Last updated:** ${updatedDate}
 

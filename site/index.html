@@ -5,11 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Open Answer Markdown — Streaming parser for TypeScript and Swift</title>
   <meta name="description" content="Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
   <link rel="canonical" href="https://phil8-li.github.io/open-answer-markdown/">
   <link rel="alternate" type="text/markdown" href="./index.md">
+  <link rel="alternate" type="text/plain" href="./llms.txt" title="Agent index">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Open Answer Markdown">
   <meta property="og:title" content="Open Answer Markdown — Streaming parser for TypeScript and Swift">
   <meta property="og:description" content="Watch a Markdown stream turn into typed blocks. Scrub through partial links, charts and incremental patches.">
   <meta property="og:url" content="https://phil8-li.github.io/open-answer-markdown/">
@@ -21,6 +24,7 @@
   <meta name="twitter:title" content="Open Answer Markdown">
   <meta name="twitter:description" content="Parse streaming Markdown into typed blocks in TypeScript and Swift.">
   <meta name="twitter:image" content="https://phil8-li.github.io/open-answer-markdown/og.jpg">
+  <meta name="twitter:image:alt" content="A Markdown report beside its parsed chart in Open Answer Markdown">
   <link rel="preload" href="./fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/InterVariable-latin.woff2" as="font" type="font/woff2" crossorigin>
   <script>
@@ -40,9 +44,13 @@
     {
       "@type": "Person",
       "@id": "https://phil8-li.github.io/open-answer-markdown/#author",
-      "name": "Haoyang (Phil) Li",
-      "alternateName": "phil8-li",
-      "url": "https://github.com/phil8-li"
+      "name": "Phil Li",
+      "alternateName": "Haoyang Li",
+      "url": "https://www.haoyangli.com",
+      "sameAs": [
+        "https://github.com/phil8-li",
+        "https://www.linkedin.com/in/haoyang-li/"
+      ]
     },
     {
       "@type": "WebSite",
@@ -64,7 +72,7 @@
       "author": {
         "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
       },
-      "license": "https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE",
+      "license": "https://opensource.org/licenses/MIT",
       "programmingLanguage": [
         "TypeScript",
         "Swift"
@@ -73,19 +81,50 @@
       "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg"
     },
     {
+      "@type": "SoftwareApplication",
+      "@id": "https://phil8-li.github.io/open-answer-markdown/#app",
+      "name": "Open Answer Markdown",
+      "url": "https://phil8-li.github.io/open-answer-markdown/",
+      "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.",
+      "author": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
+      },
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Browser (ES modules), Node.js 22+, iOS 16+, macOS 13+",
+      "softwareVersion": "0.2.0",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "downloadUrl": "https://github.com/phil8-li/open-answer-markdown",
+      "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg"
+    },
+    {
       "@type": "WebPage",
       "@id": "https://phil8-li.github.io/open-answer-markdown/#page",
       "url": "https://phil8-li.github.io/open-answer-markdown/",
       "name": "Open Answer Markdown — Streaming parser for TypeScript and Swift",
       "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.",
-      "about": {
-        "@id": "https://phil8-li.github.io/open-answer-markdown/#parser"
-      },
+      "about": [
+        {
+          "@id": "https://phil8-li.github.io/open-answer-markdown/#parser"
+        },
+        {
+          "@id": "https://phil8-li.github.io/open-answer-markdown/#app"
+        }
+      ],
       "isPartOf": {
         "@id": "https://phil8-li.github.io/open-answer-markdown/#site"
       },
+      "author": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
+      },
       "inLanguage": "en",
-      "dateModified": "2026-12-24"
+      "dateModified": "2026-12-25",
+      "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg"
     }
   ]
 }
@@ -117,7 +156,7 @@
         <p class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>Open Answer Markdown</p>
         <h1 id="hero-title" tabindex="-1">Stream Markdown into typed blocks</h1>
         <p class="subtitle">Parse partial answers in TypeScript and Swift, from the first unfinished link to the last table or chart.</p>
-        <p class="visually-hidden">Open Answer Markdown is an open-source MIT-licensed parser by Haoyang (Phil) Li (phil8-li).</p>
+        <p class="visually-hidden">Open Answer Markdown v0.2.0 is an open-source MIT-licensed parser by Phil Li (Haoyang Li, phil8-li).</p>
         <div class="actions"><a class="btn btn-primary" href="#demo">Try the playground <svg aria-hidden="true"><use href="#arrow"/></svg></a><a class="btn btn-secondary" href="https://github.com/phil8-li/open-answer-markdown"><svg aria-hidden="true"><use href="#repo"/></svg>GitHub</a></div>
       </div>
       <div class="frame hero-frame" data-act="2">
@@ -165,6 +204,45 @@ Loans reached **860** in June.</pre></div>
   <section class="wrap section" id="facts" aria-label="Verified parser coverage">
     <dl class="facts"><div><dt>139</dt><dd>Shared fixtures</dd></div><div><dt>471</dt><dd>Node tests</dd></div><div><dt>1000</dt><dd>Generated cases</dd></div><div><dt>0</dt><dd>Runtime dependencies</dd></div></dl>
   </section>
+  <section class="wrap section" id="compatibility" aria-labelledby="compat-title">
+    <div class="section-head"><h2 id="compat-title">Compatibility and honest limits</h2>
+      <p>Test results for v0.2.0 (active 0.x release; block schema v1 and 0.1.0 APIs remain compatible), from <a href="https://github.com/phil8-li/open-answer-markdown/blob/main/docs/COMPATIBILITY.md">docs/COMPATIBILITY.md</a>. Page updated 2026-12-25.</p></div>
+    <div class="compat-wrap" tabindex="0" role="region" aria-labelledby="compat-title">
+      <table class="compat-table">
+        <thead><tr><th scope="col">Environment</th><th scope="col">Status</th><th scope="col">What was tested</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Node.js 22, 24, 26</th><td>Tested</td><td>Clean clone, build, 471 Node tests, examples, and packed archive (ESM + Node <code>require()</code>)</td></tr>
+          <tr><th scope="row">TypeScript 5.9 &amp; esbuild</th><td>Tested</td><td><code>strict</code> + <code>NodeNext</code> consumer builds; tree-shaking omits parser when only receiver is imported</td></tr>
+          <tr><th scope="row">Chrome 160 / Chromium 153</th><td>Tested</td><td>Interactive playground demos and keyed DOM updates</td></tr>
+          <tr><th scope="row">Swift 6.1 and 6.4 (macOS)</th><td>Tested</td><td>59/59 Swift tests pass (6.1 in CI at commit <code>e55dddd</code>, 6.4 locally); 0 diffs across 12,000 generated block docs and 10,000 incremental docs vs TS</td></tr>
+          <tr><th scope="row">Not verified / unmeasured</th><td>Untested</td><td>Safari, Firefox, Swift on Linux, and physical iPhone runtime (speed, memory, energy; iOS 16 type-checked via Catalyst only)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="limits-grid">
+      <article class="card">
+        <h3>Scope and limitations</h3>
+        <ul class="limits-list">
+          <li><strong>Markdown subset, not full CommonMark:</strong> Supports headings, lists, tables, quotes, code, formulas, and structured fences (charts, options, insights, tools, context).</li>
+          <li><strong>Data only, no HTML rendering:</strong> Returns typed blocks for your own views; does not draw charts, store answers, or manage transport.</li>
+          <li><strong>Host owns trust and safety:</strong> Treat every block as untrusted; allowlist URL schemes, authorize document references, and never execute <code>tools</code> or <code>options</code>.</li>
+          <li><strong>Open-line re-scan and bounds:</strong> Default max document is 16,777,216 UTF-16 units; an unclosed open line in a table or list re-scans on each chunk.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Documentation and maturity</h3>
+        <p><strong>v0.2.0 (active 0.x):</strong> TypeScript and Swift emit matching block types with one documented parser difference (lone surrogates in <code>chart</code> JSON), plus compatible keys and <code>v: 1</code> changes. Note that 0.2.0 changes the code-fence closing rule from 0.1.0.</p>
+        <ul class="doc-links">
+          <li><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md">API reference</a></li>
+          <li><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/docs/SYNTAX.md">Syntax</a></li>
+          <li><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/docs/COMPATIBILITY.md">Compatibility</a></li>
+          <li><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/docs/LIMITS.md">Limits &amp; errors</a></li>
+          <li><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/docs/MIGRATION.md">Migration</a></li>
+          <li><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md">Performance</a></li>
+        </ul>
+      </article>
+    </div>
+  </section>
   <section id="start" class="wrap section" aria-labelledby="start-title">
     <div class="section-head"><h2 id="start-title">Get started from source</h2><p>Clone the repository, then run the checks for your language from the project root.</p></div>
     <div class="paths">
@@ -206,10 +284,10 @@ npm run typecheck &amp;&amp; npm test</code><button data-copy aria-label="Copy t
     <div class="lead"><p class="promise">Keep the answer in sync.</p><p>Parse each update as it arrives.</p><div class="actions"><a class="btn btn-primary" href="#start">Get started</a><a class="btn btn-secondary" href="https://github.com/phil8-li/open-answer-markdown"><svg aria-hidden="true"><use href="#repo"/></svg>GitHub</a></div></div>
     <nav class="cols" aria-label="Footer">
       <div><strong>Use it</strong><a href="#demo">Playground</a><a href="./compare/">Compare</a><a href="./setup.md">Setup guide</a><a href="./index.md">Markdown</a><a href="./llms.txt">llms.txt</a></div>
-      <div><strong>Project</strong><a href="https://github.com/phil8-li/open-answer-markdown">GitHub</a><a href="https://github.com/phil8-li/open-illustration">Illustration</a><a href="https://github.com/phil8-li/open-icon-library">Icon Library</a><a href="https://github.com/phil8-li/open-design-system">Design System</a><a href="https://github.com/phil8-li/open-note-editor">Note Editor</a></div>
+      <div><strong>Project</strong><a href="https://github.com/phil8-li/open-answer-markdown">GitHub</a><a href="https://phil8-li.github.io/open-illustration/">Illustration</a><a href="https://phil8-li.github.io/open-icon-library/">Icon Library</a><a href="https://phil8-li.github.io/open-design-system/">Design System</a><a href="https://phil8-li.github.io/open-note-editor/">Note Editor</a></div>
       <div><strong>Help</strong><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://github.com/phil8-li/open-answer-markdown/issues">Issues</a><a href="#performance">Benchmark</a><a href="#facts">Test coverage</a><a href="#top">Back to top ↑</a></div>
     </nav>
-    <details class="footer-notices"><summary>Licenses &amp; notices</summary>Parser and site: <a href="./LICENSE">MIT, Haoyang Li</a>. Fonts: <a href="./fonts/LICENSE-OFL.txt">Instrument Sans</a> and <a href="./fonts/LICENSE-Inter.txt">Inter</a>, SIL OFL 1.1.</details>
+    <details class="footer-notices"><summary>Licenses &amp; notices</summary>Parser and site: <a href="./LICENSE">MIT</a>, <a href="https://www.haoyangli.com">Phil Li (Haoyang Li)</a>. Fonts: <a href="./fonts/LICENSE-OFL.txt">Instrument Sans</a> and <a href="./fonts/LICENSE-Inter.txt">Inter</a>, SIL OFL 1.1.</details>
   </div></div>
 </footer>
 <div id="failure" hidden role="alert">The live example could not load. <button class="btn btn-secondary" onclick="location.reload()">Retry</button> <a href="./index.md">Read the guide</a></div>

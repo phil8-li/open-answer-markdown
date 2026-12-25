@@ -38,10 +38,13 @@ for (const file of files) {
   for (const [,attr,href] of raw.matchAll(/\s(href|src)="([^"]+)"/g)) {
     const url = new URL(href, base + file)
     if (url.origin !== new URL(base).origin) {
-      assert(attr === 'href' && url.origin === 'https://github.com', href)
+      assert(attr === 'href' && ['https://github.com', 'https://www.haoyangli.com'].includes(url.origin), href)
       continue
     }
-    assert(url.href.startsWith(base), href)
+    if (!url.href.startsWith(base)) {
+      assert(attr === 'href' && href.startsWith('https://phil8-li.github.io/'), href)
+      continue
+    }
     const name = url.pathname.slice(new URL(base).pathname.length).replace(/(^|\/)$/, '$1index.html')
     assert(files.includes(name), `Missing ${name}`)
     if (url.hash) assert(read(name).includes(`id="${url.hash.slice(1)}"`), href)

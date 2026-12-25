@@ -1,6 +1,6 @@
 # Open Answer Markdown
 
-Open Answer Markdown reads an answer while it arrives and turns it into typed blocks for your own views, in TypeScript and Swift. An update does not read finished text again, also in a long table or a long code block. MIT licensed, with no runtime dependencies.
+Open Answer Markdown (`v0.2.0`, active 0.x release) by [Phil Li (Haoyang Li)](https://www.haoyangli.com) ([`@phil8-li`](https://github.com/phil8-li)) reads an answer while it arrives and turns it into typed blocks for your own views, in TypeScript and Swift. An update does not read finished text again, also in a long table or a long code block. MIT licensed, with no runtime dependencies.
 
 [Live demo](https://phil8-li.github.io/open-answer-markdown/) · [Setup guide](https://phil8-li.github.io/open-answer-markdown/setup.md) · [Compare approaches](https://phil8-li.github.io/open-answer-markdown/compare/) · [Markdown overview](https://phil8-li.github.io/open-answer-markdown/index.md) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)
 

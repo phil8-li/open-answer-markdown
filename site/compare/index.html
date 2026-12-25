@@ -3,10 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Open Answer Markdown vs. HTML renderers and syntax trees</title>
   <meta name="description" content="Compare typed answer blocks with rendered HTML and general Markdown syntax trees. Choose an approach for streaming replies, tables and charts.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
   <link rel="canonical" href="https://phil8-li.github.io/open-answer-markdown/compare/">
   <link rel="alternate" type="text/markdown" href="./index.md">
+  <link rel="alternate" type="text/plain" href="../llms.txt" title="Agent index">
   <link rel="icon" href="../favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <meta property="og:type" content="website">
@@ -78,9 +81,13 @@
     {
       "@type": "Person",
       "@id": "https://phil8-li.github.io/open-answer-markdown/#author",
-      "name": "Haoyang (Phil) Li",
-      "alternateName": "phil8-li",
-      "url": "https://github.com/phil8-li"
+      "name": "Phil Li",
+      "alternateName": "Haoyang Li",
+      "url": "https://www.haoyangli.com",
+      "sameAs": [
+        "https://github.com/phil8-li",
+        "https://www.linkedin.com/in/haoyang-li/"
+      ]
     },
     {
       "@type": "WebSite",
@@ -102,7 +109,7 @@
       "author": {
         "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
       },
-      "license": "https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE",
+      "license": "https://opensource.org/licenses/MIT",
       "programmingLanguage": [
         "TypeScript",
         "Swift"
@@ -111,19 +118,71 @@
       "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg"
     },
     {
+      "@type": "SoftwareApplication",
+      "@id": "https://phil8-li.github.io/open-answer-markdown/#app",
+      "name": "Open Answer Markdown",
+      "url": "https://phil8-li.github.io/open-answer-markdown/",
+      "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.",
+      "author": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
+      },
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Browser (ES modules), Node.js 22+, iOS 16+, macOS 13+",
+      "softwareVersion": "0.2.0",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "downloadUrl": "https://github.com/phil8-li/open-answer-markdown",
+      "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg"
+    },
+    {
       "@type": "WebPage",
       "@id": "https://phil8-li.github.io/open-answer-markdown/compare/#page",
       "url": "https://phil8-li.github.io/open-answer-markdown/compare/",
       "name": "Open Answer Markdown vs. HTML renderers and syntax trees",
       "description": "Compare typed answer blocks with rendered HTML and general Markdown syntax trees. Choose an approach for streaming replies, tables and charts.",
-      "about": {
-        "@id": "https://phil8-li.github.io/open-answer-markdown/#parser"
-      },
+      "about": [
+        {
+          "@id": "https://phil8-li.github.io/open-answer-markdown/#parser"
+        },
+        {
+          "@id": "https://phil8-li.github.io/open-answer-markdown/#app"
+        }
+      ],
       "isPartOf": {
         "@id": "https://phil8-li.github.io/open-answer-markdown/#site"
       },
+      "author": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/#author"
+      },
       "inLanguage": "en",
-      "dateModified": "2026-12-24"
+      "dateModified": "2026-12-25",
+      "image": "https://phil8-li.github.io/open-answer-markdown/og.jpg",
+      "breadcrumb": {
+        "@id": "https://phil8-li.github.io/open-answer-markdown/compare/#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://phil8-li.github.io/open-answer-markdown/compare/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Open Answer Markdown",
+          "item": "https://phil8-li.github.io/open-answer-markdown/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Compare",
+          "item": "https://phil8-li.github.io/open-answer-markdown/compare/"
+        }
+      ]
     },
     {
       "@type": "FAQPage",
@@ -171,6 +230,46 @@
             "@type": "Answer",
             "text": "No. Treat the output as untrusted data. Allow only approved URL schemes, check document access in your app and never execute tools or options from a reply."
           }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I install Open Answer Markdown v0.2.0 in TypeScript and Swift?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The package is not published on the npm registry. Install v0.2.0 from its pinned GitHub tarball URL in Node.js 22+ or modern ES module browsers, or add the AnswerMarkdown SwiftPM product (Swift 6, iOS 16+, macOS 13+) using the same pinned commit revision in Package.swift."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How closely do the TypeScript and Swift parsers match?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Both implementations pass 139 shared fixtures and produced zero differences across 12,000 generated block documents and 10,000 incremental document runs on Node 22, 24, and 26. Each can apply JSON changes emitted by the other. Only TypeScript includes includeRanges, customFences on parseAnswerMarkdown, and v1 block patches."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can a client without the parser render streaming changes?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. A server can parse with createAnswerDocument() and send a snapshot followed by small JSON changes over your transport. Clients import applyAnswerChange to update their view state without bundling the parser."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which Node.js, Swift, and browser environments are verified?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What are the document size limits and error codes?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A single document defaults to 16,777,216 UTF-16 units (configurable via maxChars) and holds at most 1,024 units of an open line before showing it. AnswerDocumentError reports limit, finished, recursive, gap, version, or invalid without leaking answer text, and leaves prior state untouched."
+          }
         }
       ]
     }
@@ -211,9 +310,14 @@
     <article><h3>What happens if a chart arrives in pieces?</h3><p>Until the chart data is valid, you get a code block with the chart language tag. The same block becomes the chart when the data is complete.</p></article>
     <article><h3>Does it implement all of CommonMark?</h3><p>No. It supports a Markdown subset, formulas, and structured fences for charts, options, insights, tools and context. The syntax page in the repository lists what it reads.</p></article>
     <article><h3>Does the parser authorize links or run tools?</h3><p>No. Treat the output as untrusted data. Allow only approved URL schemes, check document access in your app and never execute tools or options from a reply.</p></article>
+    <article><h3>How do I install Open Answer Markdown v0.2.0 in TypeScript and Swift?</h3><p>The package is not published on the npm registry. Install v0.2.0 from its pinned GitHub tarball URL in Node.js 22+ or modern ES module browsers, or add the AnswerMarkdown SwiftPM product (Swift 6, iOS 16+, macOS 13+) using the same pinned commit revision in Package.swift.</p></article>
+    <article><h3>How closely do the TypeScript and Swift parsers match?</h3><p>Both implementations pass 139 shared fixtures and produced zero differences across 12,000 generated block documents and 10,000 incremental document runs on Node 22, 24, and 26. Each can apply JSON changes emitted by the other. Only TypeScript includes includeRanges, customFences on parseAnswerMarkdown, and v1 block patches.</p></article>
+    <article><h3>Can a client without the parser render streaming changes?</h3><p>Yes. A server can parse with createAnswerDocument() and send a snapshot followed by small JSON changes over your transport. Clients import applyAnswerChange to update their view state without bundling the parser.</p></article>
+    <article><h3>Which Node.js, Swift, and browser environments are verified?</h3><p>Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.</p></article>
+    <article><h3>What are the document size limits and error codes?</h3><p>A single document defaults to 16,777,216 UTF-16 units (configurable via maxChars) and holds at most 1,024 units of an open line before showing it. AnswerDocumentError reports limit, finished, recursive, gap, version, or invalid without leaking answer text, and leaves prior state untouched.</p></article>
   </section>
   <div class="next"><a class="btn btn-primary" href="../#demo">Try the playground</a><a class="btn btn-secondary" href="https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json">Read shared fixtures</a></div>
-  <nav aria-label="References"><a href="./index.md">Comparison in Markdown</a><a href="../index.md">Overview</a><a href="../llms.txt">LLM index</a><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json">Schema v1</a><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE">MIT · Haoyang (Phil) Li</a></nav>
+  <nav aria-label="References"><a href="./index.md">Comparison in Markdown</a><a href="../index.md">Overview</a><a href="../llms.txt">LLM index</a><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json">Schema v1</a><a href="https://www.haoyangli.com">Phil Li (Haoyang Li)</a><a href="https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE">MIT</a></nav>
 </main>
 <script type="module">const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
 </body>

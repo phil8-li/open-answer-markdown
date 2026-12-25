@@ -1,12 +1,12 @@
 # Open Answer Markdown setup for developers and coding agents
 
-> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+> Open Answer Markdown v0.2.0 by Phil Li (Haoyang Li, phil8-li) is an open-source, MIT-licensed parser (active 0.x release) that turns streaming Markdown into typed blocks in TypeScript and Swift.
 
 [Home](https://phil8-li.github.io/open-answer-markdown/) · [Overview](https://phil8-li.github.io/open-answer-markdown/index.md) · [Comparison](https://phil8-li.github.io/open-answer-markdown/compare/index.md) · [Source](https://github.com/phil8-li/open-answer-markdown)
 
 ## 1. Install
 
-For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub:
+For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub (`v0.2.0`):
 
 ```sh
 npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/47752560b1ccd49701c1761991af61193b116483
@@ -87,6 +87,7 @@ Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markd
 
 ## Project references
 
+- [Author website (Phil Li)](https://www.haoyangli.com)
 - [Overview and quick start](https://github.com/phil8-li/open-answer-markdown#readme)
 - [Examples](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md)
 - [API](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md)

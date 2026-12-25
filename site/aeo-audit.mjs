@@ -8,7 +8,7 @@ import pkg from '../package.json' with { type: 'json' }
 
 const { values } = parseArgs({ options: { 'base-url': { type: 'string' } } })
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
-const { url, facts, name, codeRepository: repo, comparison } = entity
+const { url, facts, name, version, codeRepository: repo, comparison } = entity
 const pages = generatedPages()
 const home = pages['index.html'], compare = pages['compare/index.html']
 const route = path => path.replace(/index\.html$/, '')
@@ -21,6 +21,7 @@ for (const [path, expected] of Object.entries(pages)) {
 
 assert.equal(pkg.repository.url, `git+${repo}.git`)
 assert.equal(pkg.license, 'MIT')
+assert.equal(pkg.version, version)
 assert.equal(Object.keys(pkg.dependencies ?? {}).length, facts.dependencies)
 assert.equal(JSON.parse(read('../Tests/AnswerMarkdownTests/cases.json')).length, facts.fixtures)
 const tests = read('../test.mjs')
@@ -62,11 +63,15 @@ function checkPage(html, path, expected) {
   assert.equal(text(only(/<title>(.*?)<\/title>/gs, 'title')), expected.title)
   assert.equal(text(only(/<h1\b[^>]*>(.*?)<\/h1>/gs, 'heading')), expected.headline)
   assert.equal(meta('description'), expected.description)
+  assert(meta('robots').includes('index,follow'))
   assert.equal(tag('link', 'rel', 'canonical', 'href'), canonical)
   assert.equal(new URL(tag('link', 'type', 'text/markdown', 'href'), canonical).href, canonical + 'index.md')
+  assert.equal(new URL(tag('link', 'type', 'text/plain', 'href'), canonical).href, url + 'llms.txt')
+  assert.equal(meta('og:site_name'), name)
   assert.equal(meta('og:url'), canonical)
   assert.equal(meta('og:title'), expected.title)
   assert.equal(meta('twitter:card'), 'summary_large_image')
+  assert(meta('twitter:image:alt').length > 0)
   for (const protocol of ['og', 'twitter']) {
     assert.equal(meta(`${protocol}:image`), url + 'og.jpg')
     assert(meta(`${protocol}:description`).length > 0)
@@ -74,16 +79,24 @@ function checkPage(html, path, expected) {
   assert.doesNotMatch(html, /<meta\b[^>]*\b(?:noindex|nofollow)\b/i)
   const data = JSON.parse(only(/<script type="application\/ld\+json">(.*?)<\/script>/gs, 'JSON-LD graph'))
   assert.equal(data['@context'], 'https://schema.org')
-  assert.doesNotMatch(JSON.stringify(data), /"(?:aggregateRating|ratingValue|review|offers)":/)
+  assert.doesNotMatch(JSON.stringify(data), /"(?:aggregateRating|ratingValue|review|reviewCount|downloadCount)":/)
   const nodes = Object.fromEntries(data['@graph'].map(node => [node['@type'], node]))
   assert.equal(nodes.Person.name, entity.owner.name)
+  assert.equal(nodes.Person.alternateName, entity.owner.alternateName)
+  assert.equal(nodes.Person.url, entity.owner.url)
+  assert.deepEqual(nodes.Person.sameAs, entity.owner.sameAs)
   assert.equal(nodes.WebSite.url, url)
   assert.equal(nodes.SoftwareSourceCode.codeRepository, repo)
+  assert.equal(nodes.SoftwareSourceCode.version, pkg.version)
+  assert.equal('softwareVersion' in nodes.SoftwareSourceCode, false)
+  assert.equal(nodes.SoftwareApplication.softwareVersion, pkg.version)
+  assert.equal(nodes.SoftwareApplication.offers?.price, '0')
   assert.equal(nodes.WebPage.url, canonical)
   assert.equal(nodes.WebPage.name, expected.title)
   assert.equal(nodes.WebPage.description, expected.description)
-  assert.equal(nodes.WebPage.about['@id'], nodes.SoftwareSourceCode['@id'])
+  assert.equal(nodes.WebPage.dateModified, entity.updatedDate)
   assert.equal(Boolean(nodes.FAQPage), path === 'compare/')
+  assert.equal(Boolean(nodes.BreadcrumbList), path === 'compare/')
   return nodes
 }
 
@@ -91,7 +104,7 @@ checkPage(home, '', entity)
 const { FAQPage } = checkPage(compare, 'compare/', comparison)
 const visible = [...compare.matchAll(/<article><h3>(.*?)<\/h3><p>(.*?)<\/p><\/article>/gs)]
   .map(([, question, answer]) => [text(question), text(answer)])
-assert(visible.length > 0)
+assert(visible.length >= 10)
 assert.deepEqual(visible, comparison.faq)
 assert.deepEqual(FAQPage.mainEntity, visible.map(([question, answer]) => ({
   '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer },
@@ -100,19 +113,23 @@ for (const [question, answer] of visible) assert(pages['compare/index.md'].inclu
 
 const main = text(home.match(/<main\b[^>]*>(.*?)<\/main>/s)[1])
 const opening = main.split(' ').slice(0, 60).join(' ')
-for (const term of [name, entity.owner.alternateName, 'parser', 'MIT', 'TypeScript', 'Swift']) {
+for (const term of [name, entity.owner.name, entity.owner.alternateName, 'parser', 'MIT', 'TypeScript', 'Swift']) {
   assert(opening.includes(term), `Home introduction missing ${term}`)
 }
+assert(main.includes(version), 'Home missing version')
 for (const [label, count] of Object.entries({
   'Shared fixtures': facts.fixtures, 'Node tests': facts.tests,
   'Generated cases': facts.corpus, 'Runtime dependencies': facts.dependencies,
 })) assert(main.includes(`${count} ${label}`), `Incorrect home statistic: ${label}`)
 assert(readme.startsWith(`# ${name}\n`))
+assert(readme.includes(version), 'README missing version')
 for (const path of ['index.md', 'setup.md', 'llms.txt', 'compare/']) {
   assert(home.includes(`href="./${path}"`), `Missing static link to ${path}`)
   assert(readme.includes(`](${url}${path})`), `Missing README link to ${path}`)
 }
 for (const path of ['index.md', 'setup.md', 'compare/index.md', 'llms-full.txt']) assert(pages['llms.txt'].includes(url + path))
+assert(pages['llms.txt'].includes(version) && pages['llms.txt'].includes('codeload.github.com'), 'llms.txt missing version or pinned install')
+assert(pages['index.md'].includes(version), 'index.md missing version')
 for (const copy of [main, readme, pages['setup.md'], pages['index.md'], pages['llms.txt']]) {
   for (const cmd of [`git clone ${repo}.git`, 'cd open-answer-markdown', 'npm ci', 'npm run typecheck && npm test', 'swift test']) {
     assert(copy.includes(cmd), `Missing setup command: ${cmd}`)

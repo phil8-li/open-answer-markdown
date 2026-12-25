@@ -1,6 +1,6 @@
 # Open Answer Markdown vs. HTML renderers and syntax trees
 
-> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+> Open Answer Markdown v0.2.0 by Phil Li (Haoyang Li, phil8-li) is an open-source, MIT-licensed parser (active 0.x release) that turns streaming Markdown into typed blocks in TypeScript and Swift.
 
 [Canonical comparison](https://phil8-li.github.io/open-answer-markdown/compare/) · [Home](https://phil8-li.github.io/open-answer-markdown/) · [Setup](https://phil8-li.github.io/open-answer-markdown/setup.md) · [GitHub](https://github.com/phil8-li/open-answer-markdown)
 
@@ -47,5 +47,25 @@ No. It supports a Markdown subset, formulas, and structured fences for charts, o
 ### Does the parser authorize links or run tools?
 
 No. Treat the output as untrusted data. Allow only approved URL schemes, check document access in your app and never execute tools or options from a reply.
+
+### How do I install Open Answer Markdown v0.2.0 in TypeScript and Swift?
+
+The package is not published on the npm registry. Install v0.2.0 from its pinned GitHub tarball URL in Node.js 22+ or modern ES module browsers, or add the AnswerMarkdown SwiftPM product (Swift 6, iOS 16+, macOS 13+) using the same pinned commit revision in Package.swift.
+
+### How closely do the TypeScript and Swift parsers match?
+
+Both implementations pass 139 shared fixtures and produced zero differences across 12,000 generated block documents and 10,000 incremental document runs on Node 22, 24, and 26. Each can apply JSON changes emitted by the other. Only TypeScript includes includeRanges, customFences on parseAnswerMarkdown, and v1 block patches.
+
+### Can a client without the parser render streaming changes?
+
+Yes. A server can parse with createAnswerDocument() and send a snapshot followed by small JSON changes over your transport. Clients import applyAnswerChange to update their view state without bundling the parser.
+
+### Which Node.js, Swift, and browser environments are verified?
+
+Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
+
+### What are the document size limits and error codes?
+
+A single document defaults to 16,777,216 UTF-16 units (configurable via maxChars) and holds at most 1,024 units of an open line before showing it. AnswerDocumentError reports limit, finished, recursive, gap, version, or invalid without leaking answer text, and leaves prior state untouched.
 
 [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json) · [Schema v1](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)

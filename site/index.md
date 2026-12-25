@@ -1,6 +1,6 @@
 # Open Answer Markdown
 
-> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+> Open Answer Markdown v0.2.0 by Phil Li (Haoyang Li, phil8-li) is an open-source, MIT-licensed parser (active 0.x release) that turns streaming Markdown into typed blocks in TypeScript and Swift.
 
 [Home](https://phil8-li.github.io/open-answer-markdown/) · [Setup](https://phil8-li.github.io/open-answer-markdown/setup.md) · [Comparison](https://phil8-li.github.io/open-answer-markdown/compare/index.md) · [GitHub](https://github.com/phil8-li/open-answer-markdown) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)
 
@@ -39,6 +39,12 @@ The playground shows the API that returns only blocks. Its streaming mode closes
 
 Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.
 
+## Compatibility and limitations
+
+- **Version & maturity:** `v0.2.0` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply `v: 1` changes).
+- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (59/59 Swift tests; Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
+- **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
+
 ## What does a full reparse cost?
 
 The [browser benchmark](https://phil8-li.github.io/open-answer-markdown/#performance) compares incremental append with full reparsing over the same 200 chunks, checks the final blocks and excludes rendering.
@@ -47,7 +53,7 @@ On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 ne
 
 ## Test coverage
 
-139 shared fixtures, 471 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
+v0.2.0 · 139 shared fixtures, 471 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
 
 ## Get started from source
 
@@ -66,6 +72,7 @@ For Swift 6 run `swift test` in the checkout instead of the npm commands. See th
 
 [Report a bug or propose a fixture](https://github.com/phil8-li/open-answer-markdown/issues/new) with a small synthetic example and the expected blocks. Add a regression case when sending a fix.
 
+- [Author website (Phil Li)](https://www.haoyangli.com)
 - [Overview and quick start](https://github.com/phil8-li/open-answer-markdown#readme)
 - [Examples](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md)
 - [API](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md)
