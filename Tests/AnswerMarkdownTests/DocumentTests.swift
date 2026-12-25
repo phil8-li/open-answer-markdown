@@ -490,6 +490,139 @@ final class DocumentTests: XCTestCase {
     }
   }
 
+  /// Starts of a line or a text that can stay open for long, and what can end them or change what they mean.
+  private static let openStarts = [
+    "| a | b |\n|--|--|\n| ", "a | b\n--|--\nc | ", "Words\n| a | b |\n|--|--|\n| 1 | **", "- ", "12) ", "- a\n- ", "Words\n- ", "- a\n1. *",
+    "a|b\n--|--\n1|2\n- ", "**", "**a\n", "> **", "Words\n**", "# ", "Words\n## ", "a|b\n--|--\n1|2\n# ", "#\n", "Words *", "Words **", "Words `",
+    "Words [", "Words [label](", "- [label](", "| a | b |\n|--|--|\n| [label](", "Words \\(", "Words $$", "Words ` *b* ", "Words * `c` [a](b) ", "Words [ `c` ",
+  ]
+  private static let openEnds = [
+    "**", "*", "\\*", "\\**x", "`", "``", ")", "](x)", "]", "\\) x", "$$ x", "|", " | x |", "\\| x", "` | `", " a *b* `c` [d](e) **f** g", ":", "**:\n",
+    "\n", "\r\nx", "\rx", "\u{2028}x", "\n\nEnd", "\n- x", "\nx\n--|--\n", "|x\n--|--\n", "\n**", "\n**x**", "\nx ` y * z", "  \n x",
+    "e\u{301}\u{301}*", "\u{301}*x*", "\u{200D}*x", "🚀**", "👩‍💻`", "\u{5E9}\u{5DC}*\u{5D5}*", "漢字**漢", "(((", "[[[", "[x][y] (z)", "\\\\\\", "$", "\\",
+  ]
+
+  /// A long open line is read from where the last update ended. After each scalar the nodes are those of one whole read.
+  func testLongOpenLineAtEverySplit() throws {
+    let fills = [String(repeating: "plain text ", count: 30), String(repeating: "é漢🚀 e\u{301} \u{5D0}", count: 30)]
+    for start in Self.openStarts {
+      for fill in fills {
+        var open = Live()
+        for piece in [start, fill, "x"] { try open.append(piece) }
+        for end in Self.openEnds {
+          var live = open
+          var text = start + fill + "x"
+          for scalar in (end + " y").unicodeScalars {
+            text.unicodeScalars.append(scalar)
+            try live.append(String(scalar))
+            assertSame(tree(live.document.snapshot), tree(try document(text).snapshot), text.debugDescription)
+          }
+          try live.finish()
+          assertSame(tree(live.document.snapshot), tree(try parseAnswerDocument(text)), text.debugDescription)
+        }
+      }
+    }
+  }
+
+  func testRandomTextInALongOpenLine() throws {
+    var random = Random(state: 53)
+    let fill = String(repeating: "plain text ", count: 26)
+    let parts = [
+      "*", "*", "**", "`", "`", "[", "]", "](", ")", "(", "$$", "$", "\\", "\\(", "\\)", "\\[", "\\]", "|", "a", "b ", " ", ":", "é", "e\u{301}", "🚀", "\u{5E9}",
+      "*b* ", "`c` ", "[a](b)", "\n", "\n- ", "\n> ", "\r", "\u{2028}", "\n\n",
+    ]
+    for round in 0..<rounds {
+      var text = random.pick(Self.openStarts) + fill
+      var live = Live()
+      try live.append(text)
+      for _ in 0..<(8 + random.next(30)) {
+        // Line ends are rare, or no line would stay open.
+        let piece = parts[random.next(random.next(4) == 0 ? parts.count : 29)]
+        text += piece
+        try live.append(piece)
+        assertSame(tree(live.document.snapshot), tree(try document(text).snapshot), "round \(round): \(text.debugDescription)")
+      }
+      try live.finish()
+      assertSame(tree(live.document.snapshot), tree(try parseAnswerDocument(text)), "round \(round): \(text.debugDescription)")
+    }
+  }
+
+  /// An edit, a copy and `finish` leave no state of the old line behind.
+  func testEditsInALongOpenLine() throws {
+    let fill = String(repeating: "plain text ", count: 30)
+    for start in Self.openStarts {
+      let text = start + fill + "*x"
+      var live = Live()
+      for piece in [start, fill, "*x"] { try live.append(piece) }
+      let other = live
+      try live.finish()
+      try live.sync(text + "y")
+      assertSame(tree(live.document.snapshot), tree(try document(text + "y").snapshot), start)
+      for edited in ["New " + text, text + "* `z", String(text.dropLast(5)) + "|q", start + "`" + fill, String(start.dropLast())] {
+        try live.sync(edited)
+        assertSame(withoutKeys(live.document.snapshot), withoutKeys(try document(edited).snapshot), edited.debugDescription)
+        try live.append(" more* ` | ")
+        assertSame(withoutKeys(live.document.snapshot), withoutKeys(try document(edited + " more* ` | ").snapshot), edited.debugDescription)
+      }
+      var copy = other
+      try copy.append("* z")
+      assertSame(tree(copy.document.snapshot), tree(try document(text + "* z").snapshot), start)
+      assertSame(tree(other.document.snapshot), tree(try document(text).snapshot), start)
+    }
+  }
+
+  /// Each pipe ends a cell, also after a backslash and inside backticks, for every split.
+  func testPipesInALongOpenRow() throws {
+    let long = String(repeating: "x", count: 300)
+    var live = Live()
+    try live.append("| a | b |\n|--|--|\n")
+    for scalar in "| \(long) `c \\| d` | *e".unicodeScalars { try live.append(String(scalar)) }
+    guard case .table(_, let rows)? = live.document.snapshot.nodes.first?.block else { return XCTFail("no table") }
+    let first = [AnswerRun(text: "\(long) `c \\")]
+    XCTAssertEqual(rows, [[first, [AnswerRun(text: "d`")], [AnswerRun(text: "e", italic: true)]]])
+    XCTAssertEqual(
+      try live.document.append("f").ops, [.children(at: 0, keep: 0, add: .rows([[first, rows[0][1], [AnswerRun(text: "ef", italic: true)]]]), marks: [])])
+  }
+
+  /// The host judges no ID for text that is read again.
+  func testLongOpenLineBeforeAReferenceJudgesItOnce() throws {
+    final class Log: @unchecked Sendable { var ids: [String] = [] }
+    for start in Self.openStarts {
+      let log = Log()
+      var live = Live(options: .init(acceptReference: { id in log.ids.append(id); return true }))
+      let text = start + String(repeating: "plain text ", count: 30) + "\n```context\ndoc-1\ndoc-2\n```\n"
+      for scalar in text.unicodeScalars { try live.append(String(scalar)) }
+      try live.finish()
+      XCTAssertEqual(log.ids, ["doc-1", "doc-2"], start)
+    }
+  }
+
+  /// What the next read starts from. This is the cost of an update, which no result shows.
+  func testOpenTextIsNotReadAgain() {
+    func add(_ piece: String, to text: inout OpenText) -> OpenText.Start {
+      piece.withAnswerUnits { text.add($0, 0..<$0.count) }
+      let start = text.start()
+      _ = text.grow(from: start, heals: true)
+      return start
+    }
+    let plain = String(repeating: "plain text ", count: 40) + "x"
+    let cases: [(opener: String, same: [String], again: String)] = [
+      ("**", ["y", " z", "é🚀"], "*"), ("`", ["y"], "`"), ("[", ["y"], "]"), ("[a](", ["y", "*", "[", "](", "z"], ")"),
+      ("\\(", ["y", "*b*", "`", ")", "$$", "z"], "\\)"), ("$$", ["y", "*b*", "$", "z"], "$$"),
+    ]
+    for (opener, same, again) in cases {
+      var text = OpenText()
+      XCTAssertEqual(add("Words " + opener + plain, to: &text), .base)
+      for piece in same { XCTAssertEqual(add(piece, to: &text), .open, "\(opener) + \(piece)") }
+      XCTAssertEqual(add(again, to: &text), .base, "\(opener) + \(again)")
+    }
+    // A closed span after an opener without a closer: only the text after the span is read.
+    var text = OpenText()
+    XCTAssertEqual(add("Words `" + plain + " *b* c", to: &text), .base)
+    for piece in [" *d*", " e", " **f** [g](h)", " \\` i"] { XCTAssertEqual(add(piece, to: &text), .ahead, piece) }
+    XCTAssertEqual(add("`", to: &text), .base)
+  }
+
   /// A separator line of over 1,024 units is shown before its end, and can still become text.
   func testLongOpenSeparatorSettlesNothingThatItCanChange() throws {
     let dashes = String(repeating: "-", count: 600)

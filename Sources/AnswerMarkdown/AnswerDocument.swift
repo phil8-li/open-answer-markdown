@@ -41,6 +41,8 @@ public struct AnswerDocument: Sendable {
   private var safe = Resume()
   private var fast: Resume?
   private var fastIsGuarded = false
+  /// The last line of the last node, when text without a newline goes on in it.
+  private var openLine: OpenLine?
   private var rewrites = 0
   /// Nodes before this one have their `settled` flag.
   private var flagged = 0
@@ -140,18 +142,43 @@ public struct AnswerDocument: Sendable {
 
   /// Parses from the last resume point to `end` and changes the open nodes.
   private mutating func parse(to end: Int, final: Bool, edit: inout Edit) {
+    if !final && growLine(to: end, edit: &edit) { return }
+    // The states leave `self` first. Then their text has one owner and grows in place.
+    openLine = nil
+    var start = fast ?? safe
+    let isFast = fast != nil
+    fast = nil
     let (base, reader) = units.withUnsafeBufferPointer { units -> (Int, BlockReader) in
-      if let fast, !fastIsGuarded || !units.changesTheBlockBefore(fast.offset, end) {
-        var reader = makeReader(units, to: end, final: final)
-        if reader.read(from: fast) { return (fast.node, reader) }
+      if isFast {
+        if !fastIsGuarded || !units.changesTheBlockBefore(start.offset, end) {
+          var reader = makeReader(units, to: end, final: final)
+          if reader.read(from: &start) { return (start.node, reader) }
+        }
+        start = safe
       }
       var reader = makeReader(units, to: end, final: final)
-      _ = reader.read(from: safe)
-      return (safe.node, reader)
+      _ = reader.read(from: &start)
+      return (start.node, reader)
     }
     take(reader)
     shown = end
     apply(reader.drafts, at: base, edit: &edit)
+  }
+
+  /// Reads new text in the last line alone. Returns false when it needs a parse, for example after a newline.
+  private mutating func growLine(to end: Int, edit: inout Edit) -> Bool {
+    guard var line = openLine else { return false }
+    openLine = nil
+    switch units.withUnsafeBufferPointer({ line.grow($0, to: end) }) {
+    case .none: return false
+    case .unchanged: break
+    case .changed(let draft):
+      let last = starts.count - 1
+      edit.update(&snapshot.nodes[last], at: last, with: draft)
+    }
+    openLine = line
+    shown = end
+    return true
   }
 
   private func makeReader(_ units: AnswerUnits, to end: Int, final: Bool) -> BlockReader {
@@ -165,6 +192,7 @@ public struct AnswerDocument: Sendable {
     safe = reader.safe
     fast = reader.fast
     fastIsGuarded = reader.fastIsGuarded
+    openLine = reader.openLine
     snapshot.withheld = reader.withheld
     judged = reader.judged
     judgedFence = reader.judgedFence
@@ -255,7 +283,8 @@ public struct AnswerDocument: Sendable {
       let reader = units.withUnsafeBufferPointer { units in
         var reader = makeReader(units, to: end, final: false)
         reader.stopsAt = { find($0) != nil }
-        _ = reader.read(from: safe)
+        var start = safe
+        _ = reader.read(from: &start)
         return reader
       }
       take(reader)
@@ -295,6 +324,7 @@ public struct AnswerDocument: Sendable {
     let last = boundaries[boundaries.count - 1]
     safe = Resume(offset: last.offset, node: last.nodes)
     fast = nil
+    openLine = nil
     snapshot.withheld = last.withheld
   }
 
@@ -533,8 +563,10 @@ private struct Edit {
     switch draft.content {
     case .rows(let keep, let rows): changeRows(&node, at: at, keep: keep, to: rows)
     case .items(let keep, let items): changeItems(&node, at: at, keep: keep, to: items, marks: draft.marks)
-    case .runs(let keep, let text, let runs, let joins):
-      changeRuns(&node, at: at, keep: keep, text: text, to: runs, joins: joins)
+    case .runs(let change): changeRuns(&node, at: at, by: change)
+    case .cells(let row, let keep, let cells): changeCells(&node, at: at, row: row, keep: keep, to: cells)
+    case .cell(let row, let cell, let change): changeCell(&node, at: at, row: row, cell: cell, by: change)
+    case .item(let item, let change): changeItem(&node, at: at, item: item, by: change)
     case .text(let kept, let text): changeText(&node, at: at, keep: kept, to: text)
     case .block(let block):
       if node.indent == draft.indent && node.dropped == draft.dropped && sameText(node.info, draft.info) {
@@ -544,9 +576,9 @@ private struct Edit {
         case (.list(let ordered, _), .list(let newOrdered, let items)) where ordered == newOrdered:
           return changeItems(&node, at: at, keep: 0, to: items, marks: draft.marks)
         case (.paragraph, .paragraph(let runs)), (.quote, .quote(let runs)):
-          return changeRuns(&node, at: at, keep: 0, text: Kept(), to: runs, joins: false)
+          return changeRuns(&node, at: at, by: RunsChange(runs: runs))
         case (.heading(let level, _), .heading(let newLevel, let runs)) where level == newLevel:
-          return changeRuns(&node, at: at, keep: 0, text: Kept(), to: runs, joins: false)
+          return changeRuns(&node, at: at, by: RunsChange(runs: runs))
         case (.code(_, let lang), .code(let text, let newLang)) where sameText(lang, newLang):
           return changeText(&node, at: at, keep: Kept(), to: text)
         default: if sameBlock(node.block, block) { return }
@@ -592,10 +624,39 @@ private struct Edit {
     node.block = .list(ordered: ordered, items: old)
   }
 
-  /// `text` units of run number `keep` are final. The first new run goes on with them when `joins`.
-  private mutating func changeRuns(
-    _ node: inout AnswerNode, at: Int, keep: Int, text: Kept, to runs: [AnswerRun], joins: Bool
-  ) {
+  private mutating func changeCells(_ node: inout AnswerNode, at: Int, row: Int, keep: Int, to cells: [[AnswerRun]]) {
+    guard case .table(let header, var rows) = node.block else { return }
+    node.block = .divider
+    if !sameCells(Array(rows[row][keep...]), cells) {
+      rows[row].replaceSubrange(keep..., with: cells)
+      ops.append(.children(at: at, keep: row, add: .rows([rows[row]]), marks: []))
+    }
+    node.block = .table(header: header, rows: rows)
+  }
+
+  private mutating func changeCell(_ node: inout AnswerNode, at: Int, row: Int, cell: Int, by change: RunsChange) {
+    guard case .table(let header, var rows) = node.block else { return }
+    node.block = .divider
+    let isNew = cell == rows[row].count
+    if isNew { rows[row].append([]) }
+    var isChanged = isNew
+    applyRuns(change, to: &rows[row][cell]) { _ in isChanged = true }
+    if isChanged { ops.append(.children(at: at, keep: row, add: .rows([rows[row]]), marks: [])) }
+    node.block = .table(header: header, rows: rows)
+  }
+
+  private mutating func changeItem(_ node: inout AnswerNode, at: Int, item: Int, by change: RunsChange) {
+    guard case .list(let ordered, var items) = node.block else { return }
+    node.block = .divider
+    var isChanged = false
+    applyRuns(change, to: &items[item]) { _ in isChanged = true }
+    if isChanged {
+      ops.append(.children(at: at, keep: item, add: .items([items[item]]), marks: [node.marks[item]]))
+    }
+    node.block = .list(ordered: ordered, items: items)
+  }
+
+  private mutating func changeRuns(_ node: inout AnswerNode, at: Int, by change: RunsChange) {
     var old: [AnswerRun]
     let level: Int?
     switch node.block {
@@ -605,26 +666,11 @@ private struct Edit {
     default: return
     }
     node.block = .divider
-    var rest = runs[...]
-    var index = keep
-    if text.units > 0 {
-      let next = joins ? rest.removeFirst().text : ""
-      if let change = replaceTail(of: &old[index].text, after: text, with: next) {
-        ops.append(.text(at: at, run: index, keep: change.keep, add: change.add))
+    applyRuns(change, to: &old) { edit in
+      switch edit {
+      case .text(let run, let keep, let add): ops.append(.text(at: at, run: run, keep: keep, add: add))
+      case .runs(let keep, let add): ops.append(.children(at: at, keep: keep, add: .runs(add), marks: []))
       }
-      index += 1
-    }
-    while index < old.count, let run = rest.first, sameStyle(old[index], run) {
-      if let change = replaceTail(of: &old[index].text, after: Kept(), with: run.text) {
-        ops.append(.text(at: at, run: index, keep: change.keep, add: change.add))
-      }
-      rest.removeFirst()
-      index += 1
-    }
-    if index < old.count || !rest.isEmpty {
-      old.removeSubrange(index...)
-      old.append(contentsOf: rest)
-      ops.append(.children(at: at, keep: index, add: .runs(Array(rest)), marks: []))
     }
     switch level {
     case nil: node.block = .paragraph(runs: old)
@@ -640,6 +686,36 @@ private struct Edit {
       ops.append(.text(at: at, run: nil, keep: change.keep, add: change.add))
     }
     node.block = .code(text: old, lang: lang)
+  }
+}
+
+private enum RunEdit {
+  case text(run: Int, keep: Int, add: String)
+  case runs(keep: Int, [AnswerRun])
+}
+
+/// Changes the runs in place, and reports each part that is not the same as before.
+private func applyRuns(_ change: RunsChange, to old: inout [AnswerRun], report: (RunEdit) -> Void) {
+  var rest = change.runs[...]
+  var index = change.keep
+  if change.text.units > 0 {
+    let next = change.joins ? rest.removeFirst().text : ""
+    if let edit = replaceTail(of: &old[index].text, after: change.text, with: next) {
+      report(.text(run: index, keep: edit.keep, add: edit.add))
+    }
+    index += 1
+  }
+  while index < old.count, let run = rest.first, sameStyle(old[index], run) {
+    if let edit = replaceTail(of: &old[index].text, after: Kept(), with: run.text) {
+      report(.text(run: index, keep: edit.keep, add: edit.add))
+    }
+    rest.removeFirst()
+    index += 1
+  }
+  if index < old.count || !rest.isEmpty {
+    old.removeSubrange(index...)
+    old.append(contentsOf: rest)
+    report(.runs(keep: index, Array(rest)))
   }
 }
 

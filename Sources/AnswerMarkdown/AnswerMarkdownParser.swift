@@ -23,7 +23,8 @@ public func parseAnswerMarkdown(
   text.withAnswerUnits { units in
     var reader = BlockReader(units, end: units.count, streaming: options.streaming, accept: acceptReference)
     reader.legacyFences = options.legacyFences
-    _ = reader.read(from: Resume())
+    var start = Resume()
+    _ = reader.read(from: &start)
     return reader.drafts.map { draft in
       guard case .block(let block) = draft.content else { fatalError("A whole parse has no partial block") }
       return block
@@ -370,12 +371,43 @@ struct InlineReader {
     runs(range.lowerBound, range.upperBound, streaming: streaming, continues: false).runs
   }
 
+  /// What text after the range does to the runs.
+  enum End {
+    /// It can change any of them.
+    case closed
+    /// Ordinary text only makes the last run longer.
+    case text
+    /// The last run is an open formula. Only its closer, or one of an opener before it, does more than make it longer.
+    case formula(closer: UInt16, watch: Openers)
+    /// A destination that is still arriving hides it.
+    case hidden
+  }
+
+  /// Openers without a closer. While none arrives, they are ordinary text for every span after them.
+  struct Openers: OptionSet, Sendable {
+    let rawValue: UInt8
+    static let star = Openers(rawValue: 1)
+    static let backtick = Openers(rawValue: 2)
+    static let bracket = Openers(rawValue: 4)
+
+    init(rawValue: UInt8) { self.rawValue = rawValue }
+    init(_ opener: UInt16) { self = opener == 42 ? .star : opener == 96 ? .backtick : opener == 91 ? .bracket : [] }
+
+    func canClose(with unit: UInt16) -> Bool {
+      switch unit {
+      case 42: return contains(.star)
+      case 96: return contains(.backtick)
+      case 93, 41: return contains(.bracket)
+      default: return false
+      }
+    }
+  }
+
   struct Reading {
     var runs: [AnswerRun]
     /// The first run is ordinary text, which joins ordinary text before it.
     var opensWithText = false
-    /// Ordinary text after the range only makes the last run longer.
-    var endsOpen = false
+    var end = End.closed
   }
 
   /// `continues`: runs exist before this range, so an empty result is valid.
@@ -385,32 +417,40 @@ struct InlineReader {
       return Reading(runs: [AnswerRun(text: units.string(lo, hi))], opensWithText: true)
     }
     var out = Output(last: lo)
-    var endsOpen = false
+    var end = End.closed
     if !streaming {
       scan(lo, hi, failed: { _, _ in false }, span: { add($0, to: &out) })
-      if out.last < hi { out.runs.append(AnswerRun(text: units.string(out.last, hi))) }
+      if out.last < hi {
+        out.runs.append(AnswerRun(text: units.string(out.last, hi)))
+        end = .text
+      }
     } else {
-      let body = beforeOpenFormula(lo, hi)
-      if body > lo { endsOpen = heal(lo, body, isEnd: body == hi, into: &out) }
+      var watch: Openers = []
+      let body = beforeOpenFormula(lo, hi, watch: &watch)
+      if body > lo { end = heal(lo, body, isEnd: body == hi, into: &out) }
       if body < hi {
         if out.runs.isEmpty { out.opensWithMath = true }
         out.runs.append(AnswerRun(text: units.string(body, hi)))
-        endsOpen = true
+        end = .formula(closer: units[body] == 36 ? 36 : units[body + 1] == 40 ? 41 : 93, watch: watch)
       }
     }
     if out.runs.isEmpty && !continues { out.runs.append(AnswerRun(text: "")) }
     let opensWithText = !out.opensWithMath && out.runs.first.map(isPlain) == true
-    return Reading(runs: out.runs, opensWithText: opensWithText, endsOpen: endsOpen)
+    return Reading(runs: out.runs, opensWithText: opensWithText, end: end)
   }
 
   /// An open formula hides every marker after it: from here the text is one raw run.
-  private func beforeOpenFormula(_ lo: Int, _ hi: Int) -> Int {
+  /// `watch` gets the openers before it that have no closer.
+  private func beforeOpenFormula(_ lo: Int, _ hi: Int, watch: inout Openers) -> Int {
     var body = hi
     if math {
+      var open: Openers = []
       scan(lo, hi, failed: { at, why in
         if why == .openMath { body = at }
+        if why == .open { open.insert(Openers(units[at])) }
         return why == .openMath
       }, span: { _ in })
+      watch = open
     }
     return body
   }
@@ -450,8 +490,7 @@ struct InlineReader {
   }
 
   /// Runs of a text that is still arriving: an opener without its closer already has its style.
-  /// Returns true when the last run reaches the end.
-  private func heal(_ lo: Int, _ end: Int, isEnd: Bool, into out: inout Output) -> Bool {
+  private func heal(_ lo: Int, _ end: Int, isEnd: Bool, into out: inout Output) -> End {
     let hi = beforePendingDestination(lo, end)
     var final: Span?
     scan(lo, hi, failed: { _, _ in false }, span: { span in
@@ -469,10 +508,11 @@ struct InlineReader {
       out.runs.append(AnswerRun(text: text, bold: true))
     }
     let last = out.last
-    guard last < hi else { return false }
+    let hidden = hi < end ? End.hidden : .closed
+    guard last < hi else { return hidden }
     guard let opener = healOpener(last, hi) else {
       out.runs.append(AnswerRun(text: pendingLabel(last, hi)))
-      return hi == end && labelStaysOpen(last, hi)
+      return hi == end && labelStaysOpen(last, hi) ? .text : hidden
     }
     if opener.at > last { out.runs.append(AnswerRun(text: pendingLabel(last, opener.at))) }
     var run = AnswerRun(text: "")
@@ -480,19 +520,19 @@ struct InlineReader {
     var stop = hi
     switch opener.kind {
     case .code:
-      if start == hi { return false }
+      if start == hi { return hidden }
       out.runs.append(AnswerRun(text: units.string(start, hi), code: true))
-      return hi == end
+      return hi == end ? .text : hidden
     case .bold:
       run.bold = true
       start += 1
       while stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
     default: run.italic = true
     }
-    if units.trimmed(start, stop).isEmpty { return false }
+    if units.trimmed(start, stop).isEmpty { return hidden }
     run.text = pendingLabel(start, stop)
     out.runs.append(run)
-    return hi == end && labelStaysOpen(start, stop)
+    return hi == end && labelStaysOpen(start, stop) ? .text : hidden
   }
 
   private func healOpener(_ lo: Int, _ hi: Int) -> (at: Int, kind: Kind)? {
@@ -598,24 +638,35 @@ struct InlineReader {
     var last: Int
     /// End of the ordinary text after it that is final.
     var end: Int
+    /// Openers before `last` that were passed.
+    var passed: Openers = []
   }
 
   /// The full parse is the judge of this rule: a prefix is decided only when no opener in it is open,
   /// and none is left that the healing of the tail would read. Two units stay back, because
   /// a marker looks at the scalar before it, and a pair of backslashes is never cut.
-  func decided(_ lo: Int, _ end: Int, afterText: Bool) -> Decided {
+  ///
+  /// With `passesOpeners`, an opener without a closer does not end it. Then the answer holds until one of `passed` closes.
+  func decided(_ lo: Int, _ end: Int, afterText: Bool, passesOpeners: Bool = false) -> Decided {
     var found = Decided(last: lo, end: lo)
-    let hi = beforeOpenFormula(lo, end)
-    let bracket = openBracket(lo, hi)
+    var ignored: Openers = []
+    let hi = beforeOpenFormula(lo, end, watch: &ignored)
+    let bracket = openBracket(lo, hi, passesOpeners: passesOpeners)
     var blocker = bracket
     var stopped = false
+    var passed: Openers = []
     scan(lo, hi, failed: { at, why in
       if stopped || at > bracket { return true }
       if why != .dead && at < blocker { blocker = at }
+      if passesOpeners && why == .open {
+        passed.insert(Openers(units[at]))
+        return false
+      }
       return why == .open || why == .openMath
     }, span: { span in
       if stopped { return }
-      if span.end > bracket {
+      // The last star of `**bold*` ends a span now, and with one more star it does not.
+      if span.end > bracket || (passesOpeners && span.end == hi) {
         blocker = min(blocker, span.start)
         stopped = true
         return
@@ -623,8 +674,12 @@ struct InlineReader {
       let text = span.start > found.last || (found.runs == 0 && afterText)
       found.runs += text ? 2 : 1
       found.last = span.end
+      found.passed.formUnion(passed)
+      passed = []
       blocker = bracket
     })
+    // A later `]` finds its `[` also inside a closed span.
+    if passesOpeners && openBracket(lo, hi) < found.last { found.passed.insert(.bracket) }
     if blocker == found.last {
       found.end = blocker
       return found
@@ -641,7 +696,8 @@ struct InlineReader {
   }
 
   /// The first `[` that `pendingLink` can still find in a longer text, also inside a closed span, or `hi`.
-  private func openBracket(_ lo: Int, _ hi: Int) -> Int {
+  /// With `passesOpeners`, only one that has its `]`.
+  private func openBracket(_ lo: Int, _ hi: Int, passesOpeners: Bool = false) -> Int {
     var start = -1
     var waiting = -1
     for i in lo..<hi {
@@ -656,7 +712,323 @@ struct InlineReader {
         start = -1
       }
     }
-    return waiting >= 0 ? waiting : (start >= 0 ? start : hi)
+    return waiting >= 0 ? waiting : (start >= 0 && !passesOpeners ? start : hi)
+  }
+}
+
+// MARK: - Inline text that still arrives
+
+/// New runs of a node: `text` units of run number `keep` are final, and the first new run goes on with them when `joins`.
+struct RunsChange {
+  var keep = 0
+  var text = Kept()
+  var runs: [AnswerRun]
+  var joins = false
+}
+
+/// The inline text of an open block, item or cell, without the part that is final.
+///
+/// An update reads as little as the new units allow: nothing for ordinary text in the last run, the text after the last
+/// span when an opener before it has no closer yet, and else all of `tail`.
+struct OpenText: Sendable {
+  private(set) var tail: [UInt16] = []
+  /// Where reading starts: runs that are final, and the final part of the ordinary run after them.
+  private var base = Point()
+  /// A later start. It holds until one of its openers closes.
+  private var ahead: Point?
+  private var open: OpenRun?
+
+  /// Up to this length a read of `tail` is as fast as the bookkeeping.
+  static let short = 256
+
+  private struct Point: Sendable {
+    /// Index in `tail`.
+    var at = 0
+    var runs = 0
+    var text = Kept()
+    var openers: InlineReader.Openers = []
+    var hasRuns: Bool { runs > 0 || text.units > 0 }
+
+    mutating func move(by decided: InlineReader.Decided, in units: AnswerUnits) {
+      if decided.runs > 0 { text = Kept() }
+      runs += decided.runs
+      text.add(units, decided.last..<decided.end)
+      openers.formUnion(decided.passed)
+      at = decided.end
+    }
+  }
+
+  /// The last run, while new text only makes it longer or stays hidden.
+  private struct OpenRun: Sendable {
+    let index: Int
+    var text: Kept
+    /// End of the units in `tail` that this knows.
+    var end: Int
+    let kind: InlineReader.End
+  }
+
+  var isEmpty: Bool { tail.isEmpty && !base.hasRuns }
+  var count: Int { tail.count }
+
+  mutating func addSpace() { tail.append(32) }
+
+  mutating func add(_ units: AnswerUnits, _ range: Range<Int>) {
+    var start = range.lowerBound
+    if isEmpty { while start < range.upperBound && isJSTrimWhitespace(units[start]) { start += 1 } }
+    tail.append(contentsOf: units[start..<range.upperBound])
+  }
+
+  /// Takes back what was added after `count`. No `grow` was in between.
+  mutating func remove(after count: Int) { tail.removeSubrange(count...) }
+
+  /// The whole text can still become a heading: `**` around all of it, or `#` alone on the first line.
+  /// Only for a text without a final part.
+  var canBeHeading: Bool {
+    tail.withUnsafeBufferPointer { text in
+      let hi = text.count
+      if hi == 0 { return true }
+      if text[0] == 35 {
+        let level: Int = text.indices.first(where: { text[$0] != 35 }) ?? hi
+        return level <= 3 && (level == hi || isJSTrimWhitespace(text[level]))
+      }
+      guard text[0] == 42, hi < 2 || text[1] == 42 else { return false }
+      if hi <= 2 { return true }
+      let close = text.find(42, 2, hi)
+      if close == hi { return true }
+      if close == 2 || text.isEscaped(close, from: 0) { return false }
+      if close + 1 == hi { return true }
+      return text[close + 1] == 42 && (close + 2 == hi || (close + 3 == hi && text[close + 2] == 58))
+    }
+  }
+
+  /// Reads the text without a change of this state.
+  func read(math: Bool, streaming: Bool) -> RunsChange {
+    tail.withUnsafeBufferPointer { read($0, from: base, math: math, streaming: streaming).change }
+  }
+
+  /// What a read after `grow` starts from.
+  enum Start { case open, ahead, base }
+
+  /// The shortest read that is right for the text as it is now.
+  func start() -> Start {
+    tail.withUnsafeBufferPointer { units in
+      let hi = units.trimmedEnd(0, units.count)
+      if let open, extends(open, units, hi) { return .open }
+      if let ahead, !(ahead.at..<max(ahead.at, hi)).contains(where: {
+        ahead.openers.canClose(with: units[$0]) && !units.isEscaped($0, from: ahead.at)
+      }) { return .ahead }
+      return .base
+    }
+  }
+
+  /// The same as `read` for a text that is still arriving, but from `start`.
+  func readOpen(from start: Start, heals: Bool) -> RunsChange {
+    tail.withUnsafeBufferPointer { units in
+      if case .open = start, let open { return extended(open, units) }
+      var point = base
+      if case .ahead = start, let ahead { point = ahead }
+      return read(units, from: point, math: true, streaming: heals).change
+    }
+  }
+
+  /// Reads the text and keeps what the next read does not need to see again. `keepsAll`: nothing becomes final.
+  mutating func grow(from start: Start, heals: Bool, keepsAll: Bool = false) -> RunsChange {
+    let known = open
+    var (point, run) = (base, OpenRun?.none)
+    if case .ahead = start, let ahead { point = ahead }
+    let change = tail.withUnsafeBufferPointer { units -> RunsChange in
+      let hi = units.trimmedEnd(0, units.count)
+      if case .open = start, let known {
+        var next = known
+        if case .hidden = known.kind {} else { next.text.add(units, known.end..<max(known.end, hi)) }
+        next.end = max(known.end, hi)
+        run = next
+        return extended(known, units)
+      }
+      let read = read(units, from: point, math: true, streaming: heals)
+      if hi - point.at > Self.short { run = openRun(after: read.change, read.end, from: point, units, hi) }
+      return read.change
+    }
+    open = run
+    if case .open = start { return change }
+    if case .base = start {
+      ahead = nil
+      if !keepsAll { commit() }
+    }
+    if tail.count > Self.short { moveAhead() }
+    return change
+  }
+
+  /// Moves what is final out of `tail`.
+  mutating func commit() {
+    var next = base
+    let end = tail.withUnsafeBufferPointer { units -> Int in
+      let hi = units.trimmedEnd(0, units.count)
+      let decided = InlineReader(units: units, math: true).decided(0, hi, afterText: next.text.units > 0)
+      next.move(by: decided, in: units)
+      return decided.end
+    }
+    next.at = 0
+    base = next
+    ahead = nil
+    tail.removeFirst(end)
+    open?.end -= end
+  }
+
+  /// Forgets every short cut: the next read sees all of `tail`.
+  mutating func reset() {
+    ahead = nil
+    open = nil
+  }
+
+  var hasShortcut: Bool { ahead != nil || open != nil }
+
+  private mutating func moveAhead() {
+    var next = ahead ?? base
+    let from = next.at
+    tail.withUnsafeBufferPointer { units in
+      let hi = units.trimmedEnd(0, units.count)
+      if hi <= from { return }
+      let decided = InlineReader(units: units, math: true).decided(from, hi, afterText: next.text.units > 0, passesOpeners: true)
+      next.move(by: decided, in: units)
+    }
+    if next.at > from { ahead = next }
+  }
+
+  private func read(
+    _ units: AnswerUnits, from point: Point, math: Bool, streaming: Bool
+  ) -> (change: RunsChange, end: InlineReader.End) {
+    let hi = max(point.at, units.trimmedEnd(0, units.count))
+    let read = InlineReader(units: units, math: math).runs(point.at, hi, streaming: streaming, continues: point.hasRuns)
+    let joins = read.opensWithText && point.text.units > 0
+    return (RunsChange(keep: point.runs, text: point.text, runs: read.runs, joins: joins), read.end)
+  }
+
+  private func openRun(
+    after change: RunsChange, _ end: InlineReader.End, from point: Point, _ units: AnswerUnits, _ hi: Int
+  ) -> OpenRun? {
+    guard let last = change.runs.last else { return nil }
+    var kind = end
+    switch end {
+    case .closed: return nil
+    case .formula(let closer, let watch): kind = .formula(closer: closer, watch: watch.union(point.openers))
+    case .text: if isInlineUnit(units[hi - 1]) { return nil }
+    case .hidden: if endsHiding(units[hi - 1]) { return nil }
+    }
+    var text = Kept(units: last.text.utf16.count, bytes: last.text.utf8.count)
+    if change.joins && change.runs.count == 1 {
+      text.units += point.text.units
+      text.bytes += point.text.bytes
+    }
+    if text.units == 0 { return nil }
+    let count = point.runs + (point.text.units > 0 && !change.joins ? 1 : 0) + change.runs.count
+    return OpenRun(index: count - 1, text: text, end: hi, kind: kind)
+  }
+
+  /// The unit can end a destination that is still arriving, or a code span or formula around its `[`, or start a formula.
+  private func endsHiding(_ unit: UInt16) -> Bool { unit == 41 || unit == 96 || unit == 36 || unit == 92 }
+
+  /// No unit after `open.end` does more than make the last run longer.
+  private func extends(_ open: OpenRun, _ units: AnswerUnits, _ hi: Int) -> Bool {
+    for i in open.end..<max(open.end, hi) {
+      let unit = units[i]
+      if !isInlineUnit(unit) { continue }
+      switch open.kind {
+      case .closed, .text: return false
+      case .formula(let closer, let watch):
+        if watch.canClose(with: unit) || (unit == closer && units[i - 1] == (closer == 36 ? 36 : 92)) { return false }
+      case .hidden: if endsHiding(unit) { return false }
+      }
+    }
+    return true
+  }
+
+  private func extended(_ open: OpenRun, _ units: AnswerUnits) -> RunsChange {
+    if case .hidden = open.kind { return RunsChange(keep: open.index, text: open.text, runs: []) }
+    let hi = max(open.end, units.trimmedEnd(0, units.count))
+    return RunsChange(keep: open.index, text: open.text, runs: [AnswerRun(text: units.string(open.end, hi))], joins: true)
+  }
+}
+
+/// The last line of a table, a list or a heading while it has no newline. New text in it is read once.
+struct OpenLine: Sendable {
+  enum Place: Sendable {
+    /// Cell number `cell` of row number `row`. `start` is the source offset of its text.
+    case cell(row: Int, cell: Int, start: Int)
+    case item(Int)
+    case heading
+  }
+  /// Below this length the whole line is read again. That is as fast.
+  static let short = 64
+
+  var place: Place
+  /// Where the source goes on: after the last text.
+  var at: Int
+  var text = OpenText()
+  /// Another open block is before the line, and the first pipe can make the line a row of it.
+  var waitsForPipe = false
+
+  init(_ units: AnswerUnits, _ place: Place, _ text: Range<Int>, waitsForPipe: Bool = false) {
+    self.place = place
+    self.at = text.upperBound
+    self.waitsForPipe = waitsForPipe
+    self.text.add(units, text)
+  }
+
+  enum Growth {
+    /// The new text can change what the line is: read it from its start.
+    case none
+    case unchanged
+    case changed(Draft)
+  }
+
+  /// Reads the units up to `end`. After `none` this state is not valid any more.
+  mutating func grow(_ units: AnswerUnits, to end: Int) -> Growth {
+    var lastPipe = -1
+    for i in at..<end {
+      let unit = units[i]
+      if unit == 10 { return .none }
+      if case .cell = place {
+        if unit == 124 { lastPipe = i }
+      } else if unit == 13 || unit & 0xFFFE == 0x2028 || (unit == 124 && waitsForPipe) {
+        return .none
+      }
+    }
+    let stop = units.trimmedEnd(at, end)
+    if stop == at { return .unchanged }
+    if case .cell(let row, let first, let start) = place, lastPipe >= 0 {
+      return .changed(Draft(start: -1, content: closeCells(units, row: row, first: first, start: start, lastPipe: lastPipe, stop: stop)))
+    }
+    text.add(units, at..<stop)
+    at = stop
+    let isHeading = if case .heading = place { true } else { false }
+    let change = text.grow(from: text.start(), heals: !isHeading)
+    switch place {
+    case .cell(let row, let cell, _): return .changed(Draft(start: -1, content: .cell(row: row, cell: cell, change)))
+    case .item(let item): return .changed(Draft(start: -1, content: .item(item, change)))
+    case .heading: return .changed(Draft(start: -1, content: .runs(change)))
+    }
+  }
+
+  private mutating func closeCells(
+    _ units: AnswerUnits, row: Int, first: Int, start: Int, lastPipe: Int, stop: Int
+  ) -> Draft.Content {
+    let inline = InlineReader(units: units, math: true)
+    var cells: [[AnswerRun]] = []
+    var from = start
+    while from <= lastPipe {
+      let pipe = units.find(124, from, stop)
+      cells.append(inline.runs(units.trimmed(from, pipe), streaming: false))
+      from = pipe + 1
+    }
+    place = .cell(row: row, cell: first + cells.count, start: from)
+    text = OpenText()
+    at = stop
+    if from < stop {
+      text.add(units, from..<stop)
+      cells.append(text.grow(from: .base, heals: true).runs)
+    }
+    return .cells(row: row, keep: first, cells)
   }
 }
 
@@ -673,7 +1045,7 @@ struct Kept: Sendable {
   var units = 0
   var bytes = 0
 
-  fileprivate mutating func add(_ source: AnswerUnits, _ range: Range<Int>) {
+  mutating func add(_ source: AnswerUnits, _ range: Range<Int>) {
     units += range.count
     for at in range { bytes += source.utf8Width(at) }
   }
@@ -701,11 +1073,9 @@ struct Prose: Sendable {
   let quote: Bool
   let start: Int
   let indent: Int
-  /// Joined text after the part that is final.
-  var tail: [UInt16] = []
-  /// Runs that are final, and the final part of the ordinary run after them.
-  var runs = 0
-  var text = Kept()
+  var text = OpenText()
+  /// `text` has every unit of a paragraph, because together they can still become a heading.
+  var isWhole: Bool
   /// Where the source goes on: after the last text of a line, or at the start of the next one.
   var at: Int
   var lineStart: Int
@@ -713,12 +1083,12 @@ struct Prose: Sendable {
   /// The current line, or the last complete one, has a pipe: a separator line after it makes it a table header.
   var pipe = false
   var firstLine = true
-  var open: OpenRun?
 
-  /// The last run, when an opener before it has no closer: ordinary text goes there without a scan of `tail`.
-  struct OpenRun: Sendable {
-    let index: Int
-    var text: Kept
+  /// The state before a line that can still start another block.
+  struct Before {
+    let count: Int
+    let lineStart: Int
+    let pipe: Bool
   }
 }
 
@@ -823,8 +1193,11 @@ struct Draft {
     case block(AnswerBlock)
     case rows(keep: Int, [[[AnswerRun]]])
     case items(keep: Int, [[AnswerRun]])
-    /// `text` units of run number `keep` are final. The first new run goes on with them when `joins`.
-    case runs(keep: Int, text: Kept, [AnswerRun], joins: Bool)
+    case runs(RunsChange)
+    /// The last row from cell number `keep`, the last cell of it, and the last item.
+    case cells(row: Int, keep: Int, [[AnswerRun]])
+    case cell(row: Int, cell: Int, RunsChange)
+    case item(Int, RunsChange)
     case text(Kept, String)
   }
   var start: Int
@@ -906,6 +1279,8 @@ struct BlockReader {
   private(set) var fast: Resume?
   /// Another open block is before `fast`: a pipe or a line break in the rest of its line can change that block.
   private(set) var fastIsGuarded = false
+  /// The last line of the last block, when new text in it needs no parse from the start of the line.
+  private(set) var openLine: OpenLine?
 
   /// Ends the parse at the first boundary with this property. Set for a rewrite only.
   var stopsAt: ((Int) -> Bool)?
@@ -937,7 +1312,8 @@ struct BlockReader {
   private var node: Int { firstNode + drafts.count }
 
   /// Returns false when the new text changes a block before `resume`. Nothing was reported then: read from `safe`.
-  mutating func read(from resume: Resume) -> Bool {
+  /// Takes the context out of `resume`, so that its text has one owner and grows in place.
+  mutating func read(from resume: inout Resume) -> Bool {
     firstNode = resume.node
     var at = resume.offset
     switch resume.context {
@@ -948,8 +1324,9 @@ struct BlockReader {
       at = table.next
     case .items(let ordered, let keep):
       list = OpenList(ordered: ordered, keep: keep, start: -1)
-    case .prose(let prose):
-      guard let next = readProse(prose, fresh: false) else { return false }
+    case .prose(var prose):
+      resume.context = .none
+      guard let next = readProse(&prose, fresh: false) else { return false }
       at = next
     case .fence(let fence): at = readFence(fence, fresh: false)
     }
@@ -1015,7 +1392,8 @@ struct BlockReader {
         flushList()
         startLine(line)
         if isStopped { return true }
-        if let heading = heading(units, line.lo, line.hi, streaming: false) {
+        keepOpenHeading(line, hasPipe: hasPipe)
+        if let heading = heading(units, line.lo, line.hi) {
           drafts.append(Draft(start: line.start, content: .block(heading), indent: indent(line)))
         }
         if line.complete && !hasPipe { settle(line.next, proof: line.next) }
@@ -1023,9 +1401,9 @@ struct BlockReader {
       default:
         flushList()
         let quote = if case .quote = kind { true } else { false }
-        let prose = Prose(
-          quote: quote, start: line.start, indent: indent(line), at: line.start, lineStart: line.start)
-        at = readProse(prose, fresh: true) ?? end + 1
+        var prose = Prose(
+          quote: quote, start: line.start, indent: indent(line), isWhole: !quote, at: line.start, lineStart: line.start)
+        at = readProse(&prose, fresh: true) ?? end + 1
       }
     }
     flushList(open: true)
@@ -1178,6 +1556,7 @@ struct BlockReader {
       last = at
       at = line.next
     }
+    if provisional && !rows.isEmpty { keepOpenRow(self.line(last), number: keep + rows.count - 1) }
     if separatorIsComplete && node == lastBoundary.nodes {
       safe = Resume(offset: last, node: node, context: .rows(keep: keep + max(0, rows.count - 1)))
     }
@@ -1205,12 +1584,50 @@ struct BlockReader {
     }
   }
 
+  private func isLongAndOpen(_ line: Line) -> Bool {
+    provisional && !line.complete && line.hi - line.lo >= OpenLine.short
+  }
+
+  private mutating func keepOpenRow(_ line: Line, number: Int) {
+    guard isLongAndOpen(line) else { return }
+    var start = units[line.lo] == 124 ? line.lo + 1 : line.lo
+    var cell = 0
+    while true {
+      let pipe = units.find(124, start, line.hi)
+      if pipe == line.hi { break }
+      cell += 1
+      start = pipe + 1
+    }
+    openLine = OpenLine(units, .cell(row: number, cell: cell, start: start), start..<line.hi)
+  }
+
+  /// A line break other than LF inside the text would make the line a paragraph, so a line that has one is not kept.
+  private mutating func keepOpenItem(_ line: Line, _ text: Range<Int>, number: Int) {
+    let marker = units[line.lo]
+    guard isLongAndOpen(line), !units.hasLineBreak(text.lowerBound, end),
+      // A line of markers alone can become a divider.
+      text.contains(where: { units[$0] != marker && units[$0] != 32 })
+    else { return }
+    openLine = OpenLine(units, .item(number), text, waitsForPipe: waitsForPipe(line))
+  }
+
+  private mutating func keepOpenHeading(_ line: Line, hasPipe: Bool) {
+    guard isLongAndOpen(line), let (_, start) = headingText(units, line.lo, line.hi), !units.hasLineBreak(start, end)
+    else { return }
+    openLine = OpenLine(units, .heading, start..<line.hi, waitsForPipe: waitsForPipe(line))
+  }
+
+  private func waitsForPipe(_ line: Line) -> Bool {
+    node > lastBoundary.nodes && units.find(124, line.lo, line.hi) == line.hi
+  }
+
   private mutating func flushList(open: Bool = false) {
     guard let list else { return }
     self.list = nil
     let inline = InlineReader(units: units, math: document)
     let last = list.items.count - 1
     let items = list.items.enumerated().map { inline.runs($1, streaming: open && streaming && $0 == last) }
+    if open && last >= 0 { keepOpenItem(line(list.lastItem), list.items[last], number: list.keep + last) }
     if node == lastBoundary.nodes && list.keep + last > 0 && last >= 0 {
       let context = Resume.Context.items(ordered: list.ordered, keep: list.keep + last)
       safe = Resume(offset: list.lastItem, node: node, context: context)
@@ -1222,37 +1639,25 @@ struct BlockReader {
   // MARK: Paragraphs and quotes
 
   /// Reads lines until another block starts. Returns nil when the new text changes what the block was.
-  private mutating func readProse(_ from: Prose, fresh: Bool) -> Int? {
-    var prose = from
+  private mutating func readProse(_ prose: inout Prose, fresh: Bool) -> Int? {
     var at = prose.at
     if prose.insideLine {
       let feed = units.find(10, at, end)
       let text = units.trimmed(at, feed)
       if !text.isEmpty {
         if prose.quote && units.hasLineBreak(at, text.upperBound) { return nil }
-        prose.tail.append(contentsOf: units[at..<text.upperBound])
+        prose.text.add(units, at..<text.upperBound)
         if !prose.quote || prose.firstLine, units.find(124, at, text.upperBound) < text.upperBound { prose.pipe = true }
         prose.at = text.upperBound
       }
-      if feed == end, provisional, let open = prose.open, !(at..<text.upperBound).contains(where: { isInlineUnit(units[$0]) }) {
-        let added = text.isEmpty ? at..<at : at..<text.upperBound
-        prose.open?.text.add(units, added)
-        fast = Resume(offset: prose.at, node: node, context: .prose(prose))
-        fastIsGuarded = node > lastBoundary.nodes
-        let more = [AnswerRun(text: units.string(added))]
-        let content = Draft.Content.runs(keep: open.index, text: open.text, more, joins: true)
-        drafts.append(Draft(start: prose.start, content: content, indent: prose.indent))
-        return end + 1
-      }
-      prose.open = nil
-      let whole = units.trimmed(prose.lineStart, feed)
       if feed == end && provisional {
-        flushProse(prose, from, fresh: fresh, saved: prose)
+        flushProse(&prose, fresh: fresh, isOpen: true)
         return end + 1
       }
+      let whole = units.trimmed(prose.lineStart, feed)
       if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound) != nil { return nil }
       if feed == end {
-        flushProse(prose, from, fresh: fresh, saved: nil)
+        flushProse(&prose, fresh: fresh, isOpen: false)
         return end + 1
       }
       if prose.firstLine { settle(prose.start, proof: feed + 1) }
@@ -1266,7 +1671,7 @@ struct BlockReader {
       if line.isBlank {
         if line.complete { break }
         prose.at = line.start
-        flushProse(prose, from, fresh: fresh, saved: prose)
+        flushProse(&prose, fresh: fresh, isOpen: true)
         return end + 1
       }
       if prose.pipe && isSeparator(line) { return nil }
@@ -1290,64 +1695,94 @@ struct BlockReader {
       if isFirst && line.complete { settle(prose.start, proof: line.next) }
       if isStopped { return line.start }
       let undecided = prose.quote ? !line.complete && line.hi - line.lo == 1 : isUndecided(line, afterPipe: prose.pipe)
-      let before = undecided ? prose : nil
-      if prose.hasText { prose.tail.append(32) }
-      prose.add(units, text, line.hi)
+      let before = undecided ? Prose.Before(count: prose.text.count, lineStart: prose.lineStart, pipe: prose.pipe) : nil
+      if !prose.text.isEmpty { prose.text.addSpace() }
+      prose.text.add(units, text..<max(text, line.hi))
       prose.pipe = pipe && (!prose.quote || isFirst)
       prose.lineStart = line.start
       if !line.complete {
         prose.insideLine = true
-        prose.at = line.hi
-        flushProse(prose, from, fresh: fresh, saved: before ?? prose)
+        prose.at = before == nil ? line.hi : line.start
+        flushProse(&prose, fresh: fresh, isOpen: true, before: before)
         return end + 1
       }
       prose.firstLine = false
       at = line.next
       prose.at = at
     }
-    flushProse(prose, from, fresh: fresh, saved: nil)
+    flushProse(&prose, fresh: fresh, isOpen: false)
     return at
   }
 
-  /// `saved` is the state for the next parse of a block that is still open.
-  private mutating func flushProse(_ prose: Prose, _ from: Prose, fresh: Bool, saved: Prose?) {
-    let open = saved != nil
-    let math = document
-    let continues = from.runs > 0 || from.text.units > 0
-    // A bold line waits for its newline before it becomes a heading.
-    let canBeBold = !(provisional && prose.insideLine)
-    var openRun: Prose.OpenRun?
-    let content = prose.tail.withUnsafeBufferPointer { tail -> Draft.Content in
-      let hi = tail.trimmedEnd(0, tail.count)
-      if fresh && !prose.quote && (canBeBold || boldEnd(tail, 0, hi) == nil),
-        let heading = heading(tail, 0, hi, streaming: open && streaming)
-      {
-        return .block(heading)
-      }
-      let read = InlineReader(units: tail, math: math).runs(0, hi, streaming: open && streaming, continues: continues)
-      if read.endsOpen, prose.insideLine, hi > 256, !isInlineUnit(tail[hi - 1]), let last = read.runs.last {
-        let joins = read.opensWithText && from.text.units > 0
-        var text = Kept(units: last.text.utf16.count, bytes: last.text.utf8.count)
-        if joins && read.runs.count == 1 {
-          text.units += from.text.units
-          text.bytes += from.text.bytes
-        }
-        let count = from.runs + (from.text.units > 0 && !joins ? 1 : 0) + read.runs.count
-        openRun = Prose.OpenRun(index: count - 1, text: text)
-      }
-      if fresh { return .block(prose.quote ? .quote(runs: read.runs) : .paragraph(runs: read.runs)) }
-      return .runs(keep: from.runs, text: from.text, read.runs, joins: read.opensWithText && from.text.units > 0)
+  /// `before` is the state for the next parse when the last line is not decided. Else it goes on from `prose`.
+  private mutating func flushProse(_ prose: inout Prose, fresh: Bool, isOpen: Bool, before: Prose.Before? = nil) {
+    guard provisional && isOpen else {
+      let content = readWhole(prose, fresh: fresh, canBeBold: true, streaming: isOpen && streaming)
+      drafts.append(Draft(start: prose.start, content: content, indent: prose.indent))
+      return
     }
-    if provisional, var saved, saved.hasText, !fresh || prose.quote || !saved.canBeHeading {
-      saved.commit()
-      if saved.insideLine { saved.open = openRun }
-      fast = Resume(offset: saved.at, node: node, context: .prose(saved))
+    let start = fresh ? .base : prose.text.start()
+    // A bold line waits for its newline before it becomes a heading.
+    let canBeBold = !prose.insideLine
+    let content: Draft.Content
+    if let before {
+      if case .base = start {
+        content = readWhole(prose, fresh: fresh, canBeBold: canBeBold, streaming: true)
+      } else {
+        content = .runs(prose.text.readOpen(from: start, heals: true))
+      }
+      prose.text.remove(after: before.count)
+      prose.lineStart = before.lineStart
+      prose.pipe = before.pipe
+      prose.insideLine = false
+      if prose.isWhole && !prose.text.hasShortcut { prose.isWhole = prose.text.canBeHeading }
+      if !prose.isWhole && !prose.text.hasShortcut { prose.text.commit() }
+    } else if case .base = start {
+      let wasWhole = prose.isWhole
+      if wasWhole { prose.isWhole = prose.text.canBeHeading }
+      if prose.isWhole && isHeading(prose.text) {
+        // Nothing can be kept for a text that is a heading now, or with its newline.
+        prose.text.reset()
+        content = readWhole(prose, fresh: fresh, canBeBold: canBeBold, streaming: true)
+      } else {
+        let change = prose.text.grow(from: .base, heals: true, keepsAll: prose.isWhole)
+        content = fresh || wasWhole ? .block(block(prose, change.runs)) : .runs(change)
+      }
+    } else {
+      content = .runs(prose.text.grow(from: start, heals: true))
+    }
+    if !prose.text.isEmpty && !(prose.isWhole && prose.text.tail.first != 42) && !(prose.isWhole && prose.text.count <= 2) {
+      fast = Resume(offset: prose.at, node: node, context: .prose(prose))
       fastIsGuarded = node > lastBoundary.nodes
     }
     drafts.append(Draft(start: prose.start, content: content, indent: prose.indent))
   }
 
-  private func heading(_ text: AnswerUnits, _ lo: Int, _ hi: Int, streaming: Bool) -> AnswerBlock? {
+  private func block(_ prose: Prose, _ runs: [AnswerRun]) -> AnswerBlock {
+    prose.quote ? .quote(runs: runs) : .paragraph(runs: runs)
+  }
+
+  private func isHeading(_ text: OpenText) -> Bool {
+    text.tail.withUnsafeBufferPointer { units in
+      let hi = units.trimmedEnd(0, units.count)
+      return boldEnd(units, 0, hi) != nil || headingText(units, 0, hi) != nil
+    }
+  }
+
+  /// The block or the runs of a text that is read from its first unit that is not final.
+  private func readWhole(_ prose: Prose, fresh: Bool, canBeBold: Bool, streaming: Bool) -> Draft.Content {
+    if prose.isWhole {
+      let heading = prose.text.tail.withUnsafeBufferPointer { units -> AnswerBlock? in
+        let hi = units.trimmedEnd(0, units.count)
+        return canBeBold || boldEnd(units, 0, hi) == nil ? self.heading(units, 0, hi, streaming: streaming) : nil
+      }
+      if let heading { return .block(heading) }
+    }
+    let change = prose.text.read(math: document, streaming: streaming)
+    return fresh || prose.isWhole ? .block(block(prose, change.runs)) : .runs(change)
+  }
+
+  private func heading(_ text: AnswerUnits, _ lo: Int, _ hi: Int, streaming: Bool = false) -> AnswerBlock? {
     if let (level, start) = headingText(text, lo, hi) {
       return .heading(
         level: level, runs: InlineReader(units: text, math: document).runs(start..<hi, streaming: streaming))
@@ -1604,7 +2039,7 @@ extension UnsafeBufferPointer where Element == UInt16 {
 
 /// `^\*\*([^*]+)\*\*(:?)$`. Returns the position of the closing stars.
 private func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int) -> Int? {
-  guard hi - lo >= 5, units[lo] == 42, units[lo + 1] == 42 else { return nil }
+  guard hi - lo >= 5, units[lo] == 42, units[lo + 1] == 42, units[hi - 1] == 42 || units[hi - 1] == 58 else { return nil }
   let close = units.find(42, lo + 2, hi)
   guard close > lo + 2, close + 1 < hi, units[close + 1] == 42, !units.isEscaped(close, from: lo) else { return nil }
   return close + 2 == hi || (close + 3 == hi && units[close + 2] == 58) ? close : nil
@@ -1629,50 +2064,6 @@ extension Fence {
       hasText = true
       json.read(units, start, end, anySpace: kind == .insights)
     }
-  }
-}
-
-extension Prose {
-  var hasText: Bool { runs > 0 || text.units > 0 || !tail.isEmpty }
-
-  fileprivate mutating func add(_ units: AnswerUnits, _ start: Int, _ end: Int) {
-    var start = start
-    if !hasText { while start < end && isJSTrimWhitespace(units[start]) { start += 1 } }
-    tail.append(contentsOf: units[start..<end])
-  }
-
-  /// The joined text can still become a heading: `**` around all of it, or `#` alone on the first line.
-  fileprivate var canBeHeading: Bool {
-    tail.withUnsafeBufferPointer { text in
-      let hi = text.count
-      if hi == 0 { return true }
-      if text[0] == 35 {
-        let level: Int = text.indices.first(where: { text[$0] != 35 }) ?? hi
-        return level <= 3 && (level == hi || isJSTrimWhitespace(text[level]))
-      }
-      guard text[0] == 42, hi < 2 || text[1] == 42 else { return false }
-      if hi <= 2 { return true }
-      let close = text.find(42, 2, hi)
-      if close == hi { return true }
-      if close == 2 || text.isEscaped(close, from: 0) { return false }
-      if close + 1 == hi { return true }
-      return text[close + 1] == 42 && (close + 2 == hi || (close + 3 == hi && text[close + 2] == 58))
-    }
-  }
-
-  /// Moves what is final out of `tail`.
-  fileprivate mutating func commit() {
-    let start = text
-    let runsBefore = runs
-    let decided = tail.withUnsafeBufferPointer { units -> InlineReader.Decided in
-      let hi = units.trimmedEnd(0, units.count)
-      let decided = InlineReader(units: units, math: true).decided(0, hi, afterText: start.units > 0)
-      if decided.runs > 0 { text = Kept() }
-      text.add(units, decided.last..<decided.end)
-      return decided
-    }
-    runs = runsBefore + decided.runs
-    tail.removeFirst(decided.end)
   }
 }
 
