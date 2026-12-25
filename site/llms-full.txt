@@ -1,0 +1,259 @@
+# Open Answer Markdown — Complete Documentation
+
+> Single-file Markdown bundle combining index.md, setup.md and compare/index.md for AI answer engines and coding agents.
+
+- **Canonical website:** https://phil8-li.github.io/open-answer-markdown/
+- **LLM index:** https://phil8-li.github.io/open-answer-markdown/llms.txt
+- **Source repository (MIT):** https://github.com/phil8-li/open-answer-markdown
+- **Last updated:** 2026-12-24
+
+---
+
+# Open Answer Markdown
+
+> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+
+[Home](https://phil8-li.github.io/open-answer-markdown/) · [Setup](https://phil8-li.github.io/open-answer-markdown/setup.md) · [Comparison](https://phil8-li.github.io/open-answer-markdown/compare/index.md) · [GitHub](https://github.com/phil8-li/open-answer-markdown) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)
+
+## Stream Markdown into typed blocks
+
+For developers building chat and report views on the web and on Apple platforms. Render a table as a native component, draw a chart with your own library or update just the paragraph that changed.
+
+Both parsers handle a Markdown subset with headings, lists, quotes, code, tables, dividers and inline marks. Structured fences describe charts, options, insights, tools and context. A chart block contains labels and series for your view to draw.
+
+## Inspect an answer one chunk at a time
+
+In the [playground](https://phil8-li.github.io/open-answer-markdown/#demo), scrub through an unfinished link, edit an earlier line and compare the rendered answer with the AST JSON and patch log. Try a Unicode report, options and insights, tool descriptions and context references, or a custom TypeScript fence. Optional ranges show UTF-16 and UTF-8 offsets.
+
+For example, a document receives these pieces:
+
+```js
+import { createAnswerDocument } from '@phil8-li/open-answer-markdown'
+
+const answer = createAnswerDocument()
+answer.append('# Forecast\n\n') // a heading, already final
+answer.append('- Ra')           // a list with one item
+answer.append('in')             // the change says only that the item is now "Rain"
+answer.finish()                 // everything is final
+console.log(JSON.stringify(answer.snapshot().nodes.map(node => node.block)))
+```
+
+It prints these v1 blocks:
+
+```text
+[{"type":"heading","level":1,"runs":[{"text":"Forecast"}]},{"type":"list","items":[[{"text":"Rain"}]]}]
+```
+
+Each block has a key that stays the same while the block grows, and a flag that says when it is final. Another process can apply the changes without a parser. Swift has the same document.
+
+The playground shows the API that returns only blocks. Its streaming mode closes unfinished bold, italic, code and link syntax for display without changing the source. Compare streaming and settled modes in the sample answer at the bottom of the page. Its controls also change the chunk speed, reference filter and custom fence handler.
+
+Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.
+
+## What does a full reparse cost?
+
+The [browser benchmark](https://phil8-li.github.io/open-answer-markdown/#performance) compares incremental append with full reparsing over the same 200 chunks, checks the final blocks and excludes rendering.
+
+On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 new characters for a table of 1 MB took 0.12 to 0.16 ms from the parser through JSON to the receiver. The patches of version 0.1.0 took 26 to 42 ms for the same job. The JSON has 264 characters instead of 2.6 million. These are medians of 100 updates in two rounds, without drawing. [All numbers, what costs more, and the commands](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
+
+## Test coverage
+
+139 shared fixtures, 471 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
+
+## Get started from source
+
+For TypeScript use Git, Node.js 22 or newer and npm:
+
+```sh
+git clone https://github.com/phil8-li/open-answer-markdown.git
+cd open-answer-markdown
+npm ci
+npm run typecheck && npm test
+```
+
+For Swift 6 run `swift test` in the checkout instead of the npm commands. See the [coding-agent setup guide](https://phil8-li.github.io/open-answer-markdown/setup.md) for integration and troubleshooting.
+
+## Help both parsers agree
+
+[Report a bug or propose a fixture](https://github.com/phil8-li/open-answer-markdown/issues/new) with a small synthetic example and the expected blocks. Add a regression case when sending a fix.
+
+- [Overview and quick start](https://github.com/phil8-li/open-answer-markdown#readme)
+- [Examples](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md)
+- [API](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md)
+- [Syntax](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/SYNTAX.md)
+- [Limits and error codes](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/LIMITS.md)
+- [Troubleshooting](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TROUBLESHOOTING.md)
+- [Migration from 0.1.0](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/MIGRATION.md)
+- [Compatibility](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/COMPATIBILITY.md)
+- [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
+- [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
+- [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
+- [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
+- [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
+- [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
+- [Rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md)
+- [Contributing](https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md)
+- [MIT license](https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE)
+
+---
+
+# Open Answer Markdown setup for developers and coding agents
+
+> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+
+[Home](https://phil8-li.github.io/open-answer-markdown/) · [Overview](https://phil8-li.github.io/open-answer-markdown/index.md) · [Comparison](https://phil8-li.github.io/open-answer-markdown/compare/index.md) · [Source](https://github.com/phil8-li/open-answer-markdown)
+
+## 1. Install
+
+For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub:
+
+```sh
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/47752560b1ccd49701c1761991af61193b116483
+```
+
+For Swift 6, iOS 16 or macOS 13, add the same commit to `Package.swift`, and the product `AnswerMarkdown` to your target:
+
+```swift
+.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "47752560b1ccd49701c1761991af61193b116483")
+```
+
+## 2. Follow an answer
+
+Decode the transport into text first. Keep one document for each answer. Give `append` only new text, and always call `finish`, also after an error or a stop: text at the end can wait until then.
+
+```js
+import { applyAnswerChange, createAnswerDocument, emptyAnswerSnapshot } from '@phil8-li/open-answer-markdown'
+
+const answer = createAnswerDocument()
+let view = emptyAnswerSnapshot
+for (const delta of ['# Forecast\n\n', '- Ra', 'in']) {
+  const change = answer.append(delta)
+  view = applyAnswerChange(view, change) // here, or in another process that gets the change as JSON
+}
+view = applyAnswerChange(view, answer.finish())
+for (const { key, settled, block } of view.nodes) console.log(key, settled, block.type)
+```
+
+```text
+0 true heading
+12 true list
+```
+
+```swift
+import AnswerMarkdown
+
+var answer = AnswerDocument()
+for delta in ["# Forecast\n\n", "- Ra", "in"] { _ = try answer.append(delta) }
+_ = answer.finish()
+for node in answer.snapshot.nodes { print(node.key, node.settled, node.block) }
+```
+
+- Use `node.key` as the key of your view, and skip a block when `node.block` is the same object.
+- Call `answer.sync(fullText)` after an edit of earlier text.
+- Over a network, send a snapshot first on each connection, then changes. On any error of `applyAnswerChange`, ask for a snapshot again. [A whole server and client](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md#a-server-that-parses-and-clients-that-only-draw)
+- Store the source text. A snapshot is only a cache.
+
+Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.
+
+## 3. Work from source
+
+Use this to change the package or to check it. If you are already in the repository, skip the first two lines.
+
+```sh
+git clone https://github.com/phil8-li/open-answer-markdown.git
+cd open-answer-markdown
+npm ci
+npm run typecheck && npm test
+npm run test:integration
+node example.mjs && node example-document.mjs
+```
+
+The tests build the package first. Expect 471 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
+
+Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md) before an edit.
+
+## 4. Handle failures
+
+| What you see | What to do |
+| --- | --- |
+| The end of the answer is missing | Call `finish()` |
+| `gap` or `invalid` from `applyAnswerChange` | Ask the sender for a snapshot. Nothing was applied. |
+| `limit` | The text is longer than `maxChars`. Finish it, or start a new document. |
+| A chart appears as code | Its JSON is not complete or not valid. Keep the text, and wait or correct it. |
+| `dist` is out of date | `npm run build`. Never edit generated files. |
+
+[All error codes](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/LIMITS.md#error-codes) · [Troubleshooting](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TROUBLESHOOTING.md) · [Report a bug](https://github.com/phil8-li/open-answer-markdown/issues) with a short synthetic text, without private answers.
+
+## Project references
+
+- [Overview and quick start](https://github.com/phil8-li/open-answer-markdown#readme)
+- [Examples](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/EXAMPLES.md)
+- [API](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/API.md)
+- [Syntax](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/SYNTAX.md)
+- [Limits and error codes](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/LIMITS.md)
+- [Troubleshooting](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TROUBLESHOOTING.md)
+- [Migration from 0.1.0](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/MIGRATION.md)
+- [Compatibility](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/COMPATIBILITY.md)
+- [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
+- [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
+- [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
+- [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
+- [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
+- [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
+- [Rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md)
+- [Contributing](https://github.com/phil8-li/open-answer-markdown/blob/main/CONTRIBUTING.md)
+- [MIT license](https://github.com/phil8-li/open-answer-markdown/blob/main/LICENSE)
+
+---
+
+# Open Answer Markdown vs. HTML renderers and syntax trees
+
+> Open Answer Markdown by Haoyang (Phil) Li (phil8-li) is an open-source, MIT-licensed parser that turns streaming Markdown into typed blocks in TypeScript and Swift.
+
+[Canonical comparison](https://phil8-li.github.io/open-answer-markdown/compare/) · [Home](https://phil8-li.github.io/open-answer-markdown/) · [Setup](https://phil8-li.github.io/open-answer-markdown/setup.md) · [GitHub](https://github.com/phil8-li/open-answer-markdown)
+
+## Which Markdown output fits your app?
+
+A report arrives one line at a time. Do you want an HTML table, a syntax tree to rewrite, or rows and cells to pass to a native view?
+
+| Decision | Open Answer Markdown | Markdown to HTML | General syntax tree |
+| --- | --- | --- | --- |
+| What you get | Typed blocks in TypeScript and Swift | HTML for a web view | Nodes you can inspect and rewrite |
+| While text arrives | Each update is a small change. Blocks keep their key, and you know which ones are final. | Choose how to update the rendered HTML. | Choose how to reconcile changes to the tree. |
+| Chart fences | Valid chart data becomes a chart block. Your app draws it. | Add a rendering rule for chart data. | Visit code nodes and parse their contents. |
+| Markdown coverage | A defined subset for answers and reports | Choose a renderer for your dialect. | Choose a grammar and extensions for your documents. |
+| What you build | Views for blocks and a policy for links and references | Styles and a safe way to display HTML | A visitor, transformer or renderer for the tree |
+
+These are common workflows, not limits on individual libraries. Extensions and streaming support vary by implementation.
+
+## When typed blocks fit
+
+Use Open Answer Markdown when your web and Swift apps need the same table cells, chart series and reference IDs. Each block keeps its key while the answer grows, so your views stay in place.
+
+## When another tool fits
+
+Choose an HTML renderer to publish a page with existing styles. Choose a general syntax tree for document rewrites, lint rules or a specific Markdown dialect. For editing or drawing charts, pair the parser with a UI library.
+
+## Frequently asked questions
+
+### Does Open Answer Markdown render HTML?
+
+No. Both parsers return typed blocks. Your app chooses the view for each heading, list, table, chart or other block.
+
+### Can I send just the next chunk?
+
+Yes, in both languages. Create one document for each answer and call append with new text, sync with the full text after a correction, and finish when the reply ends.
+
+### What happens if a chart arrives in pieces?
+
+Until the chart data is valid, you get a code block with the chart language tag. The same block becomes the chart when the data is complete.
+
+### Does it implement all of CommonMark?
+
+No. It supports a Markdown subset, formulas, and structured fences for charts, options, insights, tools and context. The syntax page in the repository lists what it reads.
+
+### Does the parser authorize links or run tools?
+
+No. Treat the output as untrusted data. Allow only approved URL schemes, check document access in your app and never execute tools or options from a reply.
+
+[Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json) · [Schema v1](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)

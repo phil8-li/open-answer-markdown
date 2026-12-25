@@ -20,7 +20,7 @@ const base = 'https://phil8-li.github.io/open-answer-markdown/'
 let bytes = 0
 for (const file of files) {
   bytes += statSync(source(file)).size
-  if (/\.(woff2|jpg)$/.test(file)) continue
+  if (/\.(woff2|jpg|ico)$/.test(file)) continue
   const raw = read(file)
   assert.doesNotMatch(raw, /(?:\/home\/|\/Users\/|file:\/\/|localhost:|127\.0\.0\.1|@users\.noreply|phils-[\w-]+|\bgo\/|\w+\.corp\.|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[\w]{30,})/i, file)
   if (!file.endsWith('.html')) continue

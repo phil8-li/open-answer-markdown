@@ -243,6 +243,7 @@ ${coverage} Both languages keep finished blocks and report small changes. Each b
 - [Setup for coding agents](${url}setup.md): install, first program in TypeScript and Swift, checks, error recovery.
 - [Homepage in Markdown](${url}index.md): streaming example, benchmark context and scope.
 - [Compare approaches and read FAQs](${url}compare/index.md): typed blocks, HTML or a general syntax tree.
+- [Complete single-file docs](${url}llms-full.txt): combined Markdown mirror of index.md, setup.md and compare/index.md.
 - [Interactive playground](${url}#demo): inspect edits, JSON and patches.
 
 ## Install
@@ -303,6 +304,7 @@ function comparisonHTML() {
   <meta name="description" content="${description}">
   <link rel="canonical" href="${url}compare/">
   <link rel="alternate" type="text/markdown" href="./index.md">
+  <link rel="icon" href="../favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="${escape(name)}">
@@ -394,15 +396,38 @@ ${compare.faq.map(([question, answer]) => `    <article><h3>${escape(question)}<
   <div class="next"><a class="btn btn-primary" href="../#demo">Try the playground</a><a class="btn btn-secondary" href="${source}Tests/AnswerMarkdownTests/cases.json">Read shared fixtures</a></div>
   <nav aria-label="References"><a href="./index.md">Comparison in Markdown</a><a href="../index.md">Overview</a><a href="../llms.txt">LLM index</a><a href="${source}schema/answer-blocks.v1.json">Schema v1</a><a href="${source}LICENSE">MIT · ${escape(owner.name)}</a></nav>
 </main>
+<script type="module">const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
 </body>
 </html>
 `
 }
 
+const llmsFull = `# ${name} — Complete Documentation
+
+> Single-file Markdown bundle combining index.md, setup.md and compare/index.md for AI answer engines and coding agents.
+
+- **Canonical website:** ${url}
+- **LLM index:** ${url}llms.txt
+- **Source repository (MIT):** ${repo}
+- **Last updated:** ${updatedDate}
+
+---
+
+${overview.trimEnd()}
+
+---
+
+${setup.trimEnd()}
+
+---
+
+${comparisonMD.trimEnd()}
+`
+
 const agents = ['*', 'Googlebot', 'Google-Extended', 'OAI-SearchBot', 'GPTBot', 'ChatGPT-User', 'ClaudeBot',
   'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Applebot', 'Applebot-Extended', 'bingbot']
 const robots = agents.map(agent => `User-agent: ${agent}\nAllow: /\n\n`).join('') + `Sitemap: ${url}sitemap.xml\n`
-const pages = ['', 'compare/', 'index.md', 'compare/index.md', 'setup.md', 'llms.txt']
+const pages = ['', 'compare/', 'index.md', 'compare/index.md', 'setup.md', 'llms.txt', 'llms-full.txt']
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${pages.map(path => `  <url><loc>${escape(url + path)}</loc><lastmod>${updatedDate}</lastmod></url>`).join('\n')}
@@ -412,7 +437,7 @@ ${pages.map(path => `  <url><loc>${escape(url + path)}</loc><lastmod>${updatedDa
 export function generatedPages() {
   return {
     'index.html': homeHTML(), 'index.md': overview, 'setup.md': setup, 'llms.txt': llms,
-    'compare/index.html': comparisonHTML(), 'compare/index.md': comparisonMD,
+    'llms-full.txt': llmsFull, 'compare/index.html': comparisonHTML(), 'compare/index.md': comparisonMD,
     'robots.txt': robots, 'sitemap.xml': sitemap,
   }
 }

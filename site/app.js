@@ -70,3 +70,9 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     }
   }
 }
+const loadTrack = () => {
+  const mod = ['.', 'track.js'].join('/')
+  import(mod).then(m => m.initTracking?.()).catch(() => {})
+}
+if (document.readyState === 'complete') loadTrack()
+else addEventListener('load', loadTrack, { once: true })
