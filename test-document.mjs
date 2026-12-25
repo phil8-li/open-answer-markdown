@@ -580,6 +580,63 @@ test("a growing cell or bold line reads the new text on both stream APIs", () =>
   }
 })
 
+test("a hidden destination is complete each time a document finishes or a stream changes mode", () => {
+  const first = "[x](" + "a".repeat(508)
+  const { document, take } = follow()
+  const options = { streaming: true }
+  const stream = createAnswerMarkdownStream(options)
+  let text = ""
+
+  for (const delta of [first, "b", "c", ")"]) {
+    text += delta
+    take(document.sync(text))
+    options.streaming = true
+    assert.deepEqual(stream.append(delta).blocks, parseAnswerMarkdown(text, options))
+    assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false, {}).nodes)
+
+    take(document.finish())
+    options.streaming = false
+    assert.deepEqual(stream.append("").blocks, parseAnswerMarkdown(text, options))
+    assert.deepEqual(document.snapshot().nodes, parseAnswerDocument(text).nodes)
+  }
+})
+
+test("a closer rewinds the provisional runs without changing unread snapshots", () => {
+  const lead = "Earlier `text` and **more**. ".repeat(24)
+  for (const [head, repeated, last] of [
+    [lead + "`", "a*a*", "`"], [lead + "[", "a*a*", "](url)"], [lead + "*", "`x` ", "*"],
+    [lead + "`a [b ", "*c* ", "](url)`"], [lead + "`a [b ", "*c* ", "`](url)"],
+    [lead + "\n**", "`x` ", "**:\n"], [lead + "[a](", "url[1]/", "\\)end)"],
+    ["# **", "word ", "**\r\n"], ["- start\n  - ", "word ", "| b\n--|--\n"], ["1. one\n  2. `", "a*a*", "`\n"],
+  ]) {
+    const doc = createAnswerDocument(), stream = createAnswerMarkdownStream({ streaming: true })
+    let text = head
+    doc.append(head)
+    stream.append(head)
+    const pending = []
+    const step = (delta) => {
+      text += delta
+      doc.append(delta)
+      return stream.append(delta)
+    }
+    for (let i = 0; i < 320; i++) {
+      const update = step(repeated)
+      if (i === 96 || i === 319) pending.push([text, doc.snapshot(), update])
+    }
+    for (const work of [doc.stats().parsed, stream.stats().reparsedChars]) assert.ok(work < 60000, `${head.slice(-10)}: ${work}`)
+    for (const unit of last) {
+      const update = step(unit)
+      pending.push([text, doc.snapshot(), update])
+    }
+    doc.finish()
+    assert.deepEqual(doc.snapshot().nodes, parseAnswerDocument(text).nodes)
+    for (const [prefix, snapshot, update] of pending) {
+      assert.deepEqual(plain(snapshot.nodes), oracle(prefix, false, {}).nodes)
+      assert.deepEqual(update.blocks, parseAnswerMarkdown(prefix, { streaming: true }))
+    }
+  }
+})
+
 test("an open row is read again for small pieces, but the cost does not grow with the answer", () => {
   const cost = (count, step) => {
     const row = `| ${"cell text here | ".repeat(8)}\n`

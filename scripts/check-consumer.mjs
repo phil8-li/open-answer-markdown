@@ -16,9 +16,9 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
 const MAX_ARCHIVE_BYTES = 60_000
-// All shipped JavaScript, compressed as one file: the measured 43,430 bytes plus 3%. The README is in the archive too,
-// so only this number shows that code grew. Raise it only for a reason.
-const MAX_CODE_BYTES = 44_730
+// All shipped JavaScript, compressed together. Rewindable inline, row and heading checkpoints
+// take the build to 45,534 bytes; allow about 500 bytes of headroom. The archive also includes the README.
+const MAX_CODE_BYTES = 46_000
 const BASELINE_COMMIT = "c37d9e6"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
