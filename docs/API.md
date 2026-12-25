@@ -44,7 +44,7 @@ A call that throws changes nothing, so you can make the same call again.
 | `revision` | The revision of the snapshot |
 | `chars`, `held` | Length of the text, and how much of its end waits |
 | `nodes`, `settled` | Number of nodes, and how many of them are final |
-| `parsed` | Units read in total. More than `chars`: an open row or item is read again for each piece. In pieces of 64 characters it is 1 to 2 times `chars`, in single characters about half the length of a row. [Values](PERFORMANCE.md#work-for-each-character) |
+| `parsed` | Units read in total. Small pieces still exceed `chars` during short-prefix warmup or syntax rewinds (in pieces of 64 characters about 1 to 2 times `chars`, in single characters about 6 to 10 times on short-line tables and lists). [Values](PERFORMANCE.md#work-for-each-character) |
 | `rewrites` | Calls of `sync` with a text that did not only grow |
 
 ### Callbacks

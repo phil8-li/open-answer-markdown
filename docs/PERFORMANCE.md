@@ -16,11 +16,11 @@ All values come from one development machine, not from a server or a phone. The 
 Two values are round 1 / round 2. `n` is the number of measured updates in each round. The comparison ran with a harness that is not in this repository. To measure the same things yourself:
 
 ```sh
-npm run test:performance            # all three scripts below
+npm run test:performance            # runs the first three scripts below
 node bench.mjs                      # whole answers with the API of 0.1.0
 node scripts/bench-active.mjs       # one block that grows, 16 KB to 1 MB
 node scripts/bench-document.mjs     # a document and its receiver, next to v1 patches
-node scripts/bench-open-tail.mjs    # open rows, list items, headings, markers, links (4K-16K)
+node scripts/bench-open-tail.mjs    # standalone open-tail scaling & AB/BA benchmark (4K-16K)
 ```
 
 To compare with 0.1.0, take its build from the history. The first two scripts accept it:
@@ -69,16 +69,16 @@ All JSON for one answer of 100 KB in pieces of 64 characters, for each character
 
 For 128 KB in pieces of 64 characters, the parser of 0.1.0 read 1,024 characters for each character of the text when the app had an `acceptReference`, or when the text had a citation, a lone star, a pipe in a paragraph, a list directly after a line, an indented second line, or an empty quote line. Now it reads 1.0 to 1.4.
 
-An open row or item is read again for each piece. So a stream of small pieces, or a table with long rows, reads more. Characters read for each character of a 128 KB text without options, in pieces of 1 / 4 / 8 / 64 characters:
+In 0.2.0, an open row or item was read again for each piece. Rewindable local parse points now keep long open rows, list items, and headings linear. Characters read for each character of a 128 KB text without options, in pieces of 1 / 4 / 8 / 64 characters:
 
-| Input | Length of a line | 0.1.0, stream | 0.2.0, document |
-| --- | ---: | ---: | ---: |
-| Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 |
-| Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 |
-| Table with 8 columns | 139 | 147.4 / 37.6 / 19.3 / 3.3 | 71.7 / 18.7 / 9.8 / 2.1 |
-| List | 26 | 17.4 / 5.2 / 3.1 / 1.3 | 17.3 / 5.2 / 3.1 / 1.3 |
+| Input | Length of a line | 0.1.0, stream | 0.2.0, document | Current, document |
+| --- | ---: | ---: | ---: | ---: |
+| Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 | 5.8 / 2.2 / 1.6 / 1.1 |
+| Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 | 6.2 / 2.8 / 2.2 / 1.2 |
+| Table with 8 columns | 139 | 147.4 / 37.6 / 19.3 / 3.3 | 71.7 / 18.7 / 9.8 / 2.1 | 5.8 / 2.9 / 2.4 / 1.8 |
+| List | 26 | 17.4 / 5.2 / 3.1 / 1.3 | 17.3 / 5.2 / 3.1 / 1.3 | 9.2 / 3.8 / 2.7 / 1.3 |
 
-These numbers do not grow with the answer. **On this path 0.2.0 saves little work for lists and paragraphs,** because 0.1.0 already read only the open line there. `scripts/bench-document.mjs` prints the right column. [What still grows](LIMITS.md#costs-that-still-grow)
+These numbers do not grow with the answer. `scripts/bench-document.mjs` prints the right column. [What still grows](LIMITS.md#costs-that-still-grow)
 
 ### Open rows, list items, headings and unclosed markers
 

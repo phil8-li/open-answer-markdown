@@ -256,7 +256,7 @@ function firstFailurePrefix(text, chunks, predicate) {
   return null
 }
 
-// ---- Phase 1 baseline reproduction & scaling assertions ----
+// ---- Baseline reproduction & scaling assertions ----
 
 test("baseline plain control: step=1 and step=64 scale linearly past the small-region threshold", () => {
   for (const options of [{}, noRef]) {
@@ -519,7 +519,7 @@ test("intermediate oracle: open link destinations, ref links, and cross-chunk in
   assert.deepEqual(parseAnswerMarkdown(open, { streaming: false }), [{ type: "p", runs: [{ text: open }] }])
 })
 
-// ---- Phase 3 adversarial matrix & end-state equivalence ----
+// ---- Adversarial matrix & end-state equivalence ----
 
 test("adversarial chunk matrix: sizes 1, 7, 64, 1024 and fixed-seed random splits", () => {
   const rand = mulberry32(SEED)
