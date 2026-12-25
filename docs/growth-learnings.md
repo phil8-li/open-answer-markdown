@@ -21,17 +21,17 @@ Durable marketing, conversion, and distribution ledger for [Open Answer Markdown
 ## 2. Standardized UTM Link Matrix
 
 Base URL: `https://phil8-li.github.io/open-answer-markdown/`
-Campaign naming pattern: `open-answer-markdown-launch-v1` (bump suffix per release or campaign). Replace `<post-id>` / `<hook-variant>` with a short lowercase slug (`<= 32` chars).
+Campaign naming pattern: `oam-launch-v1` (bump suffix per release or campaign). Replace `<post-id>` / `<hook-variant>` with a short lowercase slug (`<= 32` chars).
 
 | Channel (`utm_source`) | `utm_medium` | `utm_campaign` | `utm_content` example | Ready-to-Use URL |
 | --- | --- | --- | --- | --- |
-| `x` | `social` | `open-answer-markdown-launch-v1` | `streaming-patch-demo` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=x&utm_medium=social&utm_campaign=open-answer-markdown-launch-v1&utm_content=streaming-patch-demo` |
-| `linkedin` | `social` | `open-answer-markdown-launch-v1` | `ts-swift-shared-fixtures` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=linkedin&utm_medium=social&utm_campaign=open-answer-markdown-launch-v1&utm_content=ts-swift-shared-fixtures` |
-| `hn` | `community` | `open-answer-markdown-launch-v1` | `show-hn-thread` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=hn&utm_medium=community&utm_campaign=open-answer-markdown-launch-v1&utm_content=show-hn-thread` |
-| `reddit` | `community` | `open-answer-markdown-launch-v1` | `typescript-swift-post` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=reddit&utm_medium=community&utm_campaign=open-answer-markdown-launch-v1&utm_content=typescript-swift-post` |
-| `ruanyifeng` | `newsletter` | `open-answer-markdown-launch-v1` | `weekly-issue` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=ruanyifeng&utm_medium=newsletter&utm_campaign=open-answer-markdown-launch-v1&utm_content=weekly-issue` |
-| `github_readme` | `referral` | `open-answer-markdown-launch-v1` | `readme-playground-link` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=github_readme&utm_medium=referral&utm_campaign=open-answer-markdown-launch-v1&utm_content=readme-playground-link` |
-| `directory` | `referral` | `open-answer-markdown-launch-v1` | `swift-package-index` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=directory&utm_medium=referral&utm_campaign=open-answer-markdown-launch-v1&utm_content=swift-package-index` |
+| `x` | `social` | `oam-launch-v1` | `streaming-patch-demo` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=x&utm_medium=social&utm_campaign=oam-launch-v1&utm_content=streaming-patch-demo` |
+| `linkedin` | `social` | `oam-launch-v1` | `ts-swift-shared-fixtures` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=linkedin&utm_medium=social&utm_campaign=oam-launch-v1&utm_content=ts-swift-shared-fixtures` |
+| `hn` | `community` | `oam-launch-v1` | `show-hn-thread` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=hn&utm_medium=community&utm_campaign=oam-launch-v1&utm_content=show-hn-thread` |
+| `reddit` | `community` | `oam-launch-v1` | `typescript-swift-post` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=reddit&utm_medium=community&utm_campaign=oam-launch-v1&utm_content=typescript-swift-post` |
+| `ruanyifeng` | `newsletter` | `oam-launch-v1` | `weekly-issue` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=ruanyifeng&utm_medium=newsletter&utm_campaign=oam-launch-v1&utm_content=weekly-issue` |
+| `github_readme` | `referral` | `oam-launch-v1` | `readme-playground-link` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=github_readme&utm_medium=referral&utm_campaign=oam-launch-v1&utm_content=readme-playground-link` |
+| `directory` | `referral` | `oam-launch-v1` | `swift-package-index` | `https://phil8-li.github.io/open-answer-markdown/?utm_source=directory&utm_medium=referral&utm_campaign=oam-launch-v1&utm_content=swift-package-index` |
 
 Comparison deep link template: append the same query string to `https://phil8-li.github.io/open-answer-markdown/compare/`.
 
@@ -98,6 +98,6 @@ Scored 1–10 on **Impact (I)**, **Confidence (C)**, and **Ease (E)** (`ICE = I 
 7. **Output a numbers-first weekly brief** with metrics, deltas, verdict changes, and the draft PR link.
 
 ### Manual Owner Setup Checklist
-- [ ] **Enable GoatCounter:** Create a GoatCounter site for `open-answer-markdown` (or shared portfolio site), set `export const GOATCOUNTER_SITE_CODE = "<your-site-code>"` in `site/track.js`, and verify **"ignore query strings" is turned OFF** in GoatCounter Settings so UTM parameters are preserved in page paths. *(Privacy note: while `GOATCOUNTER_SITE_CODE` is `""`, `site/track.js` performs zero network requests and zero storage access. Before enabling, review GoatCounter's public `count.js` defaults — it sends `location.search`, `document.referrer`, `window.screen.width`, and reads `localStorage.skipgc` — and never place sensitive data in landing-page URL query strings.)*
+- [ ] **Enable GoatCounter:** Create a GoatCounter site for `open-answer-markdown` (or shared portfolio site), set `export const GOATCOUNTER_SITE_CODE = "<your-site-code>"` in `site/track.js`, and verify **"ignore query strings" is turned OFF** in GoatCounter Settings so UTM parameters are preserved in page paths. *(Privacy note: first-party `site/track.js` sets zero cookies, reads/writes zero Web Storage, and stays 100% network- and storage-free while `GOATCOUNTER_SITE_CODE === ""`; once enabled, upstream `gc.zgo.at/count.js` sends standard GoatCounter cookieless telemetry — including referrer, screen width, query string, and checks `localStorage.skipgc` for owner opt-out — strictly on the marketing site, never the product runtime. Never place sensitive data in landing-page URL query strings.)*
 - [ ] **Upload GitHub Social Preview:** In GitHub repository `Settings -> General -> Social preview`, upload `site/og.jpg` (`1200x630`).
 - [ ] **Connect Google Search Console:** Verify ownership of `https://phil8-li.github.io/open-answer-markdown/` (add the `google-site-verification` meta tag in `site/index.html` if using HTML-tag verification) and submit `https://phil8-li.github.io/open-answer-markdown/sitemap.xml`.

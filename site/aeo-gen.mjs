@@ -361,7 +361,7 @@ ${compare.faq.map(([question, answer]) => `    <article><h3>${escape(question)}<
   <div class="next"><a class="btn btn-primary" href="../#demo">Try the playground</a><a class="btn btn-secondary" href="${source}Tests/AnswerMarkdownTests/cases.json">Read shared fixtures</a></div>
   <nav aria-label="References"><a href="./index.md">Comparison in Markdown</a><a href="../index.md">Overview</a><a href="../llms.txt">LLM index</a><a href="${source}schema/answer-blocks.v1.json">Schema v1</a><a href="${source}LICENSE">MIT · ${escape(owner.name)}</a></nav>
 </main>
-<script type="module" src="../track.js"></script>
+<script type="module">const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
 </body>
 </html>
 `
