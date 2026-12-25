@@ -17,7 +17,7 @@ import { gzipSync } from "node:zlib"
 
 const MAX_ARCHIVE_BYTES = 60_000
 // All shipped JavaScript, compressed together. Rewindable inline, row and heading checkpoints
-// take the build to 45,544 bytes; allow about 500 bytes of headroom. The archive also includes the README.
+// take the build to 45,562 bytes; allow about 500 bytes of headroom. The archive also includes the README.
 const MAX_CODE_BYTES = 46_000
 const BASELINE_COMMIT = "c37d9e6"
 

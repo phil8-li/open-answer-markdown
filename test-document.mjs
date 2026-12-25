@@ -609,6 +609,14 @@ test("a closer rewinds the provisional runs without changing unread snapshots", 
   assert.ok(shell.stats().reparsedChars < 160000)
   assert.deepEqual(shell.append("`").blocks, parseAnswerMarkdown(code + "`", { streaming: true }))
 
+  // Each new line makes the previous star literal. Keep the lookbehind, not the whole quote.
+  const quote = "p " + "\n> *".repeat(1000)
+  const document = createAnswerDocument(), stream = createAnswerMarkdownStream({ streaming: true })
+  for (const unit of quote) { document.append(unit); stream.append(unit) }
+  assert.deepEqual(stream.push(quote), parseAnswerMarkdown(quote, { streaming: true }))
+  assert.deepEqual(plain(document.snapshot().nodes), oracle(quote, false, {}).nodes)
+  for (const work of [document.stats().parsed, stream.stats().reparsedChars]) assert.ok(work < 180000, `quote: ${work}`)
+
   const lead = "Earlier `text` and **more**. ".repeat(24)
   for (const [head, repeated, last] of [
     [lead + "`", "a*a*", "`"], [lead + "[", "a*a*", "](url)"], [lead + "*", "`x` ", "*"],

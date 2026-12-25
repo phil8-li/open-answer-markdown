@@ -195,19 +195,19 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
             if (decided) {
                 if (open) {
                     // Healing only touches the tail after the last complete span. Look for such a span past this
-                    // opener, but block every cut before it. A closer later on will undo the provisional span.
+                    // opener without cutting between them. A closer later on will undo the provisional span.
                     const guard = ch === 91 ? "]" : ch === 96 || ch === 42 ? text[i] : "";
                     if (!decided.guard || last || !guard || (!decided.guard.has(guard) && text.includes(guard, ch === 91 ? 0 : i + width))) {
                         decided.open = i;
                         break;
                     }
                     decided.guard.add(guard);
-                    healFrom = 0;
-                    i += width - 1;
                 }
-                // Healing looks at the two units before the opener too.
-                if (heals && healFrom < 0)
+                // Healing looks at the two units before the opener too, even on a speculative read.
+                if ((heals || open) && healFrom < 0)
                     healFrom = Math.max(last, i - 2);
+                if (open)
+                    i += width - 1;
             }
             continue;
         }
