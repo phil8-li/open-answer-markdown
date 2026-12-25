@@ -118,6 +118,15 @@ type Inline = {
     plain: Text;
     /** The rest: it starts at or before the first opener that later text can still complete. */
     source: Text;
+    /** A destination hides all its text, not just its syntax. */
+    hidden?: AnswerRun[];
+    /** Before a provisional span: a possible closer reopens this suffix, never a previous block. */
+    back?: {
+        guard: string[];
+        plain: Text;
+        count: number;
+        source: Text;
+    };
     /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
     closer?: string;
     /** A long rest whose last run only gets longer while ordinary characters arrive. */
@@ -140,6 +149,14 @@ type Position = {
 };
 type RowCache = Position & {
     kind: "table" | "list";
+    /** A line without a newline. The last cell is still growing; a pipe ends it even after a backslash. */
+    row?: {
+        cells: AnswerRun[][];
+        inline?: Inline;
+        gap: string;
+        raw: Text;
+        mark?: AnswerItemMark;
+    };
     ordered: boolean;
     header: AnswerRun[][];
     /** Complete rows or items before `pending`. */
@@ -150,7 +167,13 @@ type RowCache = Position & {
     end: number;
 };
 type ProseCache = Position & {
-    kind: "p" | "quote";
+    kind: "p" | "quote" | "heading";
+    level?: number;
+    /** A star can still make the whole paragraph, or just this line, a heading. */
+    bold?: "paragraph" | {
+        before: ProseCache;
+        more: Text;
+    };
     inline: Inline;
     /** Text exists, so a space joins the next line. */
     started: boolean;

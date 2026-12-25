@@ -542,6 +542,116 @@ test("a change says only what the text added", () => {
   }
 })
 
+test("a growing cell or bold line reads the new text on both stream APIs", () => {
+  // A star on a continuation line must not send the parser back to the first line.
+  for (const label of ["Label", "Label".repeat(15)]) {
+    const doc = createAnswerDocument(), stream = createAnswerMarkdownStream({ streaming: true })
+    const text = "Intro\n" + `**${label}:** some words that follow\n`.repeat(180)
+    for (const unit of text) { doc.append(unit); stream.append(unit) }
+    for (const work of [doc.stats().parsed, stream.stats().reparsedChars]) assert.ok(work < 140000 + text.length * 40, `${label}: ${work}`)
+    assert.deepEqual(stream.push(text), parseAnswerMarkdown(text, { streaming: true }))
+    assert.deepEqual(plain(doc.snapshot().nodes), oracle(text, false, {}).nodes)
+  }
+  for (const head of ["a | b\n--|--\n| **one** | ", "**", "Earlier line\n**"]) {
+    for (const options of [{}, { acceptReference: () => false }]) {
+      const policy = { streaming: true, includeRanges: true, ...options }
+      const stream = createAnswerMarkdownStream(policy)
+      const { document, take } = follow(options)
+      let text = head + "文".repeat(600)
+      const step = (delta) => {
+        take(document.append(delta))
+        const { blocks } = stream.append(delta)
+        const expected = parseAnswerMarkdown(text, policy)
+        assert.deepEqual(blocks, expected)
+        assert.deepEqual(blocks.map(b => b.range), expected.map(b => b.range))
+        assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false, options).nodes)
+        assert.equal(document.stats().held, text.length - shownLength(text))
+      }
+      step(text)
+      const ending = head.startsWith("a") ? " \\| `a|b`|| x |\r\n| new |" : "**:\r\nNext line"
+      for (const unit of "文".repeat(256) + ending) {
+        text += unit
+        step(unit)
+      }
+      for (const work of [stream.stats().reparsedChars, document.stats().parsed]) assert.ok(work < text.length * 20, `${head}: ${work}`)
+      take(document.finish())
+      assert.deepEqual(document.snapshot().nodes, parseAnswerDocument(text, options).nodes)
+    }
+  }
+})
+
+test("a hidden destination is complete each time a document finishes or a stream changes mode", () => {
+  const first = "[x](" + "a".repeat(508)
+  const { document, take } = follow()
+  const options = { streaming: true }
+  const stream = createAnswerMarkdownStream(options)
+  let text = ""
+
+  for (const delta of [first, "b", "c", ")"]) {
+    text += delta
+    take(document.sync(text))
+    options.streaming = true
+    assert.deepEqual(stream.append(delta).blocks, parseAnswerMarkdown(text, options))
+    assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false, {}).nodes)
+
+    take(document.finish())
+    options.streaming = false
+    assert.deepEqual(stream.append("").blocks, parseAnswerMarkdown(text, options))
+    assert.deepEqual(document.snapshot().nodes, parseAnswerDocument(text).nodes)
+  }
+})
+
+test("a closer rewinds the provisional runs without changing unread snapshots", () => {
+  // Unlike a document, a v1 stream has no formula opener at a dollar sign.
+  const code = "`echo " + "$A ".repeat(2048)
+  const shell = createAnswerMarkdownStream({ streaming: true })
+  for (const unit of code) shell.append(unit)
+  assert.ok(shell.stats().reparsedChars < 160000)
+  assert.deepEqual(shell.append("`").blocks, parseAnswerMarkdown(code + "`", { streaming: true }))
+
+  // Each new line makes the previous star literal. Keep the lookbehind, not the whole quote.
+  const quote = "p " + "\n> *".repeat(1000)
+  const document = createAnswerDocument(), stream = createAnswerMarkdownStream({ streaming: true })
+  for (const unit of quote) { document.append(unit); stream.append(unit) }
+  assert.deepEqual(stream.push(quote), parseAnswerMarkdown(quote, { streaming: true }))
+  assert.deepEqual(plain(document.snapshot().nodes), oracle(quote, false, {}).nodes)
+  for (const work of [document.stats().parsed, stream.stats().reparsedChars]) assert.ok(work < 180000, `quote: ${work}`)
+
+  const lead = "Earlier `text` and **more**. ".repeat(24)
+  for (const [head, repeated, last] of [
+    [lead + "`", "a*a*", "`"], [lead + "[", "a*a*", "](url)"], [lead + "*", "`x` ", "*"],
+    [lead + "`a [b ", "*c* ", "](url)`"], [lead + "`a [b ", "*c* ", "`](url)"],
+    [lead + "\n**", "`x` ", "**:\n"], [lead + "[a](", "url[1]/", "\\)end)"],
+    ["# **", "word ", "**\r\n"], ["- start\n  - ", "word ", "| b\n--|--\n"], ["1. one\n  2. `", "a*a*", "`\n"],
+  ]) {
+    const doc = createAnswerDocument(), stream = createAnswerMarkdownStream({ streaming: true })
+    let text = head
+    doc.append(head)
+    stream.append(head)
+    const pending = []
+    const step = (delta) => {
+      text += delta
+      doc.append(delta)
+      return stream.append(delta)
+    }
+    for (let i = 0; i < 320; i++) {
+      const update = step(repeated)
+      if (i === 96 || i === 319) pending.push([text, doc.snapshot(), update])
+    }
+    for (const work of [doc.stats().parsed, stream.stats().reparsedChars]) assert.ok(work < 60000, `${head.slice(-10)}: ${work}`)
+    for (const unit of last) {
+      const update = step(unit)
+      pending.push([text, doc.snapshot(), update])
+    }
+    doc.finish()
+    assert.deepEqual(doc.snapshot().nodes, parseAnswerDocument(text).nodes)
+    for (const [prefix, snapshot, update] of pending) {
+      assert.deepEqual(plain(snapshot.nodes), oracle(prefix, false, {}).nodes)
+      assert.deepEqual(update.blocks, parseAnswerMarkdown(prefix, { streaming: true }))
+    }
+  }
+})
+
 test("an open row is read again for small pieces, but the cost does not grow with the answer", () => {
   const cost = (count, step) => {
     const row = `| ${"cell text here | ".repeat(8)}\n`
