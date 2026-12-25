@@ -524,6 +524,28 @@ final class DocumentTests: XCTestCase {
     }
   }
 
+  /// The last stars make the whole paragraph a heading, also where an open destination or formula hides them.
+  func testStarsAfterAHiddenDestinationMakeAHeading() throws {
+    let long = String(repeating: "u", count: 300)
+    for start in ["**[a](", "**b\n[a](", "**`c` [a](", "**b `c`\n`d` [a](", "**\\(", "**[", "**`c` \\("] {
+      for end in ["**\n", "**:\n", "**\n\nEnd", "*x\n", "** x\n", "\\**\n", "\nx**\n", "*", "**"] {
+        for before in ["", "Intro\n\n", "- a\n\n"] {
+          var live = Live()
+          var text = before + start + long
+          for piece in [before + start, long] { try live.append(piece) }
+          for scalar in end.unicodeScalars {
+            text.unicodeScalars.append(scalar)
+            try live.append(String(scalar))
+            assertSame(tree(live.document.snapshot), tree(try document(text).snapshot), text.debugDescription)
+          }
+        }
+      }
+    }
+    var heading = Live()
+    for piece in ["**[a](", long, "**", "\n"] { try heading.append(piece) }
+    assertBlocks(heading.document.snapshot.nodes.map(\.block), [.heading(level: 3, runs: [AnswerRun(text: "[a](\(long)", bold: true)])])
+  }
+
   func testRandomTextInALongOpenLine() throws {
     var random = Random(state: 53)
     let fill = String(repeating: "plain text ", count: 26)

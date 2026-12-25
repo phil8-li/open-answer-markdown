@@ -765,6 +765,8 @@ struct OpenText: Sendable {
     /// End of the units in `tail` that this knows.
     var end: Int
     let kind: InlineReader.End
+    /// The text can still become a heading, so a star matters also where a destination hides it.
+    let stopsAtStar: Bool
   }
 
   var isEmpty: Bool { tail.isEmpty && !base.hasRuns }
@@ -846,7 +848,7 @@ struct OpenText: Sendable {
         return extended(known, units)
       }
       let read = read(units, from: point, math: true, streaming: heals)
-      if hi - point.at > Self.short { run = openRun(after: read.change, read.end, from: point, units, hi) }
+      if hi - point.at > Self.short { run = openRun(after: read.change, read.end, from: point, units, hi, stopsAtStar: keepsAll) }
       return read.change
     }
     open = run
@@ -905,7 +907,7 @@ struct OpenText: Sendable {
   }
 
   private func openRun(
-    after change: RunsChange, _ end: InlineReader.End, from point: Point, _ units: AnswerUnits, _ hi: Int
+    after change: RunsChange, _ end: InlineReader.End, from point: Point, _ units: AnswerUnits, _ hi: Int, stopsAtStar: Bool
   ) -> OpenRun? {
     guard let last = change.runs.last else { return nil }
     var kind = end
@@ -922,7 +924,7 @@ struct OpenText: Sendable {
     }
     if text.units == 0 { return nil }
     let count = point.runs + (point.text.units > 0 && !change.joins ? 1 : 0) + change.runs.count
-    return OpenRun(index: count - 1, text: text, end: hi, kind: kind)
+    return OpenRun(index: count - 1, text: text, end: hi, kind: kind, stopsAtStar: stopsAtStar)
   }
 
   /// The unit can end a destination that is still arriving, or a code span or formula around its `[`, or start a formula.
@@ -937,7 +939,7 @@ struct OpenText: Sendable {
       case .closed, .text: return false
       case .formula(let closer, let watch):
         if watch.canClose(with: unit) || (unit == closer && units[i - 1] == (closer == 36 ? 36 : 92)) { return false }
-      case .hidden: if endsHiding(unit) { return false }
+      case .hidden: if endsHiding(unit) || (unit == 42 && open.stopsAtStar) { return false }
       }
     }
     return true
@@ -1721,7 +1723,7 @@ struct BlockReader {
       drafts.append(Draft(start: prose.start, content: content, indent: prose.indent))
       return
     }
-    let start = fresh ? .base : prose.text.start()
+    let start: OpenText.Start = fresh ? .base : prose.text.start()
     // A bold line waits for its newline before it becomes a heading.
     let canBeBold = !prose.insideLine
     let content: Draft.Content
@@ -1749,7 +1751,7 @@ struct BlockReader {
         content = fresh || wasWhole ? .block(block(prose, change.runs)) : .runs(change)
       }
     } else {
-      content = .runs(prose.text.grow(from: start, heals: true))
+      content = .runs(prose.text.grow(from: start, heals: true, keepsAll: prose.isWhole))
     }
     if !prose.text.isEmpty && !(prose.isWhole && prose.text.tail.first != 42) && !(prose.isWhole && prose.text.count <= 2) {
       fast = Resume(offset: prose.at, node: node, context: .prose(prose))
