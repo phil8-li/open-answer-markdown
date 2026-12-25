@@ -109,6 +109,8 @@ type Decisions = {
   spans: Span[]
   /** First opener that later text can still complete, or the length of the text. */
   open: number
+  /** Permit a provisional cut after the next complete span. Record what could undo it. */
+  guard?: Set<string>
   /** Openers that failed for ever, but that the healing of an open tail still reads: [from, to). */
   healed: Span[]
 }
@@ -194,11 +196,18 @@ function scanInline(text: string, math: boolean, runs?: AnswerRun[], pendingAt =
     if (end < 0) {
       if (decided) {
         if (open) {
-          decided.open = i
-          break
+          // Healing only touches the tail after the last complete span. Look for such a span past this
+          // opener without cutting between them. A closer later on will undo the provisional span.
+          const guard = ch === 91 ? "]" : ch === 96 || ch === 42 ? text[i] : ""
+          if (!decided.guard || last || !guard || (!decided.guard.has(guard) && text.includes(guard, ch === 91 ? 0 : i + width))) {
+            decided.open = i
+            break
+          }
+          decided.guard.add(guard)
         }
-        // Healing looks at the two units before the opener too.
-        if (heals && healFrom < 0) healFrom = Math.max(last, i - 2)
+        // Healing looks at the two units before the opener too, even on a speculative read.
+        if ((heals || open) && healFrom < 0) healFrom = Math.max(last, i - 2)
+        if (open) i += width - 1
       }
       continue
     }
@@ -258,7 +267,7 @@ const MARKER = /[`*\[]/
 const MATH_MARKER = /[`*\[$\\]/
 
 /** `endsOpen` is set when ordinary characters after `source` would only make the last run longer. */
-type InlineEnd = { endsOpen: boolean }
+type InlineEnd = { endsOpen: boolean; hidden?: boolean }
 
 function parseInlineRuns(source: string, streaming: boolean, math: boolean, hasPrefix = false,
   end?: InlineEnd): AnswerRun[] {
@@ -278,7 +287,10 @@ function parseInlineRuns(source: string, streaming: boolean, math: boolean, hasP
   const text = beforePendingDestination(visible, math)
   const last: InlineEnd = { endsOpen: text.length === source.length }
   healInline(text, math, runs, formulaAt < 0, last)
-  if (end) end.endsOpen = formulaAt >= 0 || last.endsOpen
+  if (end) {
+    end.endsOpen = formulaAt >= 0 || last.endsOpen
+    end.hidden = formulaAt < 0 && text.length < source.length
+  }
   if (formulaAt >= 0) {
     const raw = { text: source.slice(formulaAt) }
     formulas.add(raw)
@@ -1150,7 +1162,7 @@ export function freezeBlock(block: AnswerBlock) {
 
 /** Forget how the text of a final block grew. */
 export function closeBlock(block: AnswerBlock) {
-  const shared = block.type === "p" || block.type === "quote" || block.type === "code" ? knownParts(block) : undefined
+  const shared = block.type === "p" || block.type === "quote" || block.type === "heading" || block.type === "code" ? knownParts(block) : undefined
   if (shared) shared.leads = undefined
 }
 
@@ -1271,6 +1283,10 @@ type Inline = {
   plain: Text
   /** The rest: it starts at or before the first opener that later text can still complete. */
   source: Text
+  /** A destination hides all its text, not just its syntax. */
+  hidden?: AnswerRun[]
+  /** Before a provisional span: a possible closer reopens this suffix, never a previous block. */
+  back?: { guard: string[]; plain: Text; count: number; source: Text }
   /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
   closer?: string
   /** A long rest whose last run only gets longer while ordinary characters arrive. */
@@ -1309,13 +1325,13 @@ function openBrackets(text: string, out: Span[]) {
 /**
  * How much of `source` is final: `count` runs that end at `last`, and ordinary text up to `end`. The full parse is
  * the judge: reading the rest alone must give what the whole text gives. Two units stay back, because a marker
- * looks at the scalar before it, and a run of backslashes is never cut.
+ * looks at the scalar before it, and a run of backslashes is never cut. A guard makes this cut provisional.
  */
-function decideInline(source: string, math: boolean, runs: AnswerRun[]): { count: number; last: number; end: number; closer?: string } {
-  const decided: Decisions = { spans: [], open: source.length, healed: [] }
+function decideInline(source: string, math: boolean, runs: AnswerRun[], speculate: boolean) {
+  const decided: Decisions = { spans: [], open: source.length, healed: [], guard: speculate && source.length >= 64 ? new Set() : undefined }
   scanInline(source, math, runs, -1, false, decided)
-  const { spans, healed: blocked } = decided
-  if (source.includes("[")) openBrackets(source, blocked)
+  const { spans, healed: blocked, guard } = decided
+  if (!guard?.has("]") && source.includes("[")) openBrackets(source, blocked)
   const opener = math ? source.slice(decided.open, decided.open + 2) : ""
   const closer = opener === "$$" ? "$$" : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined
   let spanLimit = decided.open
@@ -1339,26 +1355,49 @@ function decideInline(source: string, math: boolean, runs: AnswerRun[]): { count
       count += spans[i].start > at ? 2 : 1
       at = spans[i].end
     }
-    return { count, last, end, closer }
+    return { count, last, end, guard, closer: guard?.size && !count ? undefined : closer }
   }
 }
 
-/** Add text to an open paragraph. The old state stays valid. `again` counts the older units that this read again. */
-function growInline(state: Inline, add: string, math: boolean): { inline: Inline; closed?: Lead; again: number } {
+// Detach on rewind: older snapshots can still read the longer list.
+function rewind(state: Inline): Inline {
+  const { back, runs } = state
+  return back ? { ...back, runs: runs.slice(0, back.count) } : state
+}
+
+/** Add text to an open inline sequence. `again` counts the older units read, including any rewind. */
+function growInline(state: Inline, add: string, math: boolean, streaming?: boolean): { inline: Inline; closed?: Lead; again: number } {
+  if (state.back && (streaming === undefined || state.back.guard.some(char => add.includes(char)))) state = rewind(state)
+  let back = state.back
   const plain = settled(state.plain)
   const open = state.open && { ...state.open, text: settled(state.open.text) }
-  if (!add) return { inline: { ...state, plain, open }, again: 0 }
+  const again = state.source.length
+  const reuse = open && open.streaming === streaming
+  const hidden = state.hidden && streaming
+  // An empty append can switch streaming mode. Only retain a view valid in that mode.
+  if (!add) return { inline: { ...state, plain, open: reuse ? open : undefined, hidden: hidden ? state.hidden : undefined }, again: reuse || hidden ? 0 : again }
+  if (back) back = { ...back, source: grow(back.source, add, false) }
   const { small, head } = state.source
-  if (open && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer) : !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add))) {
+  if (hidden && !/[`*)\\$]/.test(add) && !(math && (small || head).endsWith("\\"))) {
+    return { inline: { ...state, plain, back, source: grow(state.source, add, false) }, again: 0 }
+  }
+  // A bare '(' matters only after ']' or '\\'. A healed code run shows '[' literally.
+  const marker = open?.last.code
+    ? (math ? /[`*\])\\$]/ : /[`*\])\\]/)
+    : (math ? /[`*[\])\\$]/ : /[`*[\])]/)
+  if (reuse && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer) : !marker.test(add))) {
     open.text = grow(open.text, add)
-    return { inline: { ...state, plain, open, source: grow(state.source, add) }, again: 0 }
+    return { inline: { ...state, plain, back, open, source: grow(state.source, add, false) }, again: 0 }
   }
   const source = textOf(state.source) + add
   const matched: AnswerRun[] = []
-  const { count, last, end, closer } = decideInline(source, math, matched)
-  const again = state.source.length
+  const { count, last, end, closer, guard } = decideInline(source, math, matched, streaming !== undefined)
   const rest = newText(source.slice(end))
-  if (!count) return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest, closer }, again }
+  if (!count) return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest, closer, back }, again }
+  if (guard?.size) {
+    if (back) for (const char of back.guard) guard.add(char)
+    back = { ...(back ?? { count: state.count, plain, source: newText(source) }), guard: [...guard] }
+  }
   matched.length = count
   let closed: Lead | undefined
   if (plain.length) {
@@ -1371,7 +1410,7 @@ function growInline(state: Inline, add: string, math: boolean): { inline: Inline
   state.runs.length = state.count
   for (const run of matched) state.runs.push(Object.freeze(run))
   return {
-    inline: { runs: state.runs, count: state.runs.length, plain: newText(source.slice(last, end)), source: rest, closer },
+    inline: { runs: state.runs, count: state.runs.length, plain: newText(source.slice(last, end)), source: rest, closer, back },
     closed, again,
   }
 }
@@ -1380,6 +1419,7 @@ function growInline(state: Inline, add: string, math: boolean): { inline: Inline
 function viewInline(state: Inline, extra: string, streaming: boolean, math: boolean, closed?: Lead): Parts {
   const { runs, count, plain, open } = state
   const leads: Lead[] = closed ? [closed] : []
+  if (state.hidden && streaming && !extra) return { list: runs, size: count, tail: state.hidden.slice() }
   if (open && !extra && open.streaming === streaming) {
     if (open.lead) leads.push(open.lead)
     leads.push(leadOf(count + open.before.length, open.text, ""))
@@ -1398,8 +1438,10 @@ function viewInline(state: Inline, extra: string, streaming: boolean, math: bool
     else tail.unshift({ text: textOf(plain) })
   }
   // Without this, text after an opener that never closes would be scanned again for each update.
-  if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) || !/[`*[\]()\\$]$/.test(source))) {
-    const last = tail[tail.length - 1]
+  if (!extra && end.hidden) state.hidden = tail
+  const last = tail[tail.length - 1]
+  if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) ||
+      !/[`*[\])\\$]$/.test(source) || (last.code && source.endsWith("[")))) {
     state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
       lead: tail.length > 1 && lead ? settledLead(lead) : undefined }
     leads.push(leadOf(count + tail.length - 1, state.open.text, ""))
@@ -1423,6 +1465,8 @@ type Position = {
 
 type RowCache = Position & {
   kind: "table" | "list"
+  /** A line without a newline. The last cell is still growing; a pipe ends it even after a backslash. */
+  row?: { cells: AnswerRun[][]; inline?: Inline; gap: string; raw: Text; mark?: AnswerItemMark }
   ordered: boolean
   header: AnswerRun[][]
   /** Complete rows or items before `pending`. */
@@ -1434,7 +1478,10 @@ type RowCache = Position & {
 }
 
 type ProseCache = Position & {
-  kind: "p" | "quote"
+  kind: "p" | "quote" | "heading"
+  level?: number
+  /** A star can still make the whole paragraph, or just this line, a heading. */
+  bold?: "paragraph" | { before: ProseCache; more: Text }
   inline: Inline
   /** Text exists, so a space joins the next line. */
   started: boolean
@@ -1560,7 +1607,9 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
   const { g, blocks } = update
   const { kind, next: base } = cache
   const math = g.document
-  const text = cache.pending + input
+  const table = kind === "table"
+  const resume = cache.row && !update.final && !input.includes("\n") && (table || !BREAK.test(cache.row.gap + input)) ? cache.row : undefined
+  const text = (resume ? resume.gap : cache.pending) + input
   const values: unknown[] = []
   const marks: AnswerItemMark[] = []
   // Source of the last row or item, and where its line starts.
@@ -1570,7 +1619,11 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
   let end = cache.end
   let committed = cache.end
   const read = (heal: boolean) => values.push(kind === "table" ? parseTableRow(source!, heal, math) : parseInlineRuns(source!, heal, math))
-  while (at < text.length) {
+  if (resume) {
+    if (resume.mark) marks.push(resume.mark)
+    end = base + resume.raw.length + input.length
+    at = text.length
+  } else while (at < text.length) {
     const newline = text.indexOf("\n", at)
     let stop = newline < 0 ? text.length : newline
     if (newline > at && text.charCodeAt(newline - 1) === 13) stop--
@@ -1594,10 +1647,29 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
     end = base + stop
     at = newline < 0 ? text.length : newline + 1
   }
-  if (kind === "list" && source === undefined && !cache.count) return
+  if (!table && !resume && source === undefined && !cache.count) return
   const rest = text.slice(at)
   const isTail = !rest || (!rest.includes("\n") && !rest.trim())
-  if (source !== undefined) read(g.streaming && isTail && !(kind === "table" && source.endsWith("|")))
+  let row: RowCache["row"]
+  if (resume || (source && end === base + text.length && !update.final && (table || !/^[-*]$/.test(source)))) {
+    const cells = resume?.cells.slice() ?? []
+    let inline = resume?.inline
+    const part = resume ? text.trimEnd() : source!
+    const pieces = table ? (resume ? part : part.replace(/^\|/, "")).split("|") : [part]
+    let runs: AnswerRun[] = []
+    for (let i = 0; i < pieces.length; i++) {
+      const last = i === pieces.length - 1
+      const add = inline ? pieces[i].trimEnd() : pieces[i].trim()
+      const next = growInline(inline ?? newInline(), add, math, last && g.streaming)
+      update.work += next.again
+      runs = sharedFrom(viewInline(next.inline, "", last && g.streaming, math), 0) as AnswerRun[]
+      if (!last) cells.push(runs)
+      inline = last && (inline || add) ? next.inline : undefined
+    }
+    values.push(!table ? runs : inline || !cells.length ? [...cells, runs] : cells)
+    const raw = resume ? grow(resume.raw, input, false) : newText(text.slice(from))
+    row = { cells, inline, raw, mark: marks.at(-1), gap: inline ? text.slice(text.trimEnd().length) : "" }
+  } else if (source !== undefined) read(g.streaming && isTail && !(kind === "table" && source.endsWith("|")))
 
   const position = blocks.length
   const total = cache.count + values.length
@@ -1625,7 +1697,7 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
   if (ended) return { region: text.slice(update.start - base) }
   if (values.length < 2) committed = cache.end
   return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, ordered: cache.ordered, header: cache.header,
-    values: cache.values, marks: cache.marks, count: size, end: committed, next: base + from, pending: text.slice(from) } }
+    values: cache.values, marks: cache.marks, count: size, end: committed, next: base + from, row, pending: row ? textOf(row.raw) : text.slice(from) } }
 }
 
 const lineAt = (text: string, start: number) => {
@@ -1633,12 +1705,23 @@ const lineAt = (text: string, start: number) => {
   return end < 0 ? text.slice(start) : text.slice(start, end)
 }
 
-// One paragraph or quote. Complete lines and text after the start of a line are read once.
+// Paragraphs, quotes and open ATX headings.
 function extendProse(cache: ProseCache, input: string, update: Update): Extended | undefined {
   const { g, final } = update
+  let { bold } = cache
+  if (bold && cache.started && input.includes("*")) {
+    if (bold === "paragraph" || bold.before.at !== cache.at) return
+    const { before, more } = bold
+    const { inline } = before
+    // Views can still read the provisional runs, even after the line becomes a heading.
+    cache = inline.count === inline.runs.length ? before : { ...before, inline: { ...inline, runs: inline.runs.slice(0, inline.count) } }
+    input = textOf(more) + input
+    bold = undefined
+  } else if (bold && bold !== "paragraph") bold = { ...bold, more: grow(bold.more, input, false) }
   const text = cache.pending + input
   const { next: base, kind } = cache
   let { started, gap, inside, linePipe, pipe, lines, end } = cache
+  if (cache.level && (text.includes("\n") || BREAK.test(text.trimEnd()))) return
   let endLine = cache.line + lines - (inside || !lines ? 0 : 1)
   let add = ""
   // Text of an unfinished line that can still start another block, and where the paragraph ends without it.
@@ -1695,9 +1778,12 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
       } else {
         const joined = (started ? " " : "") + value
         if (!complete && started && isUndecided(value, pipe, g)) {
-          extra = joined
-          known = before
-          break
+          if (value.length >= 64 && /^\*\*[^*]+$/.test(value)) bold ??= { before: cache, more: newText(input) }
+          else {
+            extra = joined
+            known = before
+            break
+          }
         }
         add += joined
         started = true
@@ -1710,17 +1796,21 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
       }
     }
     inside = false
+    if (bold !== "paragraph") bold = undefined
     pipe = linePipe
     linePipe = false
     lines++
     at = newline + 1
   }
   const math = g.document
+  const streaming = g.streaming && !ended && !cache.level
+  // finish() must not cache its non-streaming view on the checkpoint used when sync() reopens it.
+  const start = final ? rewind(cache.inline) : cache.inline
   const { inline, closed, again }: ReturnType<typeof growInline> =
-    final ? { inline: cache.inline, again: cache.inline.source.length } : growInline(cache.inline, add, math)
+    final ? { inline: { ...start }, again: start.source.length } : growInline(start, add, math, extra ? undefined : streaming)
   update.work += again + (ended === "blank" || ended === "block" ? at : text.length)
-  const view = viewInline(inline, final ? add + extra : extra, g.streaming && !ended, math, closed)
-  emitBlock(update, shareBlock({ type: kind } as AnswerBlock, view), cache, end, endLine)
+  const view = viewInline(inline, final ? add + extra : extra, streaming, math, closed)
+  emitBlock(update, shareBlock({ type: kind, ...(cache.level && { level: cache.level }) } as AnswerBlock, view), cache, end, endLine)
   if (ended === "blank" || ended === "block") {
     const start = ended === "blank" ? text.indexOf("\n", at) + 1 : at
     const line = cache.line + lines + (ended === "blank" ? 1 : 0)
@@ -1730,7 +1820,7 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
   const pending = text.slice(at)
   if (ended) readBlocks(pending, g, update, base + at, cache.line + lines)
   return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, inline, started, gap, inside, linePipe, pipe, lines,
-    end: known ?? end, next: base + at, pending } }
+    end: known ?? end, next: base + at, pending, bold, level: cache.level } }
 }
 
 /** Finds the end of one JSON value without a parse, so an open chart is parsed once and not for each update. */
@@ -1933,7 +2023,7 @@ function readData(data: FenceData, { at, lines: first, fence: { tag } }: FenceCa
 function extend(cache: Cache, input: string, update: Update): Extended | undefined {
   switch (cache.kind) {
     case "table": case "list": return extendRows(cache, input, update)
-    case "p": case "quote": return extendProse(cache, input, update)
+    case "p": case "quote": case "heading": return extendProse(cache, input, update)
     case "fence": return extendFence(cache, input, update)
   }
 }
@@ -2116,7 +2206,8 @@ const SMALL = 512
 const position = (text: string, at: number, line: number): Position => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" })
 
 /** Make a checkpoint for the block that starts `text`, when it has one of the shapes that can go on for long. `left`: it is a fence that needs one. */
-function openCache(text: string, offset: number, line: number, g: Grammar, left = false): { cache: Cache; rest: string } | undefined {
+function openCache(text: string, offset: number, line: number, update: Update, left = false): { cache: Cache; rest: string } | undefined {
+  const { g } = update
   // Of the short regions only an open context fence needs one, so that the host sees each ID once.
   if (!left && text.length < SMALL && !text.includes("```")) return
   const newline = text.indexOf("\n")
@@ -2146,13 +2237,16 @@ function openCache(text: string, offset: number, line: number, g: Grammar, left 
     const end = text.indexOf("\n", newline + 1)
     if (TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) {
       if (end < 0) return
+      update.work += end + 1
       const header = parseTableRow(first, false, g.document)
       freezeTree(header)
       return rows("table", false, header, end + 1)
     }
   }
   const quote = QUOTE_RE.test(first)
-  if (!quote) {
+  const level = complete ? 0 : atxLevel(first)
+  let bold: ProseCache["bold"]
+  if (!quote && !level) {
     if (isDivider(first)) return
     const marker = itemMarker(first)
     if (marker) return rows("list", isOrdered(marker), [], 0)
@@ -2162,13 +2256,17 @@ function openCache(text: string, offset: number, line: number, g: Grammar, left 
       // or only a line end, follows the next star.
       const start = text.indexOf("**") + 2
       const star = text.indexOf("*", start)
-      if (star < 0 || (star > start && /^\*?:?\s*$/.test(lineAt(text, star + 1)))) return
+      if (star < 0 && (complete || first.length > 2)) bold = "paragraph"
+      else if (star < 0 || (star > start && /^\*?:?\s*$/.test(lineAt(text, star + 1)))) return
     } else if (/^#{1,3}$/.test(first) || (!complete && isUndecided(first, false, g))) return
   }
+  const rest = level ? text.trimStart().slice(level).trimStart() : text
+  const prefix = text.length - rest.length
+  update.work += prefix
   return {
-    cache: { ...position(text, offset, line), kind: quote ? "quote" : "p", inline: newInline(), started: false, gap: "",
-      inside: false, linePipe: false, pipe: false, lines: 0, end: offset },
-    rest: text,
+    cache: { ...position(text, offset, line), next: offset + prefix, kind: level ? "heading" : quote ? "quote" : "p",
+      level, bold, inline: newInline(), started: false, gap: "", inside: !!level, linePipe: false, pipe: false, lines: 0, end: offset },
+    rest,
   }
 }
 
@@ -2213,7 +2311,7 @@ type Open = { cache?: Cache; region?: string }
 
 // The first block of a region can be long, so it gets a checkpoint at once. Everything after it is read by the whole grammar.
 function readRegion(text: string, offset: number, line: number, update: Update): Open {
-  const opened = openCache(text, offset, line, update.g)
+  const opened = openCache(text, offset, line, update)
   const next = opened && extend(opened.cache, opened.rest, update)
   return next ? follow(next, update) : readRest(text, offset, line, update, true)
 }
@@ -2234,10 +2332,10 @@ function readRest(text: string, offset: number, line: number, update: Update, tr
 // Give the open region a checkpoint, so that the next update reads only its own text.
 function keepRegion(region: string, update: Update, tried: boolean): Open {
   if (update.left) {
-    const { cache, rest } = openCache(region, update.start, update.line, update.g, true)!
+    const { cache, rest } = openCache(region, update.start, update.line, update, true)!
     return { cache: extend(cache, rest, update)!.cache }
   }
-  const opened = update.final || tried || region.length < SMALL ? undefined : openCache(region, update.start, update.line, update.g)
+  const opened = update.final || tried || region.length < SMALL ? undefined : openCache(region, update.start, update.line, update)
   if (!opened) return { region }
   const { finals, withheld } = update
   const blocks = update.blocks.splice(finals)

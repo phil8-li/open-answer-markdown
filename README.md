@@ -95,7 +95,7 @@ There is also a [stream that returns only blocks](docs/API.md#blocks-without-a-d
 
 - **Every block is untrusted data.** Allow only the URL schemes that you want, check who may open a reference, and never execute `tools` or `options`. [Your duties](docs/LIMITS.md#what-your-app-must-do)
 - One answer has at most 16,777,216 UTF-16 units, unless you set another limit.
-- The open line of a list, a table or a heading is read again for each update, so a very long line is slow. [What still grows](docs/LIMITS.md#costs-that-still-grow)
+- Most open lines and unclosed marks parse locally, though degenerate marker runs and v1 `children` wire size for one long row still grow. [What still grows](docs/LIMITS.md#costs-that-still-grow)
 - Version 0.2.0 closes code fences by another rule than 0.1.0. Update all clients together, or [keep the old rule](docs/MIGRATION.md#the-fence-rule).
 - Nobody has measured it on a phone. [What was tested](docs/COMPATIBILITY.md) · [Numbers](docs/PERFORMANCE.md)
 

@@ -53,7 +53,7 @@ On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 ne
 
 ## Test coverage
 
-v0.2.0 · 139 shared fixtures, 471 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
+v0.2.0 · 139 shared fixtures, 496 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
 
 ## Get started from source
 

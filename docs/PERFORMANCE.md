@@ -16,10 +16,11 @@ All values come from one development machine, not from a server or a phone. The 
 Two values are round 1 / round 2. `n` is the number of measured updates in each round. The comparison ran with a harness that is not in this repository. To measure the same things yourself:
 
 ```sh
-npm run test:performance            # all three scripts below
+npm run test:performance            # runs the first three scripts below
 node bench.mjs                      # whole answers with the API of 0.1.0
 node scripts/bench-active.mjs       # one block that grows, 16 KB to 1 MB
 node scripts/bench-document.mjs     # a document and its receiver, next to v1 patches
+node scripts/bench-open-tail.mjs    # standalone open-tail scaling & AB/BA benchmark (4K-16K)
 ```
 
 To compare with 0.1.0, take its build from the history. The first two scripts accept it:
@@ -68,16 +69,32 @@ All JSON for one answer of 100 KB in pieces of 64 characters, for each character
 
 For 128 KB in pieces of 64 characters, the parser of 0.1.0 read 1,024 characters for each character of the text when the app had an `acceptReference`, or when the text had a citation, a lone star, a pipe in a paragraph, a list directly after a line, an indented second line, or an empty quote line. Now it reads 1.0 to 1.4.
 
-An open row or item is read again for each piece. So a stream of small pieces, or a table with long rows, reads more. Characters read for each character of a 128 KB text without options, in pieces of 1 / 4 / 8 / 64 characters:
+In 0.2.0, an open row or item was read again for each piece. Rewindable local parse points now keep long open rows, list items, and headings linear. Characters read for each character of a 128 KB text without options, in pieces of 1 / 4 / 8 / 64 characters:
 
-| Input | Length of a line | 0.1.0, stream | 0.2.0, document |
-| --- | ---: | ---: | ---: |
-| Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 |
-| Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 |
-| Table with 8 columns | 139 | 147.4 / 37.6 / 19.3 / 3.3 | 71.7 / 18.7 / 9.8 / 2.1 |
-| List | 26 | 17.4 / 5.2 / 3.1 / 1.3 | 17.3 / 5.2 / 3.1 / 1.3 |
+| Input | Length of a line | 0.1.0, stream | 0.2.0, document | Current, document |
+| --- | ---: | ---: | ---: | ---: |
+| Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 | 5.8 / 2.2 / 1.6 / 1.1 |
+| Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 | 6.2 / 2.8 / 2.2 / 1.2 |
+| Table with 8 columns | 139 | 147.4 / 37.6 / 19.3 / 3.3 | 71.7 / 18.7 / 9.8 / 2.1 | 5.8 / 2.9 / 2.4 / 1.8 |
+| List | 26 | 17.4 / 5.2 / 3.1 / 1.3 | 17.3 / 5.2 / 3.1 / 1.3 | 9.2 / 3.8 / 2.7 / 1.3 |
 
-These numbers do not grow with the answer. **On this path 0.2.0 saves little work for lists and paragraphs,** because 0.1.0 already read only the open line there. `scripts/bench-document.mjs` prints the right column. [What still grows](LIMITS.md#costs-that-still-grow)
+These numbers do not grow with the answer. `scripts/bench-document.mjs` prints the right column. [What still grows](LIMITS.md#costs-that-still-grow)
+
+### Open rows, list items, headings and unclosed markers
+
+Measured offline with `node --expose-gc scripts/bench-open-tail.mjs` in alternating AB/BA order against `59192b9` (2 warm-ups, 7 measured rounds, `n = 7`, Linux x86_64, Node 24.23.0; no mobile hardware was measured). Step = 1 character (`acceptReference` false and true produced identical parse counts):
+
+| Input (step = 1) | 8K parsed / reparsed before → after | 4K→8K→16K doubling | 16K p50 ms before → after | 16K p95 ms (n = 7) | 16K wire UTF-8 |
+| --- | --- | --- | --- | --- | --- |
+| Table open row, document | 33,644,012 → 162,389 (-99.52%) | 1.11x / 1.20x | 292.6 → 118.2 ms (2.47x) | 322.1 → 140.8 ms | 404.5 MB (0%) |
+| Table open row, stream | 33,636,088 → 154,465 (-99.54%) | 1.09x / 1.16x | 257.8 → 86.6 ms (2.98x) | 272.6 → 95.5 ms | 404.9 MB (0%) |
+| Unclosed `**`, document | 33,583,106 → 147,201 (-99.56%) | 1.06x / 1.11x | 1,883.4 → 52.2 ms (36.05x) | 2,150.7 → 53.1 ms | 1.54 MB (0%) |
+| Unclosed `**`, stream | 33,574,915 → 139,010 (-99.59%) | 1.03x / 1.06x | 1,443.9 → 69.3 ms (20.83x) | 1,543.3 → 96.8 ms | 404.0 MB (0%) |
+| Open list item, document | 33,583,106 → 162,565 (-99.52%) | 1.11x / 1.20x | 412.4 → 150.9 ms (2.73x) | 436.2 → 169.5 ms | 404.6 MB (0%) |
+| Open link destination, doc | 33,665,114 → 147,224 (-99.56%) | 1.06x / 1.11x | 2,026.1 → 39.1 ms (51.88x) | 2,293.3 → 43.9 ms | 0.54 MB (0%) |
+| Plain text control, document | 154,370 → 154,370 (0%) | 1.09x / 1.16x | 53.8 → 59.0 ms (0.91x) | 74.9 → 63.8 ms | 1.49 MB (0%) |
+
+Retained GC heap across 32 live open instances at 8K (`step = 64`) adds about 18 KB/instance for open table rows and list items (one active-row checkpoint copy), 5.2 KB/instance for unclosed `**`, and 0.8 KB/instance for open links. On Linux with Swift 6.2.3 (`-O`, step = 1, 16K), single-run reference times dropped from 428 → 13 ms (table cell), 17,552 → 13 ms (`x|` row), 530 → 13 ms (list item), 1,855 → 27 ms (`**` paragraph), 1,287 → 20 ms (link destination), and 833 → 14 ms (heading), while plain text stayed 29 → 28 ms; macOS, iOS, and Swift 6.0/6.1 were not timed locally.
 
 ## Apply and draw
 

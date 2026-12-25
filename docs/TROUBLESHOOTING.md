@@ -32,7 +32,7 @@
 | The parser is fast, but the page is slow | The view draws the whole table for each update | Reuse rows: [DOM](EXAMPLES.md#draw-in-the-dom), [React](EXAMPLES.md#react) |
 | Swift copies a lot | The app keeps old snapshots or copies of the document | Release them before the next `append` |
 
-Divide `stats().parsed` by `stats().chars` to see how often the parser read each character. Compare it with [the values for your size of pieces](PERFORMANCE.md#work-for-each-character): 13 is right for a table in single characters, and too much in pieces of 64. If the number grows with the length of the answer, look at [what still grows](LIMITS.md#costs-that-still-grow). To read less, join the pieces that arrive within one frame before you call `append`.
+Divide `stats().parsed` by `stats().chars` to see how often the parser read each character. Compare it with [the values for your size of pieces](PERFORMANCE.md#work-for-each-character): around 6 is right for a table in single characters, and too much in pieces of 64. If the number grows with the length of the answer, look at [what still grows](LIMITS.md#costs-that-still-grow). To read less, join the pieces that arrive within one frame before you call `append`.
 
 ## Install and build
 

@@ -45,10 +45,14 @@ There is no limit for the number of blocks and documents. A document holds the t
 
 ## Costs that still grow
 
-An update does not read finished blocks again. These cases read more than the new text, in both languages:
+An update does not read finished blocks again. Single long open table rows, open list items, open ATX headings, paragraphs or continuation lines starting with unclosed `**`, open link destinations, and unclosed openers followed by completed inline spans now advance from rewindable local parse points in both TypeScript and Swift, keeping `parsed` and `reparsedChars` linear in line length.
 
-- **The open line** of a list, a table or a heading, or directly after a list, a quote or a table: each update reads the line again. This happens in each normal row and item. It does not grow with the answer, but with the length of the line and with the number of pieces: a table with rows of 139 characters needs 72 characters read for each character in pieces of 1, and 2 in pieces of 64. [All values](PERFORMANCE.md#work-for-each-character). For one long line of 4 KB an update took 5 to 21 microseconds on a development machine (median, n = 300). For one line of 64 KB with updates of 64 characters, the parser reads 512 characters for each character of the text.
-- **An opening mark that never closes**, such as one backtick, and then more marks: each update reads the paragraph again from the mark. Plain text after the mark does not cost this.
+These cases still read or send more than the new text:
+
+- **Degenerate unclosed markers without a completed span:** an unclosed `**` followed by repeated `[x] ` (no closed span) or repeated `a\* `, an unclosed backtick or `[` followed by repeated bare `*`, or an unclosed backtick followed by `$` in document mode (linear in `createAnswerMarkdownStream`). At 8 KB in pieces of 1 character, these remain quadratic (~22M to 33.6M units read, ~4x per doubling); `**` + repeated `[x] ` is also ~1.45x slower in wall-clock time at 4 KB in TypeScript (and ~1.3x slower at 16 KB in Swift) than in 0.2.0.
+- **Open link destination followed by stop markers:** `[x](https://` followed by repeated `*`, backticks, or `$` stays quadratic in TypeScript; in Swift, `*` stays linear outside heading-candidate paragraphs, while backticks, `$`, and `\` remain quadratic.
+- **Adjacent-block transitions and trailing spaces:** a long open list item directly after an unseparated paragraph (`intro\n- ` + text in TypeScript; linear in Swift), text directly after a table row before its first pipe, `#` alone on a line (`#\n` + long text in both TypeScript and Swift), and long runs of trailing spaces on open lines.
+- **Wire JSON and cell copies for one very long open row or item:** `children` ops in schema v1 still carry the whole open row or list item on each update (and wide rows with many cells copy and freeze the cell array), so wire bytes for a single growing row remain quadratic in both languages until schema v2 adds cell-level `text` ops.
 - **`stream(text)`, the callable of 0.1.0**, copies the whole answer. Use a document, or `append`.
 - **The first read of `nodes` or `blocks`** after an update makes a new list. If a server only sends changes, it does not need to read them.
 - **`includeRanges`** turns off the reuse of blocks after an edit.
