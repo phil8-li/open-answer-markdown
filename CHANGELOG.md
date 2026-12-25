@@ -2,6 +2,18 @@
 
 There are no tags and no npm releases. A version is a commit on `main`.
 
+## Unreleased
+
+### Added
+
+- **Rewindable local parse points** in both TypeScript (`src/answer-engine.ts`) and Swift (`Sources/AnswerMarkdown/`) for open table rows, open list items, open ATX headings, provisional whole-line bold (`**`) headings, open link destinations, and unclosed openers followed by completed inline spans. Cuts single-character open-row and unclosed-`**` parse work by >99.5% at 8 KB with 1.03x–1.20x doubling growth from 4 KB to 16 KB, while preserving all v1 block/change schemas, node keys, `acceptReference` filtering, and old snapshot immutability.
+- **Open-tail adversarial suite (`test-open-tail.mjs`)** and **independent alternating AB/BA offline benchmark (`scripts/bench-open-tail.mjs`)**, plus Swift regression tests in `Tests/AnswerMarkdownTests/DocumentTests.swift`.
+
+### Changed
+
+- **Swift `Prose.tail` ownership:** detaches stored parse state before updating so growing open runs append in place without per-update array copies, and preserves open-run state across newlines.
+- **Compressed JS code budget** in `scripts/check-consumer.mjs` and `docs/TESTING.md` raised from `44,730` to `46,000` bytes (measured `45,562` bytes) for the rewindable local parse point checkpoints; archive budget remains `60,000` bytes.
+
 ## 0.2.0
 
 Documents: blocks with keys, a sign that a block is final, and small changes for another process, in TypeScript and Swift. Programs for 0.1.0 run without a change. [How to upgrade and go back](docs/MIGRATION.md)

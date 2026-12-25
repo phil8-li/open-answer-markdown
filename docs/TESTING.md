@@ -40,6 +40,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `test.mjs` | The API of 0.1.0. Do not change its expectations. |
 | `test-engine.mjs` | The engine: fences, cost, callbacks, edits, every short string |
 | `test-document.mjs` | Documents: any pieces, edits, keys, held text, errors, callbacks |
+| `test-open-tail.mjs` | Open table rows, list items, headings, unclosed markers and links, rewind boundaries, adversarial splits |
 | `test-change.mjs` | The receiver: each op, lost, repeated and broken changes, replay |
 | `test-content.mjs` | The content readers |
 | `test-corpus.mjs` | Generated answers, and the scripts that make them |
