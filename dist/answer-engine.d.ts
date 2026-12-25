@@ -140,6 +140,13 @@ type Position = {
 };
 type RowCache = Position & {
     kind: "table" | "list";
+    /** A line without a newline. The last cell is still growing; a pipe ends it even after a backslash. */
+    row?: {
+        cells: AnswerRun[][];
+        inline?: Inline;
+        gap: string;
+        raw: Text;
+    };
     ordered: boolean;
     header: AnswerRun[][];
     /** Complete rows or items before `pending`. */
@@ -151,6 +158,11 @@ type RowCache = Position & {
 };
 type ProseCache = Position & {
     kind: "p" | "quote";
+    /** A star can still make the whole paragraph, or just this line, a heading. */
+    bold?: "paragraph" | {
+        before: ProseCache;
+        more: Text;
+    };
     inline: Inline;
     /** Text exists, so a space joins the next line. */
     started: boolean;

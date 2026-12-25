@@ -542,6 +542,44 @@ test("a change says only what the text added", () => {
   }
 })
 
+test("a growing cell or bold line reads the new text on both stream APIs", () => {
+  // A star on a continuation line must not send the parser back to the first line.
+  for (const label of ["Label", "Label".repeat(15)]) {
+    const doc = createAnswerDocument(), stream = createAnswerMarkdownStream({ streaming: true })
+    const text = "Intro\n" + `**${label}:** some words that follow\n`.repeat(180)
+    for (const unit of text) { doc.append(unit); stream.append(unit) }
+    for (const work of [doc.stats().parsed, stream.stats().reparsedChars]) assert.ok(work < 140000 + text.length * 40, `${label}: ${work}`)
+    assert.deepEqual(stream.push(text), parseAnswerMarkdown(text, { streaming: true }))
+    assert.deepEqual(plain(doc.snapshot().nodes), oracle(text, false, {}).nodes)
+  }
+  for (const head of ["a | b\n--|--\n| **one** | ", "**", "Earlier line\n**"]) {
+    for (const options of [{}, { acceptReference: () => false }]) {
+      const policy = { streaming: true, includeRanges: true, ...options }
+      const stream = createAnswerMarkdownStream(policy)
+      const { document, take } = follow(options)
+      let text = head + "文".repeat(600)
+      const step = (delta) => {
+        take(document.append(delta))
+        const { blocks } = stream.append(delta)
+        const expected = parseAnswerMarkdown(text, policy)
+        assert.deepEqual(blocks, expected)
+        assert.deepEqual(blocks.map(b => b.range), expected.map(b => b.range))
+        assert.deepEqual(plain(document.snapshot().nodes), oracle(text, false, options).nodes)
+        assert.equal(document.stats().held, text.length - shownLength(text))
+      }
+      step(text)
+      const ending = head.startsWith("a") ? " \\| `a|b`|| x |\r\n| new |" : "**:\r\nNext line"
+      for (const unit of "文".repeat(256) + ending) {
+        text += unit
+        step(unit)
+      }
+      for (const work of [stream.stats().reparsedChars, document.stats().parsed]) assert.ok(work < text.length * 20, `${head}: ${work}`)
+      take(document.finish())
+      assert.deepEqual(document.snapshot().nodes, parseAnswerDocument(text, options).nodes)
+    }
+  }
+})
+
 test("an open row is read again for small pieces, but the cost does not grow with the answer", () => {
   const cost = (count, step) => {
     const row = `| ${"cell text here | ".repeat(8)}\n`

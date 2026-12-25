@@ -1347,20 +1347,21 @@ function decideInline(source, math, runs) {
     }
 }
 /** Add text to an open paragraph. The old state stays valid. `again` counts the older units that this read again. */
-function growInline(state, add, math) {
+function growInline(state, add, math, streaming) {
     const plain = settled(state.plain);
     const open = state.open && { ...state.open, text: settled(state.open.text) };
+    const again = state.source.length;
+    const reuse = open && open.streaming === streaming;
     if (!add)
-        return { inline: { ...state, plain, open }, again: 0 };
+        return { inline: { ...state, plain, open }, again: reuse ? 0 : again };
     const { small, head } = state.source;
-    if (open && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer) : !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add))) {
+    if (reuse && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer) : !(math ? /[`*[\]()\\$]/ : /[`*[\]()\\]/).test(add))) {
         open.text = grow(open.text, add);
         return { inline: { ...state, plain, open, source: grow(state.source, add) }, again: 0 };
     }
     const source = textOf(state.source) + add;
     const matched = [];
     const { count, last, end, closer } = decideInline(source, math, matched);
-    const again = state.source.length;
     const rest = newText(source.slice(end));
     if (!count)
         return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest, closer }, again };
@@ -1488,7 +1489,8 @@ function extendRows(cache, input, update) {
     const { g, blocks } = update;
     const { kind, next: base } = cache;
     const math = g.document;
-    const text = cache.pending + input;
+    const resume = !update.final && !input.includes("\n") ? cache.row : undefined;
+    const text = (resume ? resume.gap : cache.pending) + input;
     const values = [];
     const marks = [];
     // Source of the last row or item, and where its line starts.
@@ -1498,41 +1500,66 @@ function extendRows(cache, input, update) {
     let end = cache.end;
     let committed = cache.end;
     const read = (heal) => values.push(kind === "table" ? parseTableRow(source, heal, math) : parseInlineRuns(source, heal, math));
-    while (at < text.length) {
-        const newline = text.indexOf("\n", at);
-        let stop = newline < 0 ? text.length : newline;
-        if (newline > at && text.charCodeAt(newline - 1) === 13)
-            stop--;
-        const raw = text.slice(at, stop);
-        const line = raw.trim();
-        const pipe = line.includes("|");
-        const marker = kind === "list" && !isDivider(line) ? itemMarker(line) : null;
-        if (marker) {
-            if (isOrdered(marker) !== cache.ordered)
-                break;
-            if (pipe && newline >= 0 && TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) {
-                // While the separator is open, this can still be an item.
-                update.quiet = text.indexOf("\n", newline + 1) < 0;
-                break;
-            }
-            if (math)
-                marks.push(markOf(raw, marker));
-        }
-        else if (kind === "list" || !pipe)
-            break;
-        if (source !== undefined)
-            read(false);
-        source = marker ? line.slice(marker.length) : line;
-        from = at;
-        committed = end;
-        end = base + stop;
-        at = newline < 0 ? text.length : newline + 1;
+    if (resume) {
+        end = base + resume.raw.length + input.length;
+        at = text.length;
     }
+    else
+        while (at < text.length) {
+            const newline = text.indexOf("\n", at);
+            let stop = newline < 0 ? text.length : newline;
+            if (newline > at && text.charCodeAt(newline - 1) === 13)
+                stop--;
+            const raw = text.slice(at, stop);
+            const line = raw.trim();
+            const pipe = line.includes("|");
+            const marker = kind === "list" && !isDivider(line) ? itemMarker(line) : null;
+            if (marker) {
+                if (isOrdered(marker) !== cache.ordered)
+                    break;
+                if (pipe && newline >= 0 && TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) {
+                    // While the separator is open, this can still be an item.
+                    update.quiet = text.indexOf("\n", newline + 1) < 0;
+                    break;
+                }
+                if (math)
+                    marks.push(markOf(raw, marker));
+            }
+            else if (kind === "list" || !pipe)
+                break;
+            if (source !== undefined)
+                read(false);
+            source = marker ? line.slice(marker.length) : line;
+            from = at;
+            committed = end;
+            end = base + stop;
+            at = newline < 0 ? text.length : newline + 1;
+        }
     if (kind === "list" && source === undefined && !cache.count)
         return;
     const rest = text.slice(at);
     const isTail = !rest || (!rest.includes("\n") && !rest.trim());
-    if (source !== undefined)
+    let row;
+    if (resume || (kind === "table" && source && end === base + text.length && !update.final)) {
+        const cells = resume?.cells.slice() ?? [];
+        let inline = resume?.inline;
+        const pieces = (resume ? text.trimEnd() : source.replace(/^\|/, "")).split("|");
+        let runs = [];
+        for (let i = 0; i < pieces.length; i++) {
+            const last = i === pieces.length - 1;
+            const add = inline ? pieces[i].trimEnd() : pieces[i].trim();
+            const next = growInline(inline ?? newInline(), add, math, last && g.streaming);
+            update.work += next.again;
+            runs = sharedFrom(viewInline(next.inline, "", last && g.streaming, math), 0);
+            if (!last)
+                cells.push(runs);
+            inline = last && (inline || add) ? next.inline : undefined;
+        }
+        values.push(inline || !cells.length ? [...cells, runs] : cells);
+        const raw = resume ? grow(resume.raw, input, false) : newText(text.slice(from));
+        row = { cells, inline, raw, gap: inline ? text.slice(text.trimEnd().length) : "" };
+    }
+    else if (source !== undefined)
         read(g.streaming && isTail && !(kind === "table" && source.endsWith("|")));
     const position = blocks.length;
     const total = cache.count + values.length;
@@ -1565,7 +1592,7 @@ function extendRows(cache, input, update) {
     if (values.length < 2)
         committed = cache.end;
     return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, ordered: cache.ordered, header: cache.header,
-            values: cache.values, marks: cache.marks, count: size, end: committed, next: base + from, pending: text.slice(from) } };
+            values: cache.values, marks: cache.marks, count: size, end: committed, next: base + from, row, pending: row ? textOf(row.raw) : text.slice(from) } };
 }
 const lineAt = (text, start) => {
     const end = text.indexOf("\n", start);
@@ -1574,6 +1601,19 @@ const lineAt = (text, start) => {
 // One paragraph or quote. Complete lines and text after the start of a line are read once.
 function extendProse(cache, input, update) {
     const { g, final } = update;
+    let { bold } = cache;
+    if (bold && cache.started && input.includes("*")) {
+        if (bold === "paragraph" || bold.before.at !== cache.at)
+            return;
+        const { before, more } = bold;
+        const { inline } = before;
+        // Views can still read the provisional runs, even after the line becomes a heading.
+        cache = inline.count === cache.inline.count ? before : { ...before, inline: { ...inline, runs: inline.runs.slice(0, inline.count) } };
+        input = textOf(more) + input;
+        bold = undefined;
+    }
+    else if (bold && bold !== "paragraph")
+        bold = { ...bold, more: grow(bold.more, input, false) };
     const text = cache.pending + input;
     const { next: base, kind } = cache;
     let { started, gap, inside, linePipe, pipe, lines, end } = cache;
@@ -1639,9 +1679,13 @@ function extendProse(cache, input, update) {
             else {
                 const joined = (started ? " " : "") + value;
                 if (!complete && started && isUndecided(value, pipe, g)) {
-                    extra = joined;
-                    known = before;
-                    break;
+                    if (value.length >= 64 && /^\*\*[^*]+$/.test(value))
+                        bold ??= { before: cache, more: newText(input) };
+                    else {
+                        extra = joined;
+                        known = before;
+                        break;
+                    }
                 }
                 add += joined;
                 started = true;
@@ -1654,15 +1698,18 @@ function extendProse(cache, input, update) {
             }
         }
         inside = false;
+        if (bold !== "paragraph")
+            bold = undefined;
         pipe = linePipe;
         linePipe = false;
         lines++;
         at = newline + 1;
     }
     const math = g.document;
-    const { inline, closed, again } = final ? { inline: cache.inline, again: cache.inline.source.length } : growInline(cache.inline, add, math);
+    const streaming = g.streaming && !ended;
+    const { inline, closed, again } = final ? { inline: cache.inline, again: cache.inline.source.length } : growInline(cache.inline, add, math, extra ? undefined : streaming);
     update.work += again + (ended === "blank" || ended === "block" ? at : text.length);
-    const view = viewInline(inline, final ? add + extra : extra, g.streaming && !ended, math, closed);
+    const view = viewInline(inline, final ? add + extra : extra, streaming, math, closed);
     emitBlock(update, shareBlock({ type: kind }, view), cache, end, endLine);
     if (ended === "blank" || ended === "block") {
         const start = ended === "blank" ? text.indexOf("\n", at) + 1 : at;
@@ -1675,7 +1722,7 @@ function extendProse(cache, input, update) {
     if (ended)
         readBlocks(pending, g, update, base + at, cache.line + lines);
     return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, inline, started, gap, inside, linePipe, pipe, lines,
-            end: known ?? end, next: base + at, pending } };
+            end: known ?? end, next: base + at, pending, bold } };
 }
 function scanJSON(state, text, space) {
     let { depth, string, escaped, complete, failed } = state;
@@ -2022,7 +2069,8 @@ export const newState = (g) => ({
 const SMALL = 512;
 const position = (text, at, line) => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" });
 /** Make a checkpoint for the block that starts `text`, when it has one of the shapes that can go on for long. `left`: it is a fence that needs one. */
-function openCache(text, offset, line, g, left = false) {
+function openCache(text, offset, line, update, left = false) {
+    const { g } = update;
     // Of the short regions only an open context fence needs one, so that the host sees each ID once.
     if (!left && text.length < SMALL && !text.includes("```"))
         return;
@@ -2058,12 +2106,14 @@ function openCache(text, offset, line, g, left = false) {
         if (TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) {
             if (end < 0)
                 return;
+            update.work += end + 1;
             const header = parseTableRow(first, false, g.document);
             freezeTree(header);
             return rows("table", false, header, end + 1);
         }
     }
     const quote = QUOTE_RE.test(first);
+    let bold;
     if (!quote) {
         if (isDivider(first))
             return;
@@ -2077,14 +2127,16 @@ function openCache(text, offset, line, g, left = false) {
             // or only a line end, follows the next star.
             const start = text.indexOf("**") + 2;
             const star = text.indexOf("*", start);
-            if (star < 0 || (star > start && /^\*?:?\s*$/.test(lineAt(text, star + 1))))
+            if (star < 0 && (complete || first.length > 2))
+                bold = "paragraph";
+            else if (star < 0 || (star > start && /^\*?:?\s*$/.test(lineAt(text, star + 1))))
                 return;
         }
         else if (/^#{1,3}$/.test(first) || (!complete && isUndecided(first, false, g)))
             return;
     }
     return {
-        cache: { ...position(text, offset, line), kind: quote ? "quote" : "p", inline: newInline(), started: false, gap: "",
+        cache: { ...position(text, offset, line), kind: quote ? "quote" : "p", bold, inline: newInline(), started: false, gap: "",
             inside: false, linePipe: false, pipe: false, lines: 0, end: offset },
         rest: text,
     };
@@ -2131,7 +2183,7 @@ export function advance(state, input, g, half = false, final = false, stop) {
 }
 // The first block of a region can be long, so it gets a checkpoint at once. Everything after it is read by the whole grammar.
 function readRegion(text, offset, line, update) {
-    const opened = openCache(text, offset, line, update.g);
+    const opened = openCache(text, offset, line, update);
     const next = opened && extend(opened.cache, opened.rest, update);
     return next ? follow(next, update) : readRest(text, offset, line, update, true);
 }
@@ -2152,10 +2204,10 @@ function readRest(text, offset, line, update, tried) {
 // Give the open region a checkpoint, so that the next update reads only its own text.
 function keepRegion(region, update, tried) {
     if (update.left) {
-        const { cache, rest } = openCache(region, update.start, update.line, update.g, true);
+        const { cache, rest } = openCache(region, update.start, update.line, update, true);
         return { cache: extend(cache, rest, update).cache };
     }
-    const opened = update.final || tried || region.length < SMALL ? undefined : openCache(region, update.start, update.line, update.g);
+    const opened = update.final || tried || region.length < SMALL ? undefined : openCache(region, update.start, update.line, update);
     if (!opened)
         return { region };
     const { finals, withheld } = update;
