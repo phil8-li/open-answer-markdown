@@ -1,4 +1,4 @@
-// Run with Node 24. The home page is authored by hand except for the JSON-LD region.
+// Run with Node 24. The home page is authored by hand except for the JSON-LD region and the commit in its install lines.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import entity from './entity.json' with { type: 'json' }
@@ -70,7 +70,9 @@ function homeHTML() {
   if (a < 0 || b < a || b > html.indexOf('</head>') || a !== html.lastIndexOf(start) || b !== html.lastIndexOf(end)) {
     throw new Error('Expected one ordered pair of AEO:JSONLD markers inside the home page head')
   }
-  return html.slice(0, a) + metadata() + html.slice(b + end.length)
+  // The install lines on the page follow the README, so one command sets the commit everywhere.
+  return (html.slice(0, a) + metadata() + html.slice(b + end.length))
+    .replace(/(open-answer-markdown\/tar\.gz\/|open-answer-markdown\.git", revision: ")[0-9a-f]{40}/g, `$1${pin}`)
 }
 
 const summary = `${name} v${version} by ${owner.name} (${owner.alternateName}, ${owner.handle}) is an open-source, MIT-licensed parser (active 0.x release) that turns streaming Markdown into typed blocks in TypeScript and Swift.`
@@ -106,15 +108,15 @@ const overview = `# ${name}
 
 [Home](${url}) · [Setup](${url}setup.md) · [Comparison](${url}compare/index.md) · [GitHub](${repo}) · [LLM index](${url}llms.txt)
 
-## ${entity.headline}
+## Show an answer while it is still arriving
 
 ${entity.audience}
 
 Both parsers handle a Markdown subset with headings, lists, quotes, code, tables, dividers and inline marks. Structured fences describe charts, options, insights, tools and context. A chart block contains labels and series for your view to draw.
 
-## Inspect an answer one chunk at a time
+## Step through an unfinished answer
 
-In the [playground](${url}#demo), scrub through an unfinished link, edit an earlier line and compare the rendered answer with the AST JSON and patch log. Try a Unicode report, options and insights, tool descriptions and context references, or a custom TypeScript fence. Optional ranges show UTF-16 and UTF-8 offsets.
+In the [demo](${url}#demo), one slider adds or removes a chunk of Markdown. Choose an unfinished link, a growing table, a chart or a code block. The page shows the source, the block it draws, and the key, type and final mark that the parser returns. While the data of a chart is not complete, its type is \`code\`. The same key then becomes a \`chart\` block.
 
 For example, a document receives these pieces:
 
@@ -137,7 +139,7 @@ It prints these v1 blocks:
 
 Each block has a key that stays the same while the block grows, and a flag that says when it is final. Another process can apply the changes without a parser. Swift has the same document.
 
-The playground shows the API that returns only blocks. Its streaming mode closes unfinished bold, italic, code and link syntax for display without changing the source. Compare streaming and settled modes in the sample answer at the bottom of the page. Its controls also change the chunk speed, reference filter and custom fence handler.
+The package also has the API of version 0.1.0, a stream that returns only blocks. Its streaming mode closes unfinished bold, italic, code and link syntax for display without changing the source.
 
 ${boundary}
 
@@ -148,8 +150,6 @@ ${boundary}
 - **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
 
 ## What does a full reparse cost?
-
-The [browser benchmark](${url}#performance) compares incremental append with full reparsing over the same 200 chunks, checks the final blocks and excludes rendering.
 
 On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 new characters for a table of 1 MB took 0.12 to 0.16 ms from the parser through JSON to the receiver. The patches of version 0.1.0 took 26 to 42 ms for the same job. The JSON has 264 characters instead of 2.6 million. These are medians of 100 updates in two rounds, without drawing. [All numbers, what costs more, and the commands](${source}docs/PERFORMANCE.md)
 
@@ -274,10 +274,10 @@ ${coverage} Both languages keep finished blocks and report small changes. Each b
 ## Start here
 
 - [Setup for coding agents](${url}setup.md): install, first program in TypeScript and Swift, checks, error recovery.
-- [Homepage in Markdown](${url}index.md): streaming example, benchmark context and scope.
+- [Homepage in Markdown](${url}index.md): streaming example, measurements and scope.
 - [Compare approaches and read FAQs](${url}compare/index.md): typed blocks, HTML or a general syntax tree.
 - [Complete single-file docs](${url}llms-full.txt): combined Markdown mirror of index.md, setup.md and compare/index.md.
-- [Interactive playground](${url}#demo): inspect edits, JSON and patches.
+- [Interactive demo](${url}#demo): step through an unfinished link, table, chart and code block.
 
 ## Install
 
@@ -335,13 +335,14 @@ ${compare.faq.map(([question, answer]) => `### ${question}\n\n${answer}`).join('
 
 function comparisonHTML() {
   const title = escape(compare.title), description = escape(compare.description)
-  const alt = 'A Markdown report beside its parsed chart in Open Answer Markdown'
+  const alt = escape(entity.imageAlt)
   return `<!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#ffffff">
   <title>${title}</title>
   <meta name="description" content="${description}">
   <meta name="robots" content="index,follow,max-image-preview:large">
@@ -364,83 +365,95 @@ function comparisonHTML() {
   <meta name="twitter:description" content="${description}">
   <meta name="twitter:image" content="${image}">
   <meta name="twitter:image:alt" content="${alt}">
-  <link rel="preload" href="../fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="../fonts/InterVariable-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <script>try { if (localStorage.getItem('answer-theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}</script>
+  <link rel="preload" href="../fonts/InstrumentSans-wdth-wght-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/FragmentMono-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../styles.css">
-  <style>
-    .comparison { padding-block: 20px 64px; overflow-wrap: anywhere }
-    .comparison nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px }
-    .comparison nav a { display: inline-flex; align-items: center; min-height: 44px; font-size: .9375rem; font-weight: 500; color: var(--accent-text); text-decoration: none }
-    .comparison nav a:hover { text-decoration: underline }
-    .comparison nav:first-child a:first-child { margin-right: auto; font: 600 1.125rem var(--display); color: var(--text) }
-    .comparison header { padding-block: clamp(36px, 6vw, 76px); max-width: 850px }
-    .comparison h1 { max-width: none; margin: 0; text-align: left; text-wrap: balance }
-    .comparison p { max-width: 70ch; margin: 14px 0 0; color: var(--text-2) }
-    .comparison header p { font-size: clamp(1.0625rem, 2vw, 1.25rem); max-width: 60ch }
-    .comparison h2 { margin: 0; font-size: clamp(1.625rem, 3vw, 2.25rem) }
-    .matrix { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-frame) }
-    .matrix table { border-collapse: collapse; width: 100%; table-layout: fixed; text-align: left; background: var(--surface) }
-    .matrix :is(th, td) { padding: clamp(14px, 1.8vw, 22px); vertical-align: top; font-size: .9375rem; line-height: 1.5 }
-    .matrix th { font-weight: 600; text-align: left }
-    .matrix thead th:first-child { width: 18% }
-    .matrix tbody :is(th, td) { border-top: 1px solid var(--line) }
-    .matrix :is(th, td):nth-child(2) { background: color-mix(in srgb, var(--accent-fill) 8%, var(--surface)) }
-    .matrix th:nth-child(2) { color: var(--accent-text) }
-    .matrix td span { display: none }
-    .comparison .caveat { font-size: .875rem; max-width: none }
-    .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 7%; margin-block: clamp(48px, 7vw, 90px) }
-    .comparison #faq { max-width: 820px }
-    .comparison #faq h2 { margin-bottom: 28px }
-    .comparison #faq article { border-top: 1px solid var(--line); padding: 24px 0 }
-    .comparison #faq p { margin-top: 8px }
-    .comparison .next { display: flex; flex-wrap: wrap; gap: 10px; margin-block: 24px 44px }
-    .comparison nav:last-child { border-top: 1px solid var(--line); padding-top: 14px }
-    @media (max-width: 440px) {
-      .comparison nav:first-child a:first-child { flex-basis: 100% }
-      .comparison nav { row-gap: 0 }
-    }
-    @media (max-width: 760px) {
-      .choice { grid-template-columns: 1fr }
-      .matrix :is(table, tbody, tr, th, td) { display: block }
-      .matrix thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-      .matrix tbody :is(th, td) { border: none }
-      .matrix tbody th { font: 600 1.125rem var(--display); padding-block: 18px }
-      .matrix tbody tr + tr th { border-top: 1px solid var(--line) }
-      .matrix td span { display: block; font-weight: 600; font-size: .875rem; margin-bottom: 3px }
-      .matrix td:nth-child(2) span { color: var(--accent-text) }
-    }
-  </style>
   ${metadata(true)}
 </head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<main class="wrap comparison" id="main" tabindex="-1">
-  <nav aria-label="Project"><a href="../">← ${escape(name)}</a><a href="../setup.md">Setup</a><a href="${repo}">GitHub</a></nav>
-  <header>
-    <h1>${escape(compare.headline)}</h1>
-    <p>${escape(compare.intro)}</p>
-  </header>
-  <div class="matrix">
-    <table aria-label="Markdown parsing approaches">
-      <thead><tr>${compare.columns.map(col => `<th scope="col">${escape(col)}</th>`).join('')}</tr></thead>
-      <tbody>
-${compare.rows.map(([label, ...cells]) => `        <tr><th scope="row">${escape(label)}</th>${cells.map((cell, i) => `<td><span aria-hidden="true">${escape(compare.columns[i + 1])}</span>${escape(cell)}</td>`).join('')}</tr>`).join('\n')}
-      </tbody>
-    </table>
+<body id="top">
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="nav" data-nav data-on="paper">
+  <div class="nav-id">
+    <a class="nav-name" href="../">${escape(name)}</a>
   </div>
-  <p class="caveat">${escape(compare.note)}</p>
-  <div class="choice">
-${compare.fit.map(([heading, body]) => `    <section><h2>${escape(heading)}</h2><p>${escape(body)}</p></section>`).join('\n')}
-  </div>
-  <section id="faq" aria-labelledby="faq-heading">
-    <h2 id="faq-heading">Frequently asked questions</h2>
-${compare.faq.map(([question, answer]) => `    <article><h3>${escape(question)}</h3><p>${escape(answer)}</p></article>`).join('\n')}
-  </section>
-  <div class="next"><a class="btn btn-primary" href="../#demo">Try the playground</a><a class="btn btn-secondary" href="${source}Tests/AnswerMarkdownTests/cases.json">Read shared fixtures</a></div>
-  <nav aria-label="References"><a href="./index.md">Comparison in Markdown</a><a href="../index.md">Overview</a><a href="../llms.txt">LLM index</a><a href="${source}schema/answer-blocks.v1.json">Schema v1</a><a href="${owner.url}">${escape(owner.name)} (${escape(owner.alternateName)})</a><a href="${source}LICENSE">MIT</a></nav>
+  <nav class="nav-links" aria-label="Page">
+    <a href="../#demo" data-wide>Demo</a>
+    <a href="../#start">How to use it</a>
+    <a href="${repo}">GitHub</a>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1">
+  <article class="wrap doc">
+    <h1 class="section-title">${escape(compare.headline)}</h1>
+    <p class="lead">${escape(compare.intro)}</p>
+    <section class="table" tabindex="0" aria-label="Markdown parsing approaches">
+      <table>
+        <thead><tr>${compare.columns.map(col => `<th scope="col">${escape(col)}</th>`).join('')}</tr></thead>
+        <tbody>
+${compare.rows.map(([label, ...cells]) => `          <tr><th scope="row">${escape(label)}</th>${cells.map(cell => `<td>${escape(cell)}</td>`).join('')}</tr>`).join('\n')}
+        </tbody>
+      </table>
+    </section>
+    <p>${escape(compare.note)}</p>
+    <div class="choice">
+${compare.fit.map(([heading, body]) => `      <section><h2>${escape(heading)}</h2><p>${escape(body)}</p></section>`).join('\n')}
+    </div>
+    <section id="faq" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">Frequently asked questions</h2>
+${compare.faq.map(([question, answer]) => `      <article><h3>${escape(question)}</h3><p>${escape(answer)}</p></article>`).join('\n')}
+    </section>
+    <div class="steps-foot">
+      <a class="link" href="../#demo">Try the demo</a>
+      <a class="link" href="./index.md">This comparison in Markdown</a>
+      <a class="link" href="${source}Tests/AnswerMarkdownTests/cases.json">Shared fixtures</a>
+      <a class="link" href="${source}schema/answer-blocks.v1.json">Schema v1</a>
+      <a class="link" href="${owner.url}">${escape(owner.name)} (${escape(owner.alternateName)})</a>
+    </div>
+  </article>
 </main>
-<script type="module">const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
+
+<footer class="footer stage-section" id="footer" data-compact>
+  <div class="utility">
+    <nav aria-label="Project">
+      <ul>
+        <li><a href="https://github.com/phil8-li/open-answer-markdown">GitHub</a></li>
+        <li><a href="../setup.md">Setup guide</a></li>
+        <li><a href="./" aria-current="page">Compare</a></li>
+        <li><a href="../index.md">Markdown page</a></li>
+        <li><a href="../llms.txt">llms.txt</a></li>
+        <li><a href="https://github.com/phil8-li/open-answer-markdown/issues">Issues</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Open source by Phil Li">
+      <details open data-more>
+        <summary>More open source</summary>
+        <ul>
+          <li><a href="https://phil8-li.github.io/open-design-system/">Design System</a></li>
+          <li><a href="https://phil8-li.github.io/open-icon-library/">Icon Library</a></li>
+          <li><a href="https://phil8-li.github.io/open-illustration/">Illustration</a></li>
+          <li><a href="https://phil8-li.github.io/open-note-editor/">Note Editor</a></li>
+          <li><a href="https://phil8-li.github.io/open-local-voice-runtime/">Local Voice Runtime</a></li>
+          <li><a href="https://phil8-li.github.io/open-answer-markdown/">Answer Markdown</a></li>
+          <li><a href="https://phil8-li.github.io/open-genui-protocol/">GenUI Protocol</a></li>
+          <li><a href="https://phil8-li.github.io/open-ios-web-shell/">iOS Web Shell</a></li>
+          <li><a href="https://phil8-li.github.io/open-resumable-chat-stream/">Resumable Chat Stream</a></li>
+          <li><a href="https://www.haoyangli.com/">haoyangli.com</a></li>
+        </ul>
+      </details>
+    </nav>
+    <div class="utility-end">
+      <details class="notices">
+        <summary>Licenses and notices</summary>
+        <p>Open Answer Markdown is available under the <a href="../LICENSE">MIT License</a>.</p>
+        <p>This page uses <a href="../fonts/OFL-InstrumentSans.txt">Instrument Sans</a> and <a href="../fonts/OFL-FragmentMono.txt">Fragment Mono</a>, both under the SIL Open Font License 1.1.</p>
+      </details>
+      <a href="#top">Back to top <span aria-hidden="true">&nbsp;↑</span></a>
+    </div>
+  </div>
+</footer>
+<script type="module">if(matchMedia("(max-width: 860px)").matches)document.querySelector("[data-more]").removeAttribute("open");const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
 </body>
 </html>
 `

@@ -7,7 +7,7 @@
 - **Package:** `@phil8-li/open-answer-markdown` v0.2.0 (MIT)
 - **Author:** Phil Li (Haoyang Li) — https://www.haoyangli.com
 - **Source repository (MIT):** https://github.com/phil8-li/open-answer-markdown
-- **Last updated:** 2026-12-25
+- **Last updated:** 2026-12-28
 
 ---
 
@@ -17,15 +17,15 @@
 
 [Home](https://phil8-li.github.io/open-answer-markdown/) · [Setup](https://phil8-li.github.io/open-answer-markdown/setup.md) · [Comparison](https://phil8-li.github.io/open-answer-markdown/compare/index.md) · [GitHub](https://github.com/phil8-li/open-answer-markdown) · [LLM index](https://phil8-li.github.io/open-answer-markdown/llms.txt)
 
-## Stream Markdown into typed blocks
+## Show an answer while it is still arriving
 
 For developers building chat and report views on the web and on Apple platforms. Render a table as a native component, draw a chart with your own library or update just the paragraph that changed.
 
 Both parsers handle a Markdown subset with headings, lists, quotes, code, tables, dividers and inline marks. Structured fences describe charts, options, insights, tools and context. A chart block contains labels and series for your view to draw.
 
-## Inspect an answer one chunk at a time
+## Step through an unfinished answer
 
-In the [playground](https://phil8-li.github.io/open-answer-markdown/#demo), scrub through an unfinished link, edit an earlier line and compare the rendered answer with the AST JSON and patch log. Try a Unicode report, options and insights, tool descriptions and context references, or a custom TypeScript fence. Optional ranges show UTF-16 and UTF-8 offsets.
+In the [demo](https://phil8-li.github.io/open-answer-markdown/#demo), one slider adds or removes a chunk of Markdown. Choose an unfinished link, a growing table, a chart or a code block. The page shows the source, the block it draws, and the key, type and final mark that the parser returns. While the data of a chart is not complete, its type is `code`. The same key then becomes a `chart` block.
 
 For example, a document receives these pieces:
 
@@ -48,7 +48,7 @@ It prints these v1 blocks:
 
 Each block has a key that stays the same while the block grows, and a flag that says when it is final. Another process can apply the changes without a parser. Swift has the same document.
 
-The playground shows the API that returns only blocks. Its streaming mode closes unfinished bold, italic, code and link syntax for display without changing the source. Compare streaming and settled modes in the sample answer at the bottom of the page. Its controls also change the chunk speed, reference filter and custom fence handler.
+The package also has the API of version 0.1.0, a stream that returns only blocks. Its streaming mode closes unfinished bold, italic, code and link syntax for display without changing the source.
 
 Treat every block as untrusted data. Check URL schemes and authorize document access in the host. Never execute tools or options from a reply.
 
@@ -59,8 +59,6 @@ Treat every block as untrusted data. Check URL schemes and authorize document ac
 - **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
 
 ## What does a full reparse cost?
-
-The [browser benchmark](https://phil8-li.github.io/open-answer-markdown/#performance) compares incremental append with full reparsing over the same 200 chunks, checks the final blocks and excludes rendering.
 
 On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 new characters for a table of 1 MB took 0.12 to 0.16 ms from the parser through JSON to the receiver. The patches of version 0.1.0 took 26 to 42 ms for the same job. The JSON has 264 characters instead of 2.6 million. These are medians of 100 updates in two rounds, without drawing. [All numbers, what costs more, and the commands](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
 

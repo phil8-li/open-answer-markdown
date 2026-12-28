@@ -131,6 +131,7 @@ async function main() {
       })
       await page.goto(`${srv.url}?utm_source=x&utm_campaign=noop`, { waitUntil: "networkidle" })
       await page.waitForTimeout(300)
+      await page.click('#source summary')
       await page.click('[data-copy][aria-label="Copy clone commands"]')
       const noop = await page.evaluate(() => ({ events: window.__events.length, pathType: typeof window.goatcounter.path }))
       assert.deepEqual(noop, { events: 0, pathType: "undefined" })
@@ -167,9 +168,10 @@ async function main() {
         })
       })
 
+      await page.click('#source summary')
       await page.click('[data-copy][aria-label="Copy clone commands"]')
       await page.click('[data-copy][aria-label="Copy test commands"]')
-      await page.click('main a[href="https://github.com/phil8-li/open-answer-markdown"]')
+      await page.click('.nav a[href="https://github.com/phil8-li/open-answer-markdown"]')
       await page.click('a[href="./compare/"]')
       await page.click('#start a[href="./setup.md"]')
       await page.click('a[href="./llms.txt"]')
@@ -192,8 +194,8 @@ async function main() {
       })
       for (const id of ["#sm-hash", "#sm-dmg", "#sm-zip", "#sm-tgz", "#sm-rel", "#sm-inst", "#sm-snip"]) await page.click(id)
 
-      await page.click("#ast")
-      await page.click("#diff")
+      await page.click("#demo [data-value=table]")
+      await page.click("#demo [data-value=chart]")
 
       await page.evaluate(() => {
         const h = document.documentElement.scrollHeight
@@ -249,7 +251,7 @@ async function main() {
       await page.evaluate(() => {
         document.addEventListener("click", (e) => { if (e.target.closest("a[href]")) e.preventDefault() })
       })
-      await page.evaluate(() => document.querySelector('a.skip[href="#main"]').click())
+      await page.evaluate(() => document.querySelector('a.skip-link[href="#main"]').click())
       await page.click('a[href="https://github.com/phil8-li/open-answer-markdown"]')
       await page.click('a[href="../setup.md"]')
       const events = await page.evaluate(() => window.__events)
