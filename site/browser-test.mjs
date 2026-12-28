@@ -28,13 +28,16 @@ try {
     const step = async () => { await page.click('#hero-run'); await page.waitForTimeout(500) }
 
     // The hero starts with an unfinished chart. Each press adds one chunk through the parser.
-    assert.equal(await read('#hero-status'), '4 of 8 chunks · chart not final')
+    assert.equal(await read('#hero-status'), '4 of 8 chunks · chart preview from code')
     assert.equal(await page.locator('#hero-page .waiting').count(), 3)
     assert.equal(await page.locator('#hero-rows .chunk').count(), 4)
     await step()
     assert.equal(await page.locator('#hero-page .waiting').count(), 1)
     assert.equal(await page.locator('#hero-page .new-bar').count(), 2)
-    await step(); await step()
+    assert.equal(await read('#hero-status'), '5 of 8 chunks · chart preview from code')
+    await step()
+    assert.equal(await read('#hero-status'), '6 of 8 chunks · chart not final')
+    await step()
     assert.equal(await read('#hero-status'), '7 of 8 chunks · paragraph not final')
     await step()
     assert.equal(await read('#hero-status'), '8 of 8 chunks · every block final')

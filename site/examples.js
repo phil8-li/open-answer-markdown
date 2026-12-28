@@ -8,8 +8,8 @@ const FENCE = '```'
 
 const report = [
   '# Library re',
-  'port\n\nLoans more than **dou',
-  `bled** since January.\n\n${FENCE}chart\n{"kind":"bar","title":"Monthly loans",\n"labels":["Jan","Feb","Mar","Apr","May","Jun"],\n`,
+  'port\n\nMonthly loans, Jan',
+  `uary to June.\n\n${FENCE}chart\n{"kind":"bar","title":"Books lent",\n"labels":["Jan","Feb","Mar","Apr","May","Jun"],\n`,
   '"series":[{"label":"Books","values":[310,480,390,',
   '670,580,',
   `860]}]}\n${FENCE}`,
@@ -149,7 +149,6 @@ function read(chunks, n) {
   return { before, nodes: answer.snapshot().nodes, held: answer.stats().held }
 }
 const NAMES = { p: 'paragraph' }
-const kind = ({ block }) => block.lang === 'chart' ? 'chart' : NAMES[block.type] ?? block.type
 
 /* ---------- Hero ---------- */
 function hero() {
@@ -162,7 +161,10 @@ function hero() {
     const { nodes, before } = read(report, n)
     show(page, nodes, before)
     const last = nodes.at(-1)
-    status.textContent = `${n} of ${report.length} chunks · ` + (n === report.length ? 'every block final' : `${kind(last)} ${last.settled ? 'final' : 'not final'}`)
+    // An unfinished chart is still a code block. The bars are this page's preview of it.
+    const state = n === report.length ? 'every block final'
+      : last.block.type === 'code' ? 'chart preview from code' : `${NAMES[last.block.type] ?? last.block.type} not final`
+    status.textContent = `${n} of ${report.length} chunks · ${state}`
     button.textContent = n === report.length ? 'Start again' : 'Add next chunk'
   }
   button.onclick = () => {

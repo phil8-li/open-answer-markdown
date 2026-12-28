@@ -71,7 +71,7 @@ A white report page rises out of a lit slot in a black room. Below the slot, Mar
 | Use black only for the hero, the demo frame and the footer. Use ink for links and buttons on paper. | Two grounds make the change of scene clear. | All pages | None. |
 | Use amber only inside black frames: the slot, waiting source, and whatever the last chunk changed. | The color then has one meaning: this has just arrived, or will arrive next. | Hero and demo | None. |
 | Draw the output of the built parser, never stored HTML. | The examples document actual behavior. | Hero, demo and footer | With scripts off, a static copy of the first state stays. |
-| Name the block on screen in the status, and say if it is final. | The page draws a chart before its data is complete. The status must not claim more than the parser does. | Hero and demo | None. |
+| Name the block on screen in the status, and say if it is final. | The page draws a chart before its data is complete, while the parser still returns code. The status says "chart preview from code" until the type changes. | Hero and demo | None. |
 | Never draw a caret. Text does not bounce. The page rises once per chunk, in 420 ms. | Fake typing would suggest a text field. | All pages | Reduced motion shows the result at once. |
 | Don't change public claims without a source. | Tests, search metadata and docs should agree. | All copy | Qualify sample timings by workload, hardware or platform and method. |
 
