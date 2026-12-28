@@ -99,8 +99,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { touch-action: manipulation; }
 svg, img { display: block; max-width: 100%; }
 code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
-/* Fragment Mono joins two hyphens into one dash, which breaks flags and token names. */
-code, kbd, pre, .meta, .hero-status, .code-bar { font-variant-ligatures: none; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
 .hero :focus-visible,
 .footer :focus-visible,
@@ -207,6 +205,8 @@ code, kbd, pre, .meta, .hero-status, .code-bar { font-variant-ligatures: none; }
 .hero-scene[data-title="bottom"] .hero-act { margin-top: 18px; }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
+  /* Keyboard focus jumps, so smooth scrolling never leaves the focused control off screen. */
+  html:has(:focus-visible) { scroll-behavior: auto; }
   .motion-ready .hero { position: sticky; top: var(--hero-top, 0px); }
 }
 
@@ -371,6 +371,10 @@ code, kbd, pre, .meta, .hero-status, .code-bar { font-variant-ligatures: none; }
   .utility ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* Fragment Mono joins two hyphens into one dash, which breaks flags and token names.
+   This stays below every rule that uses the font shorthand, because the shorthand resets it. */
+:is(code, kbd, pre, .code pre, .meta, .hero-status, .code-bar) { font-variant-ligatures: none; }
+
 /* ---------- Preferences ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -410,7 +414,7 @@ code, kbd, pre, .meta, .hero-status, .code-bar { font-variant-ligatures: none; }
 .page .title + * { margin-top: 0.55em; }
 .page strong { font-weight: 700; }
 .page a { text-underline-offset: 3px; }
-.page pre { font: 400 0.8em / 1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.page pre { font: 400 0.8em / 1.6 var(--font-mono); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .page table { width: 100%; border-collapse: collapse; }
 .page :is(th, td) { padding: 0.5em 0.6em 0.5em 0; border-bottom: 1px solid var(--rule-strong); font-weight: 400; text-align: start; }
 .page th { color: var(--ink-2); }
