@@ -33,7 +33,7 @@ Each subject has one page; the [README](README.md#documentation) names them. `te
 
 ## Change the project page
 
-Facts and the comparison are in [entity.json](site/entity.json), the templates in [aeo-gen.mjs](site/aeo-gen.mjs). Only the home page is written by hand, outside of its marked JSON-LD part. Design rules are in [DESIGN.md](DESIGN.md). Set `updatedDate` to the day of the change. Then run, with Node.js 24:
+Facts and the comparison are in [entity.json](site/entity.json), the templates in [aeo-gen.mjs](site/aeo-gen.mjs). Only the home page is written by hand, outside of its marked JSON-LD part and the commit in its install lines. Design rules are in [DESIGN.md](DESIGN.md). Set `updatedDate` to the day of the change. Then run, with Node.js 24:
 
 ```sh
 node site/aeo-gen.mjs
@@ -46,7 +46,7 @@ node site/stage.mjs "$STAGE"
 
 To look at it, run `node site/serve.mjs --root "$STAGE" --subpath /open-answer-markdown/`. While it runs, `node site/aeo-audit.mjs --base-url http://127.0.0.1:4321/open-answer-markdown/` in another terminal compares what the server sends. Check a narrow screen, the keyboard, reduced motion, and the page without JavaScript.
 
-The browser test needs Chrome and your own Playwright: `PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node site/browser-test.mjs "$STAGE"`.
+The browser test needs your own Playwright: `PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node site/browser-test.mjs "$STAGE"`.
 
 ## Send a pull request
 

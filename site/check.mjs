@@ -1,6 +1,6 @@
 // Static gate for the public artifact, run after building the parser and generating metadata.
 import assert from 'node:assert/strict'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { files, source } from './stage.mjs'
 const read = name => readFileSync(source(name), 'utf8')
 const css = read('styles.css')
@@ -11,11 +11,15 @@ const root = css.match(/:root\s*\{([^}]+)\}/)[1]
 assert.deepEqual(tokens, Object.fromEntries([...root.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([,k,v]) => [k,v.trim()])))
 assert.doesNotMatch(css.replace(/(?:^:root|^\[data-theme[^\]]+\])[^{}]*\{[^}]*\}/gm,''), /#[0-9a-f]{3,8}\b/i)
 assert.doesNotMatch(css, /100v[wh]|transition:\s*all\b|@import/i)
-assert.equal(html.match(/id="theme-toggle"/g).length, 1)
-assert.equal(html.match(/data-shader-host/g).length, 2)
-assert.match(html, /data-visible="false" inert/)
-assert.equal(read('shader.js').match(/void main\(/g).length, 2)
-assert.doesNotMatch(read('shader.js'), /\b(?:sample|filter|input|output|common|uniforms|active|flat|patch|half|fixed|cast|namespace|template|interface|class|superp|typedef|union|volatile)\b/)
+// Obsidian ends, white paper between them, one licensed font pair and no shaders.
+assert.equal(html.match(/\sdata-hero[\s>]/g).length, 1)
+assert.equal(html.match(/\sdata-paper[\s>]/g).length, 1)
+assert.match(html, /id="footer-stage"/)
+assert.deepEqual(files.filter(name => name.endsWith('.woff2')).sort(), ['fonts/FragmentMono-latin.woff2', 'fonts/InstrumentSans-wdth-wght-latin.woff2'])
+for (const name of files.filter(name => name.endsWith('.woff2'))) assert(css.includes(`url("./${name}")`), name)
+assert(!files.concat(readdirSync(source('.'))).some(name => name.includes('shader')), 'Shader file left behind')
+const pin = /[0-9a-f]{40}/g
+assert.deepEqual([...new Set(html.match(pin))], [...new Set(read('../README.md').match(pin))], 'Install lines name another commit')
 const base = 'https://phil8-li.github.io/open-answer-markdown/'
 let bytes = 0
 for (const file of files) {

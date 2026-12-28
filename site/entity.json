@@ -13,10 +13,11 @@
       "https://www.linkedin.com/in/haoyang-li/"
     ]
   },
-  "updatedDate": "2026-12-25",
+  "updatedDate": "2026-12-28",
   "title": "Open Answer Markdown — Streaming parser for TypeScript and Swift",
-  "description": "Parse streaming Markdown into typed blocks in TypeScript and Swift. Try live edits, inspect incremental patches and validate charts against schema v1. MIT licensed.",
-  "headline": "Stream Markdown into typed blocks",
+  "description": "Turn streamed Markdown into typed blocks in TypeScript and Swift. Step through an unfinished link, a growing table and a partial chart. MIT licensed.",
+  "headline": "Open Answer Markdown",
+  "imageAlt": "A white report page rising out of an amber slot while its chart is still arriving",
   "audience": "For developers building chat and report views on the web and on Apple platforms. Render a table as a native component, draw a chart with your own library or update just the paragraph that changed.",
   "facts": { "fixtures": 139, "tests": 496, "corpus": 1000, "dependencies": 0 },
   "comparison": {
