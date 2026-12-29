@@ -339,4 +339,128 @@ final class LimitsLinearOracleTests: XCTestCase {
       assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "\(entry.id): finished closer mismatch")
     }
   }
+
+  func testRegressionBracketBackslashShortFormDoesNotTrap() throws {
+    let inputs = [
+      ("para-bracket-backslash", "*a1 x " + String(repeating: "[]\\[", count: 100)),
+      ("heading-bracket-backslash", "##\n*a1\nx\n" + String(repeating: "[]\\[", count: 170)),
+    ]
+    for (name, input) in inputs {
+      var doc = AnswerDocument()
+      var prefix = ""
+      var index = 0
+      for scalar in input.unicodeScalars {
+        let piece = String(scalar)
+        prefix.unicodeScalars.append(scalar)
+        _ = try doc.append(piece)
+        if index >= 250 && index <= 290 || index == input.unicodeScalars.count - 1 {
+          var whole = AnswerDocument()
+          _ = try whole.append(prefix)
+          assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "\(name): open mismatch at \(index)")
+        }
+        index += 1
+      }
+      _ = doc.finish()
+      let expected = try parseAnswerDocument(input)
+      assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "\(name): finished mismatch")
+    }
+  }
+
+  func testRegressionOrdinaryTextBeforeMarkerRuns() throws {
+    let inputs = [
+      ("a-backticks", "a " + String(repeating: "`", count: 700)),
+      ("word-backticks-tail", String(repeating: "word ", count: 60) + String(repeating: "`", count: 120) + " tail"),
+      ("a-backslashes", "a " + String(repeating: "\\", count: 320) + "*tail*"),
+      ("a-dollars", "a " + String(repeating: "$", count: 320) + " tail"),
+      ("list-backticks", "- a " + String(repeating: "`", count: 320) + " x"),
+      ("heading-backticks", "# a " + String(repeating: "`", count: 320) + " x"),
+      ("table-backticks", "| a | b |\n|---|---|\n| a " + String(repeating: "`", count: 320) + " |"),
+    ]
+    for (name, input) in inputs {
+      var doc = AnswerDocument()
+      var prefix = ""
+      var index = 0
+      for scalar in input.unicodeScalars {
+        let piece = String(scalar)
+        prefix.unicodeScalars.append(scalar)
+        _ = try doc.append(piece)
+        if index >= 255 && (index <= 330 || index % 37 == 0) || index == input.unicodeScalars.count - 1 {
+          var whole = AnswerDocument()
+          _ = try whole.append(prefix)
+          assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "\(name): open mismatch at \(index)")
+        }
+        index += 1
+      }
+      _ = doc.finish()
+      let expected = try parseAnswerDocument(input)
+      assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "\(name): finished mismatch")
+    }
+  }
+
+  func testRegressionCRLFAndLineSeparatorsInBareHeadings() throws {
+    let prose = String(repeating: "Morning forecast: clear skies over the harbor. ", count: 14)
+    for hashes in ["#", "##", "###"] {
+      for sep in ["\r\n", "\u{2028}\n", "\u{2029}\n"] {
+        let full = hashes + sep + prose
+        let expected = try parseAnswerDocument(full)
+        var doc = AnswerDocument()
+        for scalar in full.unicodeScalars {
+          _ = try doc.append(String(scalar))
+        }
+        _ = doc.finish()
+        assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "bare heading \(hashes) with separator")
+      }
+    }
+  }
+
+  func testRegressionHiddenDestinationWithUnclosedStarAndProtectedSpan() throws {
+    let inputs = [
+      ("unclosed-star-code-dest", " *a **b " + String(repeating: "`[a](", count: 170) + "`[a]*"),
+      ("unclosed-star-math-dest", "$$`](`]()\\)\\(](\\$$$\\)$$$\\" + String(repeating: "$$$\\)", count: 110) + ")*[\\[ \\)]\\])($](*"),
+      ("nested-paren-protected-dest", "[a `[b](` [c]((x)" + String(repeating: "a", count: 320) + ")"),
+    ]
+    for (name, input) in inputs {
+      var doc = AnswerDocument()
+      var prefix = ""
+      var index = 0
+      let total = input.unicodeScalars.count
+      for scalar in input.unicodeScalars {
+        let piece = String(scalar)
+        prefix.unicodeScalars.append(scalar)
+        _ = try doc.append(piece)
+        if index >= total - 12 {
+          var whole = AnswerDocument()
+          _ = try whole.append(prefix)
+          assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "\(name): open mismatch at \(index)")
+        }
+        index += 1
+      }
+      _ = doc.finish()
+      let expected = try parseAnswerDocument(input)
+      assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "\(name): finished mismatch")
+    }
+  }
+
+  func testRegressionMixedWhitespaceDividerPieces() throws {
+    let cases = [
+      ["---", "\t-"],
+      ["---", "\u{00a0}-"],
+      ["---\t", "-"],
+      ["---", "-\t", "-"],
+    ]
+    for pieces in cases {
+      var doc = AnswerDocument()
+      var full = ""
+      for piece in pieces {
+        full += piece
+        _ = try doc.append(piece)
+        var whole = AnswerDocument()
+        _ = try whole.append(full)
+        assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "divider open \(pieces)")
+      }
+      _ = doc.finish()
+      let expected = try parseAnswerDocument(full)
+      assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "divider finish \(pieces)")
+    }
+  }
 }

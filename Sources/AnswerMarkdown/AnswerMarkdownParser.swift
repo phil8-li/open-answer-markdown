@@ -448,7 +448,7 @@ struct InlineReader {
     /// The last run is an open formula. Only its closer, or one of an opener before it, does more than make it longer.
     case formula(closer: UInt16, watch: Openers)
     /// A destination that is still arriving hides it.
-    case hidden(depth: Int, tick: Bool, slash: Bool)
+    case hidden(depth: Int, tick: Bool, star: Bool, paren: Bool, slash: Bool)
   }
 
   /// Openers without a closer. While none arrives, they are ordinary text for every span after them.
@@ -513,14 +513,22 @@ struct InlineReader {
         end = .formula(closer: units[body] == 36 ? 36 : units[body + 1] == 40 ? 41 : 93, watch: watch)
       } else if visible < hi {
         var hasTick = false
-        if units.find(96, lo, visible) < visible {
-          scan(lo, visible, failed: { at, why in
-            if why == .open && units[at] == 96 { hasTick = true }
-            return false
-          }, span: { _ in })
-        }
+        var hasOpenStar = false
+        var hasProtected = false
+        let firstBracket = units.find(91, lo, visible)
+        let hasTwoBrackets = firstBracket < visible && units.find(91, firstBracket + 1, visible) < visible
+        scan(lo, visible, failed: { at, why in
+          if why == .open {
+            if units[at] == 96 { hasTick = true }
+            else if units[at] == 42 { hasOpenStar = true }
+          }
+          return false
+        }, span: { span in
+          if span.kind == .code || span.kind == .math { hasProtected = true }
+        })
         end = .hidden(
           depth: destination(visible + 1, hi).depth, tick: hasTick,
+          star: hasOpenStar && hasProtected, paren: extended && hasProtected && hasTwoBrackets,
           slash: units.isEscaped(hi, from: visible + 1))
       }
     }
@@ -866,27 +874,32 @@ struct InlineReader {
     pendingLink(lo, hi)?.start
   }
 
-  private func isSeam(_ lo: Int, _ hi: Int, _ at: Int) -> Bool {
+  private func isPlainSeam(_ lo: Int, _ hi: Int, _ at: Int) -> Bool {
     guard at > lo, at < hi else { return false }
     let cur = units[at]
     if isLowSurrogate(cur) || units.isEscaped(at, from: lo) { return false }
     let prev = units[at - 1]
     let prevInert = (prev != 96 && prev != 42 && prev != 91 && prev != 92) || units.isEscaped(at - 1, from: lo)
     let curInert = cur != 96 && cur != 42 && cur != 93 && cur != 36 && cur != 40
-    if prevInert && curInert { return true }
-    if at - 4 >= lo && at + 4 <= hi {
-      let ch = units[at - 4]
-      for i in (at - 3)..<(at + 4) where units[i] != ch { return false }
-      return true
-    }
-    return false
+    return prevInert && curInert
   }
 
-  private func findSeam(_ lo: Int, _ hi: Int, start: Int, step: Int, low: Int, high: Int) -> Int {
+  private func isRunSeam(_ lo: Int, _ hi: Int, _ at: Int) -> Bool {
+    guard at - 4 >= lo, at + 4 <= hi else { return false }
+    let cur = units[at]
+    if isLowSurrogate(cur) || units.isEscaped(at, from: lo) { return false }
+    let ch = units[at - 4]
+    for i in (at - 3)..<(at + 4) where units[i] != ch { return false }
+    return true
+  }
+
+  private func findSeam(
+    _ lo: Int, _ hi: Int, start: Int, step: Int, low: Int, high: Int, test: (Int, Int, Int) -> Bool
+  ) -> Int {
     var at = start
     var tries = 0
     while tries < 32 && at >= low && at <= high {
-      if isSeam(lo, hi, at) { return at }
+      if test(lo, hi, at) { return at }
       at += step
       tries += 1
     }
@@ -901,6 +914,19 @@ struct InlineReader {
       i = units.find(93, i + 1, hi)
     }
     return false
+  }
+
+  private func hasUnclosedBracket(_ lo: Int, _ hi: Int) -> Bool {
+    var open = false
+    var i = units.find(91, lo, hi)
+    while i < hi {
+      let ch = units[i]
+      if (ch == 91 || ch == 93) && !units.isEscaped(i, from: lo) {
+        open = ch == 91
+      }
+      i += 1
+    }
+    return open
   }
 
   /// The context that `lo..<hi` needs, and the range `low..<high` that can be cut out while keeping inline reads identical.
@@ -934,14 +960,41 @@ struct InlineReader {
     let near = keep.filter { $0 + 3 < end }
     for at in keep.dropFirst(near.count) { end = min(end, at) }
     let lowStart: Int = near.last.map({ $0 + 2 }) ?? (lo + 1)
-    let low = findSeam(lo, hi, start: lowStart, step: 1, low: lo + 1, high: end)
-    if low < 0 || low - lo > 64 { return nil }
-    if let pending, pending >= low { end = min(end, pending) }
-    var high = findSeam(lo, hi, start: end, step: -1, low: low + 1, high: end)
-    if high > 0 && ((high - low) & 1) == 1 {
-      high = isSeam(lo, hi, high - 1) ? high - 1 : -1
+    var low = -1
+    var high = -1
+    var plainEnd = end
+    // Prefer an even cut inside one contiguous run of a single unit so mark parity cannot flip.
+    let runHigh = findSeam(lo, hi, start: end, step: -1, low: lowStart + 1, high: end, test: isRunSeam)
+    if runHigh > 0 {
+      let ch = units[runHigh]
+      var runStart = runHigh - 4
+      while runStart > lo && units[runStart - 1] == ch { runStart -= 1 }
+      var runLow = max(lowStart, runStart + 4)
+      if ch == 92 && runLow < runHigh && units.isEscaped(runLow, from: lo) { runLow += 1 }
+      var adjHigh = runHigh
+      if runLow < adjHigh && ((adjHigh - runLow) & 1) == 1 {
+        if isRunSeam(lo, hi, adjHigh - 1) { adjHigh -= 1 }
+        else if runLow + 1 < adjHigh && isRunSeam(lo, hi, runLow + 1) { runLow += 1 }
+        else { adjHigh = -1 }
+      }
+      let pendingSafe = pending == nil || pending! < runLow || pending! >= adjHigh
+      if runLow - lo <= 64 && adjHigh > runLow && isRunSeam(lo, hi, runLow) && pendingSafe {
+        low = runLow
+        high = adjHigh
+      } else {
+        plainEnd = min(plainEnd, runStart)
+      }
     }
-    if high <= low { return nil }
+    if high <= low {
+      low = findSeam(lo, hi, start: lowStart, step: 1, low: lo + 1, high: plainEnd, test: isPlainSeam)
+      if low < 0 || low - lo > 64 { return nil }
+      var limit = plainEnd
+      if let pending, pending >= low { limit = min(limit, pending) }
+      high = findSeam(lo, hi, start: limit, step: -1, low: low + 1, high: limit, test: isPlainSeam)
+      if high <= low { return nil }
+      if hasOddBackticks(low, high, from: low) { return nil }
+      if hasUnclosedBracket(lo, low) && units.find(93, low, high) < high { return nil }
+    }
     let read = runs(lo, hi, streaming: true, continues: false, recordStarts: true)
     let run: Int? = read.starts.last(where: { $0 <= low })
     let nextStart: Int = read.starts.first(where: { $0 > low }) ?? high
@@ -1036,6 +1089,7 @@ struct OpenText: Sendable {
     var fed: Int
     let stopsAtStar: Bool
     let prefixRuns: [AnswerRun]
+    let opensWithText: Bool
     /// Nil when trailing markers hide the whole run (for example `[` + repeated `*`).
     let runStyle: AnswerRun?
   }
@@ -1203,7 +1257,7 @@ struct OpenText: Sendable {
         var next = known
         next.end = max(known.end, hi)
         work.read += next.end - known.end
-        if case .hidden(var depth, let tick, var slash) = known.kind {
+        if case .hidden(var depth, let tick, let star, let paren, var slash) = known.kind {
           for i in known.end..<next.end {
             let unit = units[i]
             if slash { slash = false }
@@ -1211,7 +1265,7 @@ struct OpenText: Sendable {
             else if unit == 40 { depth += 1 }
             else if unit == 41 { depth -= 1 }
           }
-          next.kind = .hidden(depth: depth, tick: tick, slash: slash)
+          next.kind = .hidden(depth: depth, tick: tick, star: star, paren: paren, slash: slash)
         } else {
           next.text.add(units, known.end..<next.end)
           work.copied += next.end - known.end
@@ -1289,26 +1343,43 @@ struct OpenText: Sendable {
       let reader = InlineReader(units: units, math: true)
       work.read += hi
       guard let cut = reader.shorten(0, hi) else { return nil }
+      let fullRead = reader.runs(0, hi, streaming: true, continues: false, recordStarts: true)
+      if case .hidden = fullRead.end { return nil }
+      guard !fullRead.hasSpan else { return nil }
       let nextUnits = Array(units[0..<cut.low]) + Array(units[cut.high..<hi])
       work.copied += nextUnits.count
       let read = nextUnits.withUnsafeBufferPointer { buf in
         InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
       }
       if case .hidden = read.end { return nil }
-      guard !read.hasSpan, let at = read.starts.firstIndex(of: cut.run) else { return nil }
+      guard !read.hasSpan, fullRead.runs.count == read.runs.count, fullRead.opensWithText == read.opensWithText,
+        let at = read.starts.firstIndex(of: cut.run), fullRead.starts.firstIndex(of: cut.run) == at
+      else { return nil }
+      guard sameRunList(Array(fullRead.runs[0..<at]), Array(read.runs[0..<at])) else { return nil }
       if at == read.runs.count {
         return Short(
           units: nextUnits, at: cut.low, run: cut.run, context: [],
           text: Kept(), joined: false, fed: hi, stopsAtStar: stopsAtStar,
-          prefixRuns: read.runs, runStyle: nil)
+          prefixRuns: read.runs, opensWithText: read.opensWithText, runStyle: nil)
       }
-      let hiddenStart: Int = reader.pendingLinkStart(0, hi) ?? -1
-      let shift = hiddenStart >= cut.run && hiddenStart < cut.high && !read.runs[at].code ? 1 : 0
-      if shift == 1 && hiddenStart >= cut.low { return nil }
+      guard sameRunStyle(fullRead.runs[at], read.runs[at]) else { return nil }
+      if at + 1 < read.runs.count {
+        guard sameRunList(Array(fullRead.runs[(at + 1)...]), Array(read.runs[(at + 1)...])) else { return nil }
+      }
+      let bodyEnd: Int = at + 1 < fullRead.starts.count ? fullRead.starts[at + 1] : hi
+      let hiddenStart: Int = reader.pendingLinkStart(0, bodyEnd) ?? -1
+      let shift = hiddenStart >= cut.run && hiddenStart < cut.low && !read.runs[at].code ? 1 : 0
       let context: [UInt16] = shift == 1
         ? Array(units[cut.run..<hiddenStart]) + Array(units[(hiddenStart + 1)..<cut.low])
         : Array(units[cut.run..<cut.low])
-      guard Array(read.runs[at].text.utf16).starts(with: context) else { return nil }
+      let cutSlice = Array(units[cut.low..<cut.high])
+      let fullUTF16 = Array(fullRead.runs[at].text.utf16)
+      let shortUTF16 = Array(read.runs[at].text.utf16)
+      guard fullUTF16.count - shortUTF16.count == cutSlice.count,
+        shortUTF16.starts(with: context), fullUTF16.starts(with: context),
+        Array(fullUTF16[context.count..<(context.count + cutSlice.count)]) == cutSlice,
+        Array(fullUTF16[(context.count + cutSlice.count)...]) == Array(shortUTF16[context.count...])
+      else { return nil }
       var shown = Kept()
       if shift == 1 {
         shown.add(units, cut.run..<hiddenStart)
@@ -1325,7 +1396,7 @@ struct OpenText: Sendable {
       return Short(
         units: nextUnits, at: cut.low, run: cut.run, context: context,
         text: shown, joined: joined, fed: hi, stopsAtStar: stopsAtStar,
-        prefixRuns: Array(read.runs[0..<at]), runStyle: read.runs[at])
+        prefixRuns: Array(read.runs[0..<at]), opensWithText: read.opensWithText, runStyle: read.runs[at])
     }
   }
 
@@ -1343,9 +1414,10 @@ struct OpenText: Sendable {
     }
     if read.hasSpan { return nil }
     if case .hidden = read.end { return nil }
-    guard let at = read.starts.firstIndex(of: short.run) else { return nil }
+    guard read.opensWithText == short.opensWithText, let at = read.starts.firstIndex(of: short.run) else { return nil }
     let shift = base.text.units > 0 && !read.opensWithText ? 1 : 0
     let change: RunsChange
+    var looseUTF16: [UInt16] = []
     if at == read.runs.count {
       guard short.runStyle == nil, sameRunList(read.runs, short.prefixRuns) else { return nil }
       let keepRun = base.runs + shift + at
@@ -1363,6 +1435,7 @@ struct OpenText: Sendable {
         idx = runUTF16.index(after: idx)
       }
       let loose = String(runText[idx...])
+      if shortenIfLong && short.units.count >= 128 { looseUTF16 = Array(loose.utf16) }
       work.copied += loose.utf16.count
       let keepRun = base.runs + shift + at
       var outRuns: [AnswerRun] = [AnswerRun(text: loose)]
@@ -1374,18 +1447,41 @@ struct OpenText: Sendable {
         InlineReader(units: buf, math: true).shorten(0, buf.count)
       }
       if let cut, cut.run == short.run, cut.high > short.at, cut.low >= short.at {
-        let more = short.units[short.at..<cut.low]
+        let more = Array(short.units[short.at..<cut.low])
         if !more.contains(91) {
-          if short.runStyle != nil {
-            short.context.append(contentsOf: more)
-            let at = short.at
-            short.units.withUnsafeBufferPointer { buf in
-              short.text.add(buf, at..<cut.high)
+          let kept = Array(short.units[0..<cut.low]) + Array(short.units[cut.high...])
+          let keptRead = kept.withUnsafeBufferPointer { buf in
+            InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+          }
+          let isHidden: Bool
+          if case .hidden = keptRead.end { isHidden = true } else { isHidden = false }
+          if !isHidden && !keptRead.hasSpan && keptRead.runs.count == read.runs.count && keptRead.opensWithText == short.opensWithText,
+            let keptAt = keptRead.starts.firstIndex(of: short.run), keptAt == at
+          {
+            if let style = short.runStyle {
+              if keptAt < keptRead.runs.count && sameRunStyle(keptRead.runs[keptAt], style) {
+                let added = Array(short.units[short.at..<cut.high])
+                let nextCtx = short.context + more
+                let keptUTF16 = Array(keptRead.runs[keptAt].text.utf16)
+                if keptUTF16.starts(with: nextCtx) && looseUTF16.starts(with: added)
+                  && Array(looseUTF16[added.count...]) == Array(keptUTF16[nextCtx.count...])
+                {
+                  short.context = nextCtx
+                  let startAt = short.at
+                  short.units.withUnsafeBufferPointer { buf in
+                    short.text.add(buf, startAt..<cut.high)
+                  }
+                  short.units = kept
+                  short.at = cut.low
+                  work.copied += short.units.count
+                }
+              }
+            } else if keptAt == keptRead.runs.count {
+              short.units = kept
+              short.at = cut.low
+              work.copied += short.units.count
             }
           }
-          short.units = Array(short.units[0..<cut.low]) + Array(short.units[cut.high...])
-          short.at = cut.low
-          work.copied += short.units.count
         }
       }
     }
@@ -1427,11 +1523,11 @@ struct OpenText: Sendable {
 
   /// No unit after `open.end` does more than make the last run longer.
   private func extends(_ open: OpenRun, _ units: AnswerUnits, _ hi: Int) -> Bool {
-    if case .hidden(var depth, let tick, var slash) = open.kind {
+    if case .hidden(var depth, let tick, let star, let paren, var slash) = open.kind {
       for i in open.end..<max(open.end, hi) {
         let unit = units[i]
         if tick && unit == 96 { return false }
-        if open.stopsAtStar && unit == 42 { return false }
+        if (star || open.stopsAtStar) && unit == 42 { return false }
         if slash {
           slash = false
           continue
@@ -1441,7 +1537,7 @@ struct OpenText: Sendable {
         } else if unit == 40 {
           depth += 1
         } else if unit == 41 {
-          if depth == 0 { return false }
+          if paren || depth == 0 { return false }
           depth -= 1
         }
       }

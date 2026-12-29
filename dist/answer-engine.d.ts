@@ -126,6 +126,8 @@ type Inline = {
         depth: number;
         slash: boolean;
         tick: boolean;
+        star: boolean;
+        paren: boolean;
     };
     /** Before a provisional span: a possible closer reopens this suffix, never a previous block. */
     back?: {
@@ -157,6 +159,9 @@ type Short = {
     text: Text;
     /** `text` has the final text before the rest too. */
     joined: boolean;
+    /** Runs before the cut run, and the style of the cut run (undefined when trailing marks hide it). */
+    prefix: AnswerRun[];
+    style?: AnswerRun;
 };
 type Position = {
     /** Offset and line where the block starts. */
@@ -267,8 +272,12 @@ type Hold = {
     header: number;
     /** Offset of the unfinished line, and its text. A long ordinary line keeps only `linePipe`. */
     line: number;
-    text: string;
+    text: Text;
     long: boolean;
+    /** Past HOLD, checked once and kept in `text` because it may still become a fence, formula, separator or header. */
+    keep: boolean;
+    /** Once released for display, the current line cannot be held again before its newline. */
+    released: boolean;
     linePipe: boolean;
     /** Offset of the first unit that is not shown, and the text from there. */
     shown: number;

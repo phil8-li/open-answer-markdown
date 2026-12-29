@@ -365,3 +365,180 @@ test("normal plain-text linear scaling and paired <= 10% overhead guard when ANS
     }
   }
 })
+
+// ---- 5. Regression tests for edge cases in short form, open cache, hold buffer and dividers ----
+
+test("regression: bare heading markers with CRLF, U+2028 and U+2029 match full parse in document and stream modes", () => {
+  const prose = "Morning forecast: clear skies over the harbor. ".repeat(14)
+  for (const hashes of ["#", "##", "###"]) {
+    for (const sep of ["\r\n", "\u2028\n", "\u2029\n"]) {
+      const full = hashes + sep + prose
+      const expected = plain(parseAnswerDocument(full).nodes)
+      assert.equal(expected[0].block.type, "heading")
+      assert.equal(expected[0].block.level, hashes.length)
+
+      // One-shot document append + finish
+      const docOne = createAnswerDocument()
+      docOne.append(full)
+      docOne.finish()
+      assert.deepEqual(plain(docOne.snapshot().nodes), expected, `one-shot doc ${hashes} ${JSON.stringify(sep)}`)
+
+      // Piece-by-piece document append + finish
+      const docPiece = createAnswerDocument()
+      for (let i = 0; i < full.length; i += 3) docPiece.append(full.slice(i, i + 3))
+      docPiece.finish()
+      assert.deepEqual(plain(docPiece.snapshot().nodes), expected, `piece doc ${hashes} ${JSON.stringify(sep)}`)
+
+      // Document sync + finish
+      const docSync = createAnswerDocument()
+      docSync.sync(full)
+      docSync.finish()
+      assert.deepEqual(plain(docSync.snapshot().nodes), expected, `sync doc ${hashes} ${JSON.stringify(sep)}`)
+
+      // Stream mode (one-shot and in pieces)
+      const streamOne = createAnswerMarkdownStream({ streaming: true })
+      assert.deepEqual(plain(streamOne.append(full).blocks), plain(parseAnswerMarkdown(full, { streaming: true })))
+      const streamPiece = createAnswerMarkdownStream({ streaming: true })
+      for (let i = 0; i < full.length; i += 5) streamPiece.append(full.slice(i, i + 5))
+      assert.deepEqual(plain(streamPiece.push(full)), plain(parseAnswerMarkdown(full, { streaming: true })))
+    }
+
+    // Line break inside body stays a paragraph.
+    const withBreak = `${hashes}\n${prose}\u2028tail`
+    const doc = createAnswerDocument()
+    for (let i = 0; i < withBreak.length; i += 7) doc.append(withBreak.slice(i, i + 7))
+    doc.finish()
+    assert.deepEqual(plain(doc.snapshot().nodes), plain(parseAnswerDocument(withBreak).nodes))
+    assert.equal(doc.snapshot().nodes[0].block.type, "p")
+  }
+})
+
+test("regression: ordinary text before repeated backticks, backslashes and dollars preserves parity across blocks", () => {
+  const inputs = [
+    { name: "para-backticks", text: "word ".repeat(120) + "`".repeat(160) + " tail" },
+    { name: "para-backslashes", text: "word ".repeat(120) + "\\".repeat(120) + "*tail*" },
+    { name: "para-dollars", text: "word ".repeat(120) + "$".repeat(120) + " tail" },
+    { name: "list-backticks", text: "- " + "word ".repeat(120) + "`".repeat(100) + " x" },
+    { name: "quote-backticks", text: "> " + "word ".repeat(120) + "`".repeat(100) + " x" },
+    { name: "heading-backticks", text: "# " + "word ".repeat(120) + "`".repeat(100) + " x" },
+    { name: "table-backticks", text: "| a | b |\n|---|---|\n| " + "word ".repeat(120) + "`".repeat(100) + " |" },
+  ]
+  for (const { name, text } of inputs) {
+    const doc = createAnswerDocument()
+    const ext = createAnswerMarkdownStream({ streaming: true, extendedMarkdown: true })
+    const raw = createAnswerMarkdownStream({ streaming: true, extendedMarkdown: false })
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]
+      doc.append(ch)
+      const extBlocks = ext.append(ch).blocks
+      const rawBlocks = raw.append(ch).blocks
+      if (i >= 590) {
+        const prefix = text.slice(0, i + 1)
+        const fresh = createAnswerDocument()
+        fresh.append(prefix)
+        assert.deepEqual(plain(doc.snapshot().nodes), plain(fresh.snapshot().nodes), `${name} [doc] open@${i}`)
+        assert.deepEqual(plain(extBlocks), plain(parseAnswerMarkdown(prefix, { streaming: true, extendedMarkdown: true })), `${name} [ext] open@${i}`)
+        assert.deepEqual(plain(rawBlocks), plain(parseAnswerMarkdown(prefix, { streaming: true, extendedMarkdown: false })), `${name} [stream] open@${i}`)
+      }
+    }
+    doc.finish()
+    assert.deepEqual(plain(doc.snapshot().nodes), plain(parseAnswerDocument(text).nodes), `${name} [doc] finish`)
+  }
+
+  // Linear scaling when ordinary text precedes a long run of backticks.
+  let prev = null
+  for (const n of SIZES) {
+    const text = "word ".repeat(120) + "`".repeat(n)
+    const eng = measureEngineWorkAndCopied(text, "doc", `word-ticks@${n}`)
+    if (prev !== null) {
+      assert.ok(eng.work / prev.work <= MAX_DOUBLING, `word+backticks work ratio ${(eng.work / prev.work).toFixed(3)}x > ${MAX_DOUBLING}x`)
+      assert.ok(eng.copied / prev.copied <= MAX_DOUBLING, `word+backticks copied ratio ${(eng.copied / prev.copied).toFixed(3)}x > ${MAX_DOUBLING}x`)
+    }
+    prev = eng
+  }
+})
+
+test("regression: mixed-whitespace divider pieces match full parse with extendedMarkdown on and off", () => {
+  const cases = [
+    ["---", "\t-"],
+    ["---", "\u00a0-"],
+    ["---\t", "-"],
+    ["---", " - \t -"],
+    ["---", "-\t", "-"],
+    ["***", "\t*"],
+    ["___", "\u00a0_"],
+  ]
+  for (const extendedMarkdown of [false, true]) {
+    for (const pieces of cases) {
+      const stream = createAnswerMarkdownStream({ streaming: true, extendedMarkdown })
+      const doc = createAnswerDocument()
+      let full = ""
+      for (const piece of pieces) {
+        full += piece
+        const got = stream.append(piece).blocks
+        const want = parseAnswerMarkdown(full, { streaming: true, extendedMarkdown })
+        assert.deepEqual(plain(got), plain(want), `stream ext=${extendedMarkdown} pieces=${JSON.stringify(pieces)} full=${JSON.stringify(full)}`)
+        doc.append(piece)
+        const fresh = createAnswerDocument()
+        fresh.append(full)
+        assert.deepEqual(plain(doc.snapshot().nodes), plain(fresh.snapshot().nodes), `doc pieces=${JSON.stringify(pieces)}`)
+      }
+      doc.finish()
+      assert.deepEqual(plain(doc.snapshot().nodes), plain(parseAnswerDocument(full).nodes))
+    }
+  }
+})
+
+test("regression: open formulas and hidden link destinations after markers match full parse on every step", () => {
+  const inputs = [
+    { name: "bracket-backslash-heading", text: "##\n*a1\nx\n" + "[]\\[".repeat(170) },
+    { name: "bracket-backslash-para", text: "*a1 x " + "[]\\[".repeat(100) },
+    { name: "unclosed-star-code-dest", text: " *a **b " + "`[a](".repeat(170) + "`[a]*" },
+    { name: "unclosed-star-math-dest", text: "$$`](`]()\\)\\(](\\$$$\\)$$$\\" + "$$$\\)".repeat(110) + ")*[\\[ \\)]\\])($](*" },
+    { name: "nested-paren-protected-dest", text: "[a `[b](` [c]((x)" + "a".repeat(550) + ")" },
+  ]
+  for (const { name, text } of inputs) {
+    const doc = createAnswerDocument()
+    const ext = createAnswerMarkdownStream({ streaming: true, extendedMarkdown: true })
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]
+      doc.append(ch)
+      const extBlocks = ext.append(ch).blocks
+      if (i >= 500 || i === text.length - 1) {
+        const prefix = text.slice(0, i + 1)
+        const fresh = createAnswerDocument()
+        fresh.append(prefix)
+        assert.deepEqual(plain(doc.snapshot().nodes), plain(fresh.snapshot().nodes), `${name} [doc] open@${i}`)
+        assert.deepEqual(plain(extBlocks), plain(parseAnswerMarkdown(prefix, { streaming: true, extendedMarkdown: true })), `${name} [ext] open@${i}`)
+      }
+    }
+    doc.finish()
+    assert.deepEqual(plain(doc.snapshot().nodes), plain(parseAnswerDocument(text).nodes), `${name} [doc] finish`)
+  }
+})
+
+test("regression: hold buffer stays linear in copied units for long lines starting with hold markers", () => {
+  const holdCases = [
+    { id: "04-backtick-star", make: (n) => "`" + "*".repeat(n) },
+    { id: "06-backtick-dollar", make: (n) => "`" + "$".repeat(n) },
+    { id: "08-para-then-dash", make: (n) => "Intro line\n- " + "a".repeat(n) },
+    { id: "11b-dash-spaces", make: (n) => "- item" + " ".repeat(n) },
+    { id: "11c-pipe-spaces", make: (n) => "| a | b |\n|---|---|\n| c |" + " ".repeat(n) },
+    { id: "hold-colon-line", make: (n) => ":" + "a".repeat(n) },
+    { id: "hold-dollar-line", make: (n) => "$" + "a".repeat(n) },
+    { id: "hold-backslash-line", make: (n) => "\\" + "a".repeat(n) },
+    { id: "hold-kept-single-header-spaces", make: (n) => "| a |" + " ".repeat(n) },
+  ]
+  for (const entry of holdCases) {
+    let prev = null
+    for (const n of SIZES) {
+      const text = entry.make(n)
+      const eng = measureEngineWorkAndCopied(text, "doc", `${entry.id}@${n}`)
+      if (prev !== null) {
+        const ratio = eng.copied / prev
+        assert.ok(ratio <= MAX_DOUBLING, `${entry.id} hold copied ratio ${ratio.toFixed(3)}x > ${MAX_DOUBLING}x at ${n}`)
+      }
+      prev = eng.copied
+    }
+  }
+})

@@ -334,8 +334,11 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end) {
         end.hasSpan = last.hasSpan;
         if (formulaAt < 0 && text.length < source.length) {
             const openers = new Map();
-            scanInline(text, g, undefined, { openers });
+            const spans = [];
+            scanInline(text, g, undefined, { openers, protectedSpans: spans });
             end.tick = openers.has("`");
+            end.star = openers.has("*") && spans.length > 0;
+            end.paren = g.extended && spans.length > 0 && text.indexOf("[") !== text.lastIndexOf("[");
             end.depth = destination(source, text.length + 1, g.extended).depth;
         }
     }
@@ -1242,14 +1245,25 @@ export function sameMarks(a, b) {
         i++;
     return i;
 }
-const isSeam = (text, at) => at > 0 && !/[\udc00-\udfff]/.test(text[at] ?? "") && !escapedDelimiter(text, at) &&
-    (((/[^`*[\\]/.test(text[at - 1]) || escapedDelimiter(text, at - 1)) && !/[`*\]$(]/.test(text[at] ?? "")) ||
-        (at >= 4 && /^(.)\1{7}$/.test(text.slice(at - 4, at + 4))));
-function seam(text, at, step, low, high) {
+const isPlainSeam = (text, at) => at > 0 && at < text.length && !/[\udc00-\udfff]/.test(text[at]) &&
+    !escapedDelimiter(text, at) && (/[^`*[\\]/.test(text[at - 1]) || escapedDelimiter(text, at - 1)) && !/[`*\]$(]/.test(text[at]);
+const isRunSeam = (text, at) => at >= 4 && at + 4 <= text.length && !/[\udc00-\udfff]/.test(text[at]) &&
+    !escapedDelimiter(text, at) && /^(.)\1{7}$/.test(text.slice(at - 4, at + 4));
+function findSeam(text, at, step, low, high, test) {
     for (let i = 0; i < 32 && at >= low && at <= high; i++, at += step)
-        if (isSeam(text, at))
+        if (test(text, at))
             return at;
     return -1;
+}
+function hasUnclosedBracket(text, end) {
+    let open = false;
+    for (let i = text.indexOf("["); i >= 0 && i < end; i++) {
+        const ch = text.charCodeAt(i);
+        if ((ch !== 91 && ch !== 93) || escapedDelimiter(text, i))
+            continue;
+        open = ch === 91;
+    }
+    return open;
 }
 function shorten(text, g) {
     if (text.includes("](") && text.includes("["))
@@ -1265,16 +1279,52 @@ function shorten(text, g) {
         end = Math.min(end, openers.get(kind) ?? end);
     const near = keep.filter((at) => at + 3 < end);
     end = Math.min(end, ...keep.slice(near.length));
-    const low = seam(text, near.length ? near.at(-1) + 2 : 1, 1, 1, end);
-    if (low < 0 || low > 64)
-        return;
-    if (pending !== undefined && pending >= low)
-        end = Math.min(end, pending);
-    let high = seam(text, end, -1, low + 1, end);
-    if (high > 0 && (high - low) % 2)
-        high = isSeam(text, high - 1) ? high - 1 : -1;
-    if (high <= low)
-        return;
+    const lowStart = near.length ? near.at(-1) + 2 : 1;
+    let low = -1;
+    let high = -1;
+    let plainEnd = end;
+    const runHigh = findSeam(text, end, -1, lowStart + 1, end, isRunSeam);
+    if (runHigh > 0) {
+        const ch = text.charCodeAt(runHigh);
+        let runStart = runHigh - 4;
+        while (runStart > 0 && text.charCodeAt(runStart - 1) === ch)
+            runStart--;
+        let runLow = Math.max(lowStart, runStart + 4);
+        if (ch === 92 && runLow < runHigh && escapedDelimiter(text, runLow))
+            runLow++;
+        let adjHigh = runHigh;
+        if (runLow < adjHigh && (adjHigh - runLow) % 2) {
+            if (isRunSeam(text, adjHigh - 1))
+                adjHigh--;
+            else if (runLow + 1 < adjHigh && isRunSeam(text, runLow + 1))
+                runLow++;
+            else
+                adjHigh = -1;
+        }
+        if (runLow <= 64 && adjHigh > runLow && isRunSeam(text, runLow) &&
+            (pending === undefined || pending < runLow || pending >= adjHigh)) {
+            low = runLow;
+            high = adjHigh;
+        }
+        else
+            plainEnd = Math.min(plainEnd, runStart);
+    }
+    if (high <= low) {
+        low = findSeam(text, lowStart, 1, 1, plainEnd, isPlainSeam);
+        if (low < 0 || low > 64)
+            return;
+        let hi = plainEnd;
+        if (pending !== undefined && pending >= low)
+            hi = Math.min(hi, pending);
+        high = findSeam(text, hi, -1, low + 1, hi, isPlainSeam);
+        if (high <= low)
+            return;
+        const slice = text.slice(low, high);
+        if (oddBackticks(slice))
+            return;
+        if (hasUnclosedBracket(text, low) && slice.includes("]"))
+            return;
+    }
     const starts = [];
     parseInlineRuns(text, true, g, false, { endsOpen: false, starts });
     const run = starts.filter((at) => at <= low).at(-1);
@@ -1395,30 +1445,62 @@ function newShort(rest, plain, g, counter) {
     if (!cut)
         return;
     const { context, end, run } = cut;
-    const starts = [];
+    const fullStarts = [];
+    const fullEnd = { endsOpen: false, starts: fullStarts };
+    const fullRuns = parseInlineRuns(source, true, g, false, fullEnd);
+    if (fullEnd.hasSpan || fullEnd.depth !== undefined)
+        return;
     const next = context + source.slice(end);
-    const runs = parseInlineRuns(next, true, g, false, { endsOpen: false, starts });
+    const starts = [];
+    const shortEnd = { endsOpen: false, starts };
+    const runs = parseInlineRuns(next, true, g, false, shortEnd);
+    if (shortEnd.hasSpan || shortEnd.depth !== undefined)
+        return;
+    if (fullRuns.length !== runs.length)
+        return;
     const at = starts.indexOf(run);
-    if (at < 0)
+    if (at < 0 || fullStarts.indexOf(run) !== at)
         return;
-    const hidden = pendingLink(source, g.extended)?.start ?? -1;
-    const shift = hidden >= run && hidden < end && !runs[at]?.code ? 1 : 0;
-    if (shift && hidden >= context.length)
+    for (let i = 0; i < runs.length; i++)
+        if (i !== at && !sameTree(fullRuns[i], runs[i]))
+            return;
+    if (!runs[at]) {
+        if (counter)
+            counter.copied += next.length;
+        return { source: next, at: context.length, run, context: "", text: newText(), joined: false, prefix: runs };
+    }
+    if (!sameRunStyle(fullRuns[at], runs[at]) || isPlain(fullRuns[at]) !== isPlain(runs[at]))
         return;
-    const label = (text) => (shift ? text.slice(run, hidden) + text.slice(hidden + 1) : text.slice(run));
+    const bodyEnd = fullStarts[at + 1] ?? source.length;
+    const hidden = pendingLink(source.slice(0, bodyEnd), g.extended)?.start ?? -1;
+    const shift = hidden >= run && hidden < context.length && !runs[at].code ? 1 : 0;
+    const ctxShown = shift ? context.slice(run, hidden) + context.slice(hidden + 1) : context.slice(run);
+    const cutSlice = source.slice(context.length, end);
+    const fullText = fullRuns[at].text;
+    const shortText = runs[at].text;
+    if (fullText.length - shortText.length !== cutSlice.length)
+        return;
+    if (!shortText.startsWith(ctxShown) || !fullText.startsWith(ctxShown))
+        return;
+    if (fullText.slice(ctxShown.length, ctxShown.length + cutSlice.length) !== cutSlice)
+        return;
+    if (fullText.slice(ctxShown.length + cutSlice.length) !== shortText.slice(ctxShown.length))
+        return;
+    const shown = ctxShown + cutSlice;
     const joined = at === 0 && run === 0 && plain.length > 0 && isPlain(runs[0]);
-    const shown = label(source.slice(0, end));
     if (counter)
         counter.copied += next.length + shown.length;
     return {
-        source: next, at: context.length, run, context: label(context), joined,
+        source: next, at: context.length, run, context: ctxShown, joined,
         text: joined ? grow(plain, shown, true, counter) : newText(shown),
+        prefix: runs.slice(0, at), style: runs[at],
     };
 }
 function growShort(short, add, g, counter) {
     const source = short.source + add;
     const next = { ...short, source, text: settled(short.text) };
-    if (!viewShort(next, "", g, counter))
+    const seen = viewShort(next, "", g, counter);
+    if (!seen)
         return;
     if (source.length < SHORT_REST * 2)
         return next;
@@ -1429,12 +1511,37 @@ function growShort(short, add, g, counter) {
     if (more.includes("["))
         return next;
     const kept = cut.context + source.slice(cut.end);
+    const keptStarts = [];
+    const keptEnd = { endsOpen: false, starts: keptStarts };
+    const keptRuns = parseInlineRuns(kept, true, g, false, keptEnd);
+    if (keptEnd.hasSpan || keptEnd.depth !== undefined)
+        return next;
+    const at = keptStarts.indexOf(short.run);
+    if (at < 0 || keptRuns.length !== seen.runs.length)
+        return next;
+    if (short.style) {
+        if (!keptRuns[at] || !sameRunStyle(keptRuns[at], short.style) || isPlain(keptRuns[at]) !== isPlain(short.style))
+            return next;
+        const removed = source.slice(cut.context.length, cut.end);
+        const nextCtx = next.context + more;
+        const keptText = keptRuns[at].text;
+        const loose = seen.loose ?? "";
+        if (!keptText.startsWith(nextCtx) || !loose.startsWith(more + removed))
+            return next;
+        if (loose.slice(more.length + removed.length) !== keptText.slice(nextCtx.length))
+            return next;
+        if (counter)
+            counter.copied += kept.length + (cut.end - short.at);
+        return {
+            ...next, context: nextCtx, source: kept, at: cut.context.length,
+            text: grow(next.text, more + removed, true, counter),
+        };
+    }
+    if (keptRuns[at])
+        return next;
     if (counter)
-        counter.copied += kept.length + (cut.end - short.at);
-    return {
-        ...next, context: next.context + more, source: kept, at: cut.context.length,
-        text: grow(next.text, source.slice(short.at, cut.end), true, counter),
-    };
+        counter.copied += kept.length;
+    return { ...next, source: kept, at: cut.context.length };
 }
 function viewShort(short, extra, g, counter) {
     const starts = [];
@@ -1443,18 +1550,23 @@ function viewShort(short, extra, g, counter) {
     if (counter)
         counter.copied += input.length;
     const runs = parseInlineRuns(input, true, g, false, end);
-    if (end.hasSpan)
+    if (end.hasSpan || end.depth !== undefined)
         return;
     const at = starts.indexOf(short.run);
-    if (at < 0)
+    if (at < 0 || at !== short.prefix.length)
         return;
+    for (let i = 0; i < at; i++)
+        if (!sameTree(runs[i], short.prefix[i]))
+            return;
     if (!runs[at])
-        return { runs, end };
+        return short.style ? undefined : { runs, end };
+    if (!short.style || !sameRunStyle(runs[at], short.style) || isPlain(runs[at]) !== isPlain(short.style))
+        return;
     if (!runs[at].text.startsWith(short.context))
         return;
     const loose = runs[at].text.slice(short.context.length);
     runs[at].text = textOf(short.text) + loose;
-    return { runs, end, lead: leadOf(at, short.text, loose) };
+    return { runs, end, lead: leadOf(at, short.text, loose), loose };
 }
 function growInline(state, add, g, streaming, counter) {
     if (state.back && (streaming === undefined || state.back.guard.some(char => add.includes(char))))
@@ -1485,17 +1597,17 @@ function growInline(state, add, g, streaming, counter) {
     const reuse = open && open.streaming === streaming;
     const hidden = streaming ? state.hidden : undefined;
     if (!add)
-        return { inline: { ...state, plain, open: reuse ? open : undefined, hidden }, again: reuse || hidden ? 0 : again };
+        return { inline: { ...state, plain, short: undefined, open: reuse ? open : undefined, hidden }, again: reuse || hidden ? 0 : again };
     if (back)
         back = { ...back, source: grow(back.source, add, false, counter) };
     const { small, head } = state.source;
     if (hidden) {
         const part = hidden.slash ? "\\" + add : add;
-        if (!hidden.tick || !add.includes("`")) {
+        if ((!hidden.tick || !add.includes("`")) && (!hidden.star || !add.includes("*")) && (!hidden.paren || !add.includes(")"))) {
             const { end, depth } = destination(part, 0, g.extended, hidden.depth);
             if (end === part.length) {
                 const next = { ...hidden, depth, slash: escapedDelimiter(part, part.length) };
-                return { inline: { ...state, plain, back, hidden: next, source: grow(state.source, add, false, counter) }, again: 0 };
+                return { inline: { ...state, plain, back, short: undefined, hidden: next, source: grow(state.source, add, false, counter) }, again: 0 };
             }
         }
     }
@@ -1505,7 +1617,7 @@ function growInline(state, add, g, streaming, counter) {
     if (reuse && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer)
         : !marker.test(add) || ((small || head).endsWith("[") && /^\[+$/.test(add)))) {
         open.text = grow(open.text, add, true, counter);
-        return { inline: { ...state, plain, back, open, source: grow(state.source, add, false, counter) }, again: 0 };
+        return { inline: { ...state, plain, back, short: undefined, open, source: grow(state.source, add, false, counter) }, again: 0 };
     }
     const source = textOf(state.source) + add;
     if (counter)
@@ -1582,9 +1694,6 @@ function viewInline(state, extra, streaming, g, closed, counter) {
         }
         else if (lead)
             leads.push({ ...lead, at: count + lead.at });
-        if (!extra && end.depth !== undefined) {
-            state.hidden = { runs: tail, depth: end.depth, tick: end.tick, slash: escapedDelimiter(short.source, short.source.length) };
-        }
         return { list: runs, size: count, tail, leads };
     }
     const source = textOf(state.source) + extra;
@@ -1596,7 +1705,7 @@ function viewInline(state, extra, streaming, g, closed, counter) {
     if (lead)
         leads.push(lead);
     if (!extra && end.depth !== undefined) {
-        state.hidden = { runs: tail, depth: end.depth, tick: end.tick, slash: escapedDelimiter(source, source.length) };
+        state.hidden = { runs: tail, depth: end.depth, tick: end.tick, star: end.star, paren: end.paren, slash: escapedDelimiter(source, source.length) };
     }
     const last = tail[tail.length - 1];
     if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) ||
@@ -2165,7 +2274,7 @@ const HOLD = 1024;
 const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
 const newHold = (offset) => ({
     width: 0, context: false, math: false, table: false, single: false, pipe: false, header: -1,
-    line: offset, text: "", long: false, linePipe: false, shown: offset, held: "", half: false,
+    line: offset, text: newText(), long: false, keep: false, released: false, linePipe: false, shown: offset, held: "", half: false,
 });
 function holdLine(hold, raw) {
     const line = raw.trim();
@@ -2222,7 +2331,31 @@ function holdEnd(hold, raw, end) {
         return hold.header >= 0 ? hold.header : hold.line;
     return !line || line[0] === "|" || STARTS.test(line) ? hold.line : end;
 }
-function advanceHold(before, input, half) {
+function canDropHold(hold, raw) {
+    const line = raw.trim();
+    if (!line)
+        return false;
+    if (hold.width)
+        return !ONLY_TICKS.test(line);
+    if (hold.math)
+        return !closesFormula(line) && line !== "$" && line !== "\\";
+    const first = line.charCodeAt(0);
+    if (first === 96 && (line.length < 3 ? ONLY_TICKS.test(line) : fenceWidth(line, false) > 0))
+        return false;
+    if ((first === 36 || first === 92) && (line === "$" || line === "\\" || opensFormula(line)))
+        return false;
+    if (hold.table && line.includes("|"))
+        return true;
+    if (!hold.table && hold.pipe && /^[|:\-\s]*$/.test(line))
+        return false;
+    if (first === 124) {
+        const next = nextDelimiter(line, "|", 1);
+        if (next < 0 || next === line.length - 1)
+            return false;
+    }
+    return true;
+}
+function advanceHold(before, input, half, counter) {
     const hold = { ...before, half };
     const total = hold.shown + hold.held.length + input.length;
     for (let at = 0;;) {
@@ -2231,7 +2364,7 @@ function advanceHold(before, input, half) {
         if (hold.long)
             hold.linePipe ||= piece.includes("|");
         else
-            hold.text += piece;
+            hold.text = grow(hold.text, piece, false, counter);
         if (newline < 0)
             break;
         if (hold.long) {
@@ -2242,23 +2375,50 @@ function advanceHold(before, input, half) {
                 hold.header = -1;
             }
         }
-        else
-            holdLine(hold, hold.text);
+        else {
+            const raw = textOf(hold.text);
+            if (counter)
+                counter.copied += raw.length;
+            holdLine(hold, raw);
+        }
         at = newline + 1;
         hold.line = total - input.length + at;
-        hold.text = "";
-        hold.long = hold.linePipe = false;
+        hold.text = newText();
+        hold.long = hold.keep = hold.released = hold.linePipe = false;
     }
-    if (!hold.long && hold.text.length > HOLD && /^\s*[^\s`|:\-$\\]/.test(hold.text)) {
-        hold.long = true;
-        hold.linePipe = hold.text.includes("|");
-        hold.text = "";
+    if (!hold.long && !hold.keep && hold.text.length > HOLD) {
+        const raw = textOf(hold.text);
+        if (counter)
+            counter.copied += raw.length;
+        if (canDropHold(hold, raw)) {
+            hold.long = true;
+            hold.linePipe = raw.includes("|");
+            hold.text = newText();
+        }
+        else
+            hold.keep = true;
     }
     const waits = !half && (input || hold.held).endsWith("\r");
-    const end = holdEnd(hold, waits && !hold.long ? hold.text.slice(0, -1) : hold.text, waits ? total - 1 : total);
-    const held = hold.held + input;
-    const visible = held.slice(0, end - hold.shown);
-    hold.held = held.slice(visible.length);
+    const limit = waits ? total - 1 : total;
+    let end;
+    if (hold.context)
+        end = hold.line;
+    else if (hold.released || hold.long || hold.text.length - (waits ? 1 : 0) > HOLD)
+        end = limit;
+    else {
+        const raw = textOf(hold.text);
+        if (counter)
+            counter.copied += raw.length;
+        end = holdEnd(hold, waits ? raw.slice(0, -1) : raw, limit);
+        if (end > hold.line)
+            hold.released = true;
+    }
+    const held = hold.held ? hold.held + input : input;
+    const count = end - hold.shown;
+    const visible = count === held.length ? held : held.slice(0, count);
+    hold.held = count === held.length ? "" : held.slice(count);
+    if (counter && (hold.held || count !== input.length))
+        counter.copied += held.length;
     hold.shown = end;
     return { hold, visible };
 }
@@ -2335,16 +2495,15 @@ function openCache(text, offset, line, update, left = false) {
         else if (/^#{1,3}$/.test(first)) {
             const next = lineAt(text, newline + 1).trim();
             const ends = text.indexOf("\n", newline + 1) >= 0;
-            if (!complete || !next || startsBlock(next, ends, g) || (!ends && isUndecided(next, false, g)) || next.includes("|"))
+            const rest = text.slice(newline + 1);
+            if (!complete || !next || startsBlock(next, ends, g) || (!ends && isUndecided(next, false, g)) || next.includes("|") || BREAK.test(rest))
                 return;
-            if (!BREAK.test(text)) {
-                update.work += newline + 1;
-                return {
-                    cache: { ...position(text, offset, line), next: offset + newline + 1, kind: "p", level: first.length,
-                        inline: newInline(), started: false, gap: "", inside: false, linePipe: false, pipe: false, lines: 1, end: offset },
-                    rest: text.slice(newline + 1),
-                };
-            }
+            update.work += newline + 1;
+            return {
+                cache: { ...position(text, offset, line), next: offset + newline + 1, kind: "p", level: first.length,
+                    inline: newInline(), started: false, gap: "", inside: false, linePipe: false, pipe: false, lines: 1, end: offset },
+                rest,
+            };
         }
         else if (!complete && isUndecided(first, false, g))
             return;
@@ -2369,16 +2528,39 @@ function isTrailingSpace(text, mark) {
             return mark !== "" && text === mark;
         return !text.trim();
     }
-    return !text.includes("\n") && !(mark ? text.replaceAll(mark, "") : text).trim();
+    if (text.includes("\n"))
+        return false;
+    if (!mark)
+        return !text.trim();
+    const last = text.lastIndexOf(mark);
+    if (last < 0)
+        return !text.trim();
+    for (let i = 0; i < last; i++)
+        if (text[i] !== " " && text[i] !== mark)
+            return false;
+    return !text.slice(last + 1).trim();
+}
+function dividerMark(region, blocks) {
+    if (!region || blocks.at(-1)?.type !== "divider")
+        return "";
+    const trimmed = region.trimEnd();
+    return /[^\S ]/.test(region.slice(trimmed.length)) ? "" : trimmed.at(-1);
 }
 export function advance(state, input, g, half = false, final = false, stop) {
     let hold = state.hold;
     let visible = input;
+    let holdCopied = 0;
     if (hold) {
-        if (final)
+        if (final) {
             visible = hold.held + input;
-        else
-            ({ hold, visible } = advanceHold(hold, input, half));
+            if (hold.held)
+                holdCopied += visible.length;
+        }
+        else {
+            const counter = { copied: 0 };
+            ({ hold, visible } = advanceHold(hold, input, half, counter));
+            holdCopied = counter.copied;
+        }
     }
     if (state.open && !final && isTrailingSpace(visible, state.open.mark) &&
         state.open.g.streaming === g.streaming && state.open.g.legacyFences === g.legacyFences &&
@@ -2390,7 +2572,7 @@ export function advance(state, input, g, half = false, final = false, stop) {
         const counter = { copied: 0 };
         const all = grow(state.all, input, false, counter);
         return {
-            blocks, facts, withheld: state.withheld + state.openWithheld, finals: 0, work: input.length, copied: counter.copied, stopped: false,
+            blocks, facts, withheld: state.withheld + state.openWithheld, finals: 0, work: input.length, copied: holdCopied + counter.copied, stopped: false,
             state: {
                 ...state, all, hold, spaces: state.spaces ? state.spaces + visible : visible,
                 open: state.open.mark && /[^\S ]/.test(visible) ? { ...state.open, mark: "" } : state.open,
@@ -2403,6 +2585,7 @@ export function advance(state, input, g, half = false, final = false, stop) {
     if (offsets.length > size)
         offsets.length = counts.length = rejected.length = size;
     const update = new Update(state, g, final, stop);
+    update.copied += holdCopied;
     if (hold && visible)
         update.copied += visible.length;
     let open;
@@ -2435,7 +2618,7 @@ export function advance(state, input, g, half = false, final = false, stop) {
             verdict: update.verdict && update.verdict.at >= update.start ? update.verdict : undefined, spaces: "",
             open: final || g.ranges || update.fenced || open?.cache?.kind === "fence" ? undefined
                 : { blocks: openBlocks, facts: finals ? facts.slice(finals) : facts, withheld: 0, g,
-                    mark: open?.region && openBlocks.at(-1)?.type === "divider" ? open.region.trimEnd().at(-1) : "" },
+                    mark: dividerMark(open?.region, openBlocks) },
         },
     };
 }
