@@ -1,29 +1,14 @@
-const isObject = (value) => typeof value === "object" && value !== null;
-function same(a, b) {
-    while (Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1) {
-        a = a[0];
-        b = b[0];
-    }
-    if (!isObject(a) || !isObject(b) || Array.isArray(a) !== Array.isArray(b))
-        return Object.is(a, b);
-    if (a === b)
-        return true;
-    for (const key in a)
-        if (!same(a[key], b[key]))
-            return false;
-    for (const key in b)
-        if (a[key] === undefined && b[key] !== undefined)
-            return false;
-    return true;
-}
+import { sameTree } from "./answer-shape.js";
+const keysOf = (value) => Object.keys(value).filter((key) => value[key] !== undefined);
+const same = (a, b) => sameTree(a, b, keysOf);
 function print(value) {
     let arrays = 0;
     for (; Array.isArray(value) && value.length === 1; arrays++)
         value = value[0];
     if (Array.isArray(value))
         value = `[${value.map(print)}]`;
-    else if (isObject(value))
-        value = `{${Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => JSON.stringify(key) + print(value[key]))}}`;
+    else if (value && typeof value === "object")
+        value = `{${keysOf(value).sort().map((key) => JSON.stringify(key) + print(value[key]))}}`;
     else
         value = typeof value === "string" ? JSON.stringify(value) : Object.is(value, -0) ? "-0" : value;
     return `${arrays}:${value}`;

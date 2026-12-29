@@ -1,29 +1,19 @@
 // Old blocks in the place of new blocks that say the same. It imports no parser. Swift has the same rules in AnswerBlockReuse.swift.
 import type { AnswerNode, AnswerSnapshot } from "./answer-document-types.ts"
 import type { ReadonlyAnswerBlock } from "./answer-markdown.ts"
+import { sameTree } from "./answer-shape.ts"
 
-const isObject = (value: any) => typeof value === "object" && value !== null
-
-/** Exact equality. A key with the value undefined is the same as no key: JSON does not keep it. */
-function same(a: any, b: any): boolean {
-  // A chart kind can be in many arrays, so this is a loop.
-  while (Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1) {
-    a = a[0]
-    b = b[0]
-  }
-  if (!isObject(a) || !isObject(b) || Array.isArray(a) !== Array.isArray(b)) return Object.is(a, b)
-  if (a === b) return true
-  for (const key in a) if (!same(a[key], b[key])) return false
-  for (const key in b) if (a[key] === undefined && b[key] !== undefined) return false
-  return true
-}
+/** A key with the value undefined is the same as no key: JSON does not keep it. */
+const keysOf = (value: any) => Object.keys(value).filter((key) => value[key] !== undefined)
+/** Exact equality of what JSON keeps. */
+const same = (a: unknown, b: unknown) => sameTree(a, b, keysOf)
 
 /** A text that two JSON values share when `same` is true for them, and only then. */
 function print(value: any): string {
   let arrays = 0
   for (; Array.isArray(value) && value.length === 1; arrays++) value = value[0]
   if (Array.isArray(value)) value = `[${value.map(print)}]`
-  else if (isObject(value)) value = `{${Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => JSON.stringify(key) + print(value[key]))}}`
+  else if (value && typeof value === "object") value = `{${keysOf(value).sort().map((key) => JSON.stringify(key) + print(value[key]))}}`
   else value = typeof value === "string" ? JSON.stringify(value) : Object.is(value, -0) ? "-0" : value
   return `${arrays}:${value}`
 }

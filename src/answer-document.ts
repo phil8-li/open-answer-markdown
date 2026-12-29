@@ -5,10 +5,11 @@ import {
   type AnswerItemMark, type AnswerNode, type AnswerSnapshot,
 } from "./answer-document-types.ts"
 import {
-  advance, closeBlock, continuation, defineShared, diffBlock, diffParts, freezeBlock, isAnswerContextReference,
-  newState, ownList, partsOf, readBlocks, reading, rewrite, sameMarks, sameTree, sharedAt, sharedFrom, sharedLength, wellFormed,
+  advance, closeBlock, continuation, diffBlock, diffParts, freezeBlock, knownParts, lazyList, newGrammar,
+  newState, ownList, partsOf, readBlocks, reading, rewrite, sameMarks, share, sharedAt, sharedFrom, sharedLength, wellFormed,
   type BlockDiff, type BlockFacts, type Grammar, type RunsDiff, type Shared, type Step,
 } from "./answer-engine.ts"
+import { sameTree } from "./answer-shape.ts"
 
 export type AnswerDocumentOptions = {
   /** Decides whether a context ID can be shown. Sees complete lines only, each once until a rewrite. */
@@ -55,15 +56,8 @@ export type AnswerDocument<Change = AnswerChange> = {
 
 const MAX_CHARS = 16_777_216
 
-const grammarOf = (options: Omit<AnswerDocumentOptions, "changeVersion">, streaming: boolean): Grammar => ({
-  streaming,
-  ranges: false,
-  legacyFences: false,
-  extended: true,
-  accept: options.acceptReference ?? isAnswerContextReference,
-  fences: options.customFences,
-  document: true,
-})
+const grammarOf = ({ acceptReference, customFences }: Omit<AnswerDocumentOptions, "changeVersion">, streaming: boolean): Grammar =>
+  newGrammar({ acceptReference, customFences, streaming, extendedMarkdown: true }, true)
 
 function checkLength(length: number, limit = MAX_CHARS) {
   // Written so that NaN allows nothing, instead of everything.
@@ -73,17 +67,13 @@ function checkLength(length: number, limit = MAX_CHARS) {
   }
 }
 
-// The growing list behind `marks`, kept on the node out of sight of copies, comparisons and JSON.
-const MARKS = Symbol("marks")
-const marksOf = (node: AnswerNode) => (node as { [MARKS]?: Shared<AnswerItemMark> })[MARKS]
+/** The growing list behind `marks`. */
+const marksOf = (node: AnswerNode) => knownParts(node) as Shared<AnswerItemMark> | undefined
 
 function newNode(key: string, isSettled: boolean, block: AnswerBlock, facts: BlockFacts): AnswerNode {
   const node: Record<string, unknown> = { key, settled: isSettled, block }
   if (facts.indent) node.indent = facts.indent
-  if (facts.marks) {
-    defineShared(node, "marks", facts.marks)
-    Object.defineProperty(node, MARKS, { value: facts.marks })
-  }
+  if (facts.marks) share(node, "marks", facts.marks)
   if (facts.info !== undefined) node.info = facts.info
   if (facts.dropped) node.dropped = facts.dropped
   return Object.freeze(node) as AnswerNode
@@ -293,24 +283,25 @@ export function createAnswerDocument(options: AnswerDocumentOptions | AnswerDocu
     return { ...change, to: revision }
   }
 
+  /** Finds the open node that starts at each asked offset, in rising order. Those between are gone. `Infinity` removes the rest. */
+  function walk(changes: Changes, shift = 0): (start: number) => AnswerNode | undefined {
+    let i = 0
+    return (start) => {
+      for (; i < open.length && open[i].start + shift < start; i++) changes.remove()
+      return i < open.length && open[i].start + shift === start ? open[i++].node : undefined
+    }
+  }
+
   // New versions of the open nodes. While text only grows, the block that starts at the same place keeps its key.
   function readStep(step: Step, all: boolean): { changes: Changes; slots: Slot[] } {
     const changes = new Changes(final.length, isV2)
-    const slots: Slot[] = []
-    let i = 0
-    for (let j = 0; j < step.blocks.length; j++) {
-      const facts = step.facts[j]
-      while (i < open.length && open[i].start < facts.start) {
-        changes.remove()
-        i++
-      }
-      const fresh = { block: step.blocks[j], facts, settled: all || j < step.finals }
-      const old = i < open.length && open[i].start === facts.start ? open[i++].node : undefined
-      const node = write(changes, old, fresh, rewrites)
-      step.blocks[j] = node.block as AnswerBlock
-      slots.push({ node, start: facts.start })
-    }
-    for (; i < open.length; i++) changes.remove()
+    const oldAt = walk(changes)
+    const slots = step.facts.map((facts, i): Slot => {
+      const node = write(changes, oldAt(facts.start), { block: step.blocks[i], facts, settled: all || i < step.finals }, rewrites)
+      step.blocks[i] = node.block as AnswerBlock
+      return { node, start: facts.start }
+    })
+    oldAt(Infinity)
     return { changes, slots }
   }
 
@@ -356,18 +347,29 @@ export function createAnswerDocument(options: AnswerDocumentOptions | AnswerDocu
     }
     for (; i < end; i++) changes.remove()
     const shift = text.length - state.all.length
-    const nodes = final.slice(0, read.kept)
+    let nodes = final.slice(0, read.kept)
     let tail: Slot[]
     if (read.resume < 0) {
-      for (let j = 0; j < read.finals; j++) nodes.push(changes.nodes[j])
+      nodes = nodes.concat(changes.nodes.slice(0, read.finals))
       tail = read.facts.slice(read.finals).map(({ start }, j) => ({ node: changes.nodes[read.finals + j], start }))
     } else {
-      for (const node of changes.nodes) nodes.push(node)
       const after = final.slice(read.resume)
+      nodes = nodes.concat(changes.nodes, after)
       changes.skip(after)
-      for (const node of after) nodes.push(node)
       tail = (paused ?? open).map(({ node, start }) => ({ node, start: start + shift }))
-      if (paused) reopen(changes, tail, shift)
+      if (paused) {
+        // The document was finished, so its last nodes were read as final. Go back to how they were before.
+        const oldAt = walk(changes, shift)
+        for (const { node, start } of tail) {
+          const old = oldAt(start)
+          if (old === node) changes.skip([node])
+          else {
+            if (old) changes.remove()
+            changes.insert(node)
+          }
+        }
+        oldAt(Infinity)
+      }
     }
     const change = commit(changes.finish(), false, read.withheld)
     final = nodes
@@ -378,23 +380,6 @@ export function createAnswerDocument(options: AnswerDocumentOptions | AnswerDocu
     parsed += read.work
     half = rest
     return change
-  }
-
-  // The document was finished, so its last nodes were read as final. Go back to how they were before.
-  function reopen(changes: Changes, tail: Slot[], shift: number) {
-    let i = 0
-    for (const slot of tail) {
-      for (; i < open.length && open[i].start + shift < slot.start; i++) changes.remove()
-      if (i < open.length && open[i].start + shift === slot.start) {
-        if (open[i].node === slot.node) changes.skip([slot.node])
-        else {
-          changes.remove()
-          changes.insert(slot.node)
-        }
-        i++
-      } else changes.insert(slot.node)
-    }
-    for (; i < open.length; i++) changes.remove()
   }
 
   /** Text without an open half of a surrogate pair at its end, and that half. */
@@ -434,18 +419,8 @@ export function createAnswerDocument(options: AnswerDocumentOptions | AnswerDocu
     }),
     snapshot() {
       if (!current) {
-        const count = final.length
-        const [settledNodes, openNodes] = [final, open]
-        let nodes: readonly AnswerNode[] | undefined
-        current = Object.freeze({
-          v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld,
-          get nodes() {
-            if (!nodes) {
-              nodes = Object.freeze(settledNodes.slice(0, count).concat(openNodes.map(({ node }) => node)))
-            }
-            return nodes
-          },
-        } as const)
+        const nodes = lazyList({ list: final, size: final.length, tail: open.map(({ node }) => node) })
+        current = Object.freeze({ v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld, get nodes() { return nodes() } } as const)
       }
       return current
     },

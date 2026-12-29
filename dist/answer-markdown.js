@@ -1,15 +1,7 @@
-import { advance, cloneAnswerBlock, closeBlock, continuation, diffBlock, freezeBlock, isAnswerContextReference, newState, readBlocks, rewrite, sameTree, } from "./answer-engine.js";
-const grammarOf = (options) => ({
-    streaming: !!options.streaming,
-    ranges: !!options.includeRanges,
-    legacyFences: !!options.legacyFences,
-    extended: !!options.extendedMarkdown && !options.legacyFences,
-    accept: options.acceptReference ?? isAnswerContextReference,
-    fences: options.customFences,
-    document: false,
-});
+import { advance, cloneAnswerBlock, closeBlock, continuation, diffBlock, freezeBlock, lazyList, newGrammar, newState, readBlocks, rewrite, } from "./answer-engine.js";
+import { sameTree } from "./answer-shape.js";
 export function parseAnswerMarkdown(text, options = {}) {
-    return readBlocks(text, grammarOf(options)).blocks;
+    return readBlocks(text, newGrammar(options)).blocks;
 }
 function mutableCopy(block) {
     const copy = cloneAnswerBlock(block);
@@ -32,22 +24,8 @@ export function applyAnswerBlockPatches(target, patches) {
     }
     return target;
 }
-function updateView(final, tail, settledCount, patches) {
-    const count = final.length;
-    let snapshot;
-    return {
-        settledCount,
-        patches,
-        get blocks() {
-            if (!snapshot) {
-                snapshot = Object.freeze(final.slice(0, count).concat(tail));
-            }
-            return snapshot;
-        },
-    };
-}
 export function createAnswerMarkdownStream(options = {}) {
-    const initial = grammarOf(options);
+    const initial = newGrammar(options);
     let state = newState(initial);
     let extended = initial.extended;
     let final = [];
@@ -62,7 +40,7 @@ export function createAnswerMarkdownStream(options = {}) {
         updating = true;
         try {
             const added = delta ? input : continuation(state, input);
-            const grammar = grammarOf(options);
+            const grammar = newGrammar(options);
             if (grammar.extended !== extended) {
                 return replaceText(delta ? state.all.head + state.all.small + input : input, grammar, true);
             }
@@ -72,7 +50,8 @@ export function createAnswerMarkdownStream(options = {}) {
             updating = false;
         }
     }
-    function compare(blocks, old, start, patches, moved = false) {
+    const old = (i) => (i < final.length ? final[i] : tail[i - final.length]);
+    function compare(blocks, start, patches, moved = false) {
         for (let i = 0; i < blocks.length; i++) {
             const block = blocks[i];
             const was = old(start + i);
@@ -89,45 +68,44 @@ export function createAnswerMarkdownStream(options = {}) {
     }
     function appendText(input, grammar) {
         const step = advance(state, input, grammar);
-        const start = final.length;
+        const before = final.length + tail.length;
         const patches = [];
-        compare(step.blocks, (i) => tail[i - start], start, patches);
-        if (tail.length > step.blocks.length)
-            patches.push({ op: "truncate", index: start + step.blocks.length });
+        compare(step.blocks, final.length, patches);
         for (let i = 0; i < step.finals; i++) {
             closeBlock(step.blocks[i]);
             final.push(step.blocks[i]);
         }
         tail = step.finals ? step.blocks.slice(step.finals) : step.blocks;
-        return commit(step.state, step.work, patches);
+        return commit(step.state, step.work, patches, before);
     }
     function replaceText(text, grammar, reset = false) {
         const step = reset ? { ...advance(newState(grammar), text, grammar), kept: 0, resume: -1, prefix: 0 }
             : rewrite(state, text, grammar);
         const { kept, resume, blocks } = step;
-        const old = (i) => (i < final.length ? final[i] : tail[i - final.length]);
         const before = final.length + tail.length;
         const patches = [];
-        compare(blocks, old, kept, patches);
+        compare(blocks, kept, patches);
         const after = resume < 0 ? [] : final.slice(resume).concat(tail);
         const next = kept + blocks.length;
         if (resume >= 0 && resume !== next)
-            compare(after, old, next, patches, true);
-        if (before > next + after.length)
-            patches.push({ op: "truncate", index: next + after.length });
+            compare(after, next, patches, true);
         if (step.prefix < state.v1.end)
             invalidations++;
         const all = final.slice(0, kept).concat(blocks, after);
         final = all.slice(0, step.state.count);
         tail = all.slice(step.state.count);
         extended = grammar.extended;
-        return commit(step.state, step.work, patches);
+        return commit(step.state, step.work, patches, before);
     }
-    function commit(next, work, patches) {
+    function commit(next, work, patches, before) {
+        const count = final.length + tail.length;
+        if (before > count)
+            patches.push({ op: "truncate", index: count });
         state = next;
         chunks++;
         reparsedChars += work;
-        return updateView(final, tail, state.v1.count, patches);
+        const blocks = lazyList({ list: final, size: final.length, tail });
+        return { settledCount: state.v1.count, patches, get blocks() { return blocks(); } };
     }
     const diff = (text) => update(text, false);
     const append = (delta) => update(delta, true);

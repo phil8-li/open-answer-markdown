@@ -1,21 +1,8 @@
-const BREAK = /[\r\u2028\u2029]/;
+import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, nextDelimiter } from "./answer-shape.js";
 const MARKERS = /^(?:(?:[-*•]|\d+[.)]|#{1,3}) (?=\S))+/;
 const DIVIDER = /^([-*_])(?: *\1){2,}$/;
 const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$)/g;
-const DATA = /^(?:chart|options|insights|tools|context)$/i;
-function isEscaped(text, at) {
-    let start = at;
-    while (text[start - 1] === "\\")
-        start--;
-    return (at - start) % 2 === 1;
-}
-function isBoldLine(line) {
-    if (!line.startsWith("**"))
-        return false;
-    const star = line.indexOf("*", 2);
-    return star > 2 && /^\*\*:?$/.test(line.slice(star)) && !isEscaped(line, star);
-}
-const reference = (ref) => `ref:${ref}${isEscaped(ref, ref.length) ? " " : ""}`;
+const reference = (ref) => `ref:${ref}${escapedDelimiter(ref, ref.length) ? " " : ""}`;
 const inline = (runs) => runs.map(({ text, bold, italic, code, link, href, ref }) => {
     const stars = "*".repeat((bold ? 2 : 0) + (italic ? 1 : 0));
     const target = ref !== undefined ? reference(ref) : link ? href ?? "" : href;
@@ -34,21 +21,11 @@ const entries = (tag, lines) => fence(tag, lines.map((parts) => {
     return /^(?:[-*•]\s|`+$)/.test(line) ? `- ${line}` : line;
 }).join("\n"));
 function splitBold(text) {
-    let label = text.indexOf("]", 4);
-    while (label > 0 && isEscaped(text, label))
-        label = text.indexOf("]", label + 1);
+    const label = nextDelimiter(text, "]", 4);
     if (!isBoldLine(text)) {
         if (!text.startsWith("**[") || text[3] === "]" || text[label + 1] !== "(")
             return;
-        let end = label + 2;
-        for (let depth = 0; end < text.length; end++) {
-            if (text[end] === "\\")
-                end++;
-            else if (text[end] === "(")
-                depth++;
-            else if (text[end] === ")" && !depth--)
-                break;
-        }
+        const { end } = destination(text, label + 2);
         if (end === label + 2 || !/^\)\*\*:?$/.test(text.slice(end)))
             return;
     }
@@ -97,7 +74,7 @@ function writeBlock(block, marks) {
         case "table": return [tableRow(block.header), `|${" --- |".repeat(block.header.length)}`, ...block.rows.map(tableRow)].join("\n");
         case "code": {
             const { text, lang = "" } = block;
-            const tag = DATA.test(lang) && !text.endsWith("\n") ? `${lang}:` : lang;
+            const tag = isBuiltIn(lang) && !text.endsWith("\n") ? `${lang}:` : lang;
             return fence(tag, text.replace(/\r(?=\n|$)/g, "\r\r"));
         }
         case "chart": return fence("chart", JSON.stringify({ title: block.title, kind: block.kind, labels: block.labels, series: block.series }));

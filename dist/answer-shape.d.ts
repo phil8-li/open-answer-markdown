@@ -31,12 +31,27 @@ export declare const MAX_KIND_DEPTH = 500;
 export declare function chartKind(value: unknown, limit?: number): string | null;
 /** An independent `chart.kind`. The arrays can be deep, so this is a loop. */
 export declare function copyChartKind(kind: unknown): unknown;
+type Copy = (value: any) => any;
+/** How each field of a block is copied. `each` copies the values of an array. */
+export declare function fieldCopies(each: (values: any, copy: Copy) => any): Record<string, Copy>;
+/** Equal in every key. `keysOf` says which keys of an object count. Arrays with one value can be deep, so they are a loop. */
+export declare function sameTree(a: any, b: any, keysOf?: (value: object) => string[]): boolean;
 /** Units before `keep` end with the first half of a pair, and the second half follows. */
 export declare function splitsSurrogatePair(text: string, keep: number): boolean;
 /** Where `closer` is from `start` on without a backslash before it, or -1. */
 export declare function nextDelimiter(text: string, closer: string, start: number): number;
 /** An odd number of backslashes stands before `at`. */
 export declare function escapedDelimiter(text: string, at: number): boolean;
+/** The end of the link address that starts at `start`, or the length of the text. A backslash protects the unit after it. */
+export declare function destination(text: string, start: number, extended?: boolean, depth?: number, pairs?: Map<number, number>): {
+    end: number;
+    depth: number;
+};
+/** The tag of a fence that this package reads as data. */
+export declare const isBuiltIn: (tag: string) => boolean;
+export declare const BREAK: RegExp;
+/** A line that is bold as a whole, also with a colon after it. `star` is its first star after the opening ones. */
+export declare const isBoldLine: (line: string, star?: number) => boolean;
 /** What ends the formula that starts at `at`, if one does. */
 export declare function formulaCloser(text: string, at: number): string | undefined;
 /** A line without the CR of its CRLF. */

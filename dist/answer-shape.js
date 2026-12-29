@@ -1,7 +1,8 @@
-function fields(types, ...others) {
+function fields(types) {
     return {
-        known: new Set([...others, ...Object.keys(types)]),
-        typed: Object.entries(types).map(([name, type]) => ({ name, type: type.replace("?", ""), optional: type.endsWith("?") })),
+        known: new Set(Object.keys(types)),
+        typed: Object.entries(types).filter(([, type]) => type)
+            .map(([name, type]) => ({ name, type: type.replace("?", ""), optional: type.endsWith("?") })),
     };
 }
 export const RUN = fields({
@@ -10,24 +11,24 @@ export const RUN = fields({
 export const OPTION = fields({
     label: "string", prompt: "string", description: "string?", icon: "string?", accent: "string?", rationale: "string?", recommended: "boolean?",
 });
-export const INSIGHT = fields({ label: "string", value: "string", description: "string?" }, "action");
+export const INSIGHT = fields({ label: "string", value: "string", description: "string?", action: "" });
 export const ACTION = fields({ label: "string", href: "string" });
 export const TOOL = fields({ tool: "string", target: "string?" });
-export const SERIES = fields({}, "label", "values");
-const PROSE = fields({}, "type", "runs");
+export const SERIES = fields({ label: "", values: "" });
+const PROSE = fields({ type: "", runs: "" });
 const BLOCKS = new Map([
     ["p", PROSE],
     ["quote", PROSE],
-    ["heading", fields({}, "type", "level", "runs")],
-    ["list", fields({ ordered: "boolean?" }, "type", "items")],
-    ["code", fields({ text: "string", lang: "string?" }, "type")],
-    ["table", fields({}, "type", "header", "rows")],
-    ["divider", fields({}, "type")],
-    ["options", fields({ prompt: "string?" }, "type", "options")],
-    ["insights", fields({}, "type", "items")],
-    ["chart", fields({}, "type", "title", "kind", "labels", "series")],
-    ["tools", fields({}, "type", "items")],
-    ["context", fields({}, "type", "refs")],
+    ["heading", fields({ type: "", level: "", runs: "" })],
+    ["list", fields({ type: "", ordered: "boolean?", items: "" })],
+    ["code", fields({ type: "", text: "string", lang: "string?" })],
+    ["table", fields({ type: "", header: "", rows: "" })],
+    ["divider", fields({ type: "" })],
+    ["options", fields({ type: "", prompt: "string?", options: "" })],
+    ["insights", fields({ type: "", items: "" })],
+    ["chart", fields({ type: "", title: "", kind: "", labels: "", series: "" })],
+    ["tools", fields({ type: "", items: "" })],
+    ["context", fields({ type: "", refs: "" })],
 ]);
 export const blockFields = (block) => BLOCKS.get(block.type);
 export const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -73,6 +74,38 @@ export function copyChartKind(kind) {
         kind = [kind];
     return kind;
 }
+export function fieldCopies(each) {
+    const entry = (value) => (isRecord(value) ? { ...value } : value);
+    const list = (values) => each(values, entry);
+    const lists = (values) => each(values, list);
+    return {
+        runs: list, options: list, refs: list, labels: list, header: lists, kind: copyChartKind,
+        rows: (rows) => each(rows, lists),
+        items: (items) => each(items, (item) => {
+            if (Array.isArray(item))
+                return list(item);
+            return isRecord(item) && isRecord(item.action) ? { ...item, action: { ...item.action } } : entry(item);
+        }),
+        series: (series) => each(series, (value) => (isRecord(value) ? { ...value, values: list(value.values) } : value)),
+    };
+}
+export function sameTree(a, b, keysOf = Object.keys) {
+    while (Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1) {
+        a = a[0];
+        b = b[0];
+    }
+    if (Object.is(a, b))
+        return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b))
+        return false;
+    const keys = keysOf(a);
+    if (keys.length !== keysOf(b).length)
+        return false;
+    for (const key of keys)
+        if (!Object.hasOwn(b, key) || !sameTree(a[key], b[key], keysOf))
+            return false;
+    return true;
+}
 export function splitsSurrogatePair(text, keep) {
     if (keep <= 0 || keep >= text.length)
         return false;
@@ -92,6 +125,29 @@ export function escapedDelimiter(text, at) {
         start--;
     return (at - start) % 2 === 1;
 }
+export function destination(text, start, extended = true, depth = 0, pairs) {
+    const opens = [];
+    for (let i = start; i < text.length; i++) {
+        if (text[i] === "\\")
+            i++;
+        else if (extended && text[i] === "(") {
+            if (pairs)
+                opens.push(i);
+            depth++;
+        }
+        else if (text[i] === ")") {
+            if (!depth)
+                return { end: i, depth };
+            if (pairs)
+                pairs.set(opens.pop(), i);
+            depth--;
+        }
+    }
+    return { end: text.length, depth };
+}
+export const isBuiltIn = (tag) => /^(?:chart|options|insights|tools|context)$/i.test(tag);
+export const BREAK = /[\r\u2028\u2029]/;
+export const isBoldLine = (line, star = line.indexOf("*", 2)) => line.startsWith("**") && star > 2 && !escapedDelimiter(line, star) && /^\*\*:?$/.test(line.slice(star));
 export function formulaCloser(text, at) {
     const opener = text.slice(at, at + 2);
     return opener === "$$" ? opener : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined;

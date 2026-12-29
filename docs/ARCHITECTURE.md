@@ -24,7 +24,7 @@ How the package works inside. To use it, read the [API](API.md).
 | `write-markdown.ts` | `AnswerMarkdownWriter.swift` | Blocks to Markdown. It imports no parser. |
 | `reuse-blocks.ts` | `AnswerBlockReuse.swift` | Old blocks in the place of equal new ones. It imports no parser. |
 | `answer-markdown.ts` | | Options, blocks, v1 patches, mutable copies |
-| `answer-shape.ts`, internal | | The fields of each block, and small functions that the validator, the engine, the receiver and the readers share. It imports no parser. |
+| `answer-shape.ts`, internal | | The fields of each block, and small functions that the validator, the engine, the receiver, the readers, the writer and the reuse of blocks share. It imports no parser. |
 | `answer-chart.ts`, `schema.ts`, `types.ts` | `AnswerBlock.swift` | Block types and checks |
 
 The two engines share no code. They share the test cases in `Tests/AnswerMarkdownTests/*.json`, and each reads generated answers of the other. `src/index.ts` exports by name; nothing from the engine or from `answer-shape.ts` is public.

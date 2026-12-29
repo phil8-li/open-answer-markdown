@@ -1,30 +1,20 @@
 import { ANSWER_CHANGE_VERSION, AnswerDocumentError, } from "./answer-document-types.js";
-import { advance, closeBlock, continuation, defineShared, diffBlock, diffParts, freezeBlock, isAnswerContextReference, newState, ownList, partsOf, readBlocks, reading, rewrite, sameMarks, sameTree, sharedAt, sharedFrom, sharedLength, wellFormed, } from "./answer-engine.js";
+import { advance, closeBlock, continuation, diffBlock, diffParts, freezeBlock, knownParts, lazyList, newGrammar, newState, ownList, partsOf, readBlocks, reading, rewrite, sameMarks, share, sharedAt, sharedFrom, sharedLength, wellFormed, } from "./answer-engine.js";
+import { sameTree } from "./answer-shape.js";
 const MAX_CHARS = 16_777_216;
-const grammarOf = (options, streaming) => ({
-    streaming,
-    ranges: false,
-    legacyFences: false,
-    extended: true,
-    accept: options.acceptReference ?? isAnswerContextReference,
-    fences: options.customFences,
-    document: true,
-});
+const grammarOf = ({ acceptReference, customFences }, streaming) => newGrammar({ acceptReference, customFences, streaming, extendedMarkdown: true }, true);
 function checkLength(length, limit = MAX_CHARS) {
     if (!(length <= limit)) {
         throw new AnswerDocumentError("limit", `The text would have ${length} UTF-16 units and maxChars is ${limit}. Finish this document or start a new one.`);
     }
 }
-const MARKS = Symbol("marks");
-const marksOf = (node) => node[MARKS];
+const marksOf = (node) => knownParts(node);
 function newNode(key, isSettled, block, facts) {
     const node = { key, settled: isSettled, block };
     if (facts.indent)
         node.indent = facts.indent;
-    if (facts.marks) {
-        defineShared(node, "marks", facts.marks);
-        Object.defineProperty(node, MARKS, { value: facts.marks });
-    }
+    if (facts.marks)
+        share(node, "marks", facts.marks);
     if (facts.info !== undefined)
         node.info = facts.info;
     if (facts.dropped)
@@ -213,24 +203,23 @@ export function createAnswerDocument(options = {}) {
         current = undefined;
         return { ...change, to: revision };
     }
+    function walk(changes, shift = 0) {
+        let i = 0;
+        return (start) => {
+            for (; i < open.length && open[i].start + shift < start; i++)
+                changes.remove();
+            return i < open.length && open[i].start + shift === start ? open[i++].node : undefined;
+        };
+    }
     function readStep(step, all) {
         const changes = new Changes(final.length, isV2);
-        const slots = [];
-        let i = 0;
-        for (let j = 0; j < step.blocks.length; j++) {
-            const facts = step.facts[j];
-            while (i < open.length && open[i].start < facts.start) {
-                changes.remove();
-                i++;
-            }
-            const fresh = { block: step.blocks[j], facts, settled: all || j < step.finals };
-            const old = i < open.length && open[i].start === facts.start ? open[i++].node : undefined;
-            const node = write(changes, old, fresh, rewrites);
-            step.blocks[j] = node.block;
-            slots.push({ node, start: facts.start });
-        }
-        for (; i < open.length; i++)
-            changes.remove();
+        const oldAt = walk(changes);
+        const slots = step.facts.map((facts, i) => {
+            const node = write(changes, oldAt(facts.start), { block: step.blocks[i], facts, settled: all || i < step.finals }, rewrites);
+            step.blocks[i] = node.block;
+            return { node, start: facts.start };
+        });
+        oldAt(Infinity);
         return { changes, slots };
     }
     function write(changes, old, fresh, rewrite) {
@@ -275,23 +264,31 @@ export function createAnswerDocument(options = {}) {
         for (; i < end; i++)
             changes.remove();
         const shift = text.length - state.all.length;
-        const nodes = final.slice(0, read.kept);
+        let nodes = final.slice(0, read.kept);
         let tail;
         if (read.resume < 0) {
-            for (let j = 0; j < read.finals; j++)
-                nodes.push(changes.nodes[j]);
+            nodes = nodes.concat(changes.nodes.slice(0, read.finals));
             tail = read.facts.slice(read.finals).map(({ start }, j) => ({ node: changes.nodes[read.finals + j], start }));
         }
         else {
-            for (const node of changes.nodes)
-                nodes.push(node);
             const after = final.slice(read.resume);
+            nodes = nodes.concat(changes.nodes, after);
             changes.skip(after);
-            for (const node of after)
-                nodes.push(node);
             tail = (paused ?? open).map(({ node, start }) => ({ node, start: start + shift }));
-            if (paused)
-                reopen(changes, tail, shift);
+            if (paused) {
+                const oldAt = walk(changes, shift);
+                for (const { node, start } of tail) {
+                    const old = oldAt(start);
+                    if (old === node)
+                        changes.skip([node]);
+                    else {
+                        if (old)
+                            changes.remove();
+                        changes.insert(node);
+                    }
+                }
+                oldAt(Infinity);
+            }
         }
         const change = commit(changes.finish(), false, read.withheld);
         final = nodes;
@@ -302,26 +299,6 @@ export function createAnswerDocument(options = {}) {
         parsed += read.work;
         half = rest;
         return change;
-    }
-    function reopen(changes, tail, shift) {
-        let i = 0;
-        for (const slot of tail) {
-            for (; i < open.length && open[i].start + shift < slot.start; i++)
-                changes.remove();
-            if (i < open.length && open[i].start + shift === slot.start) {
-                if (open[i].node === slot.node)
-                    changes.skip([slot.node]);
-                else {
-                    changes.remove();
-                    changes.insert(slot.node);
-                }
-                i++;
-            }
-            else
-                changes.insert(slot.node);
-        }
-        for (; i < open.length; i++)
-            changes.remove();
     }
     function split(text) {
         const last = text.charCodeAt(text.length - 1);
@@ -361,18 +338,8 @@ export function createAnswerDocument(options = {}) {
         }),
         snapshot() {
             if (!current) {
-                const count = final.length;
-                const [settledNodes, openNodes] = [final, open];
-                let nodes;
-                current = Object.freeze({
-                    v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld,
-                    get nodes() {
-                        if (!nodes) {
-                            nodes = Object.freeze(settledNodes.slice(0, count).concat(openNodes.map(({ node }) => node)));
-                        }
-                        return nodes;
-                    },
-                });
+                const nodes = lazyList({ list: final, size: final.length, tail: open.map(({ node }) => node) });
+                current = Object.freeze({ v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld, get nodes() { return nodes(); } });
             }
             return current;
         },
