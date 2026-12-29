@@ -446,6 +446,25 @@ final class LimitsLinearOracleTests: XCTestCase {
     }
   }
 
+  func testRegressionAddressInBracketsBeforeAFormula() throws {
+    for start in ["[https://a.b/", "x\n[https://a.b/", "- [https://a.b/"] {
+      for end in ["]$$", "]$$x$$ y", "]\\(", "]\\(x\\) y", " .]$$", "]$x", "]\\x"] {
+        let input = start + String(repeating: "a$b", count: 30) + end
+        var doc = AnswerDocument()
+        var prefix = ""
+        for scalar in input.unicodeScalars {
+          prefix.unicodeScalars.append(scalar)
+          _ = try doc.append(String(scalar))
+          var whole = AnswerDocument()
+          _ = try whole.append(prefix)
+          assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "address in brackets: open mismatch at \(prefix.suffix(8))")
+        }
+        _ = doc.finish()
+        assertNodesUTF16Equal(doc.snapshot.nodes, try parseAnswerDocument(input).nodes, "address in brackets: finished mismatch")
+      }
+    }
+  }
+
   func testRegressionOrdinaryTextBeforeMarkerRuns() throws {
     let inputs = [
       ("a-backticks", "a " + String(repeating: "`", count: 700)),

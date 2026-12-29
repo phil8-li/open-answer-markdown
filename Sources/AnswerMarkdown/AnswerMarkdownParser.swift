@@ -899,7 +899,9 @@ struct InlineReader {
   func decided(_ lo: Int, _ end: Int, afterText: Bool, passesOpeners: Bool = false) -> Decided {
     var found = Decided(last: lo, end: lo)
     var ignored: Openers = []
-    let hi = beforeOpenFormula(lo, end, watch: &ignored, checkpoint: true)
+    var hi = beforeOpenFormula(lo, end, watch: &ignored, checkpoint: true)
+    // The next unit can open a formula right after the `]`. Then the label is the end of the text again, and an address in it is no link.
+    if math && hi - lo > 1 && (units[hi - 1] == 36 || units[hi - 1] == 92) && units[hi - 2] == 93 { hi -= 1 }
     var bracket = openBracket(lo, hi, passesOpeners: passesOpeners)
     // A bracket in code or math cannot close a label for beforePendingDestination.
     if extended && units.find(91, lo, bracket) < bracket {
