@@ -25,27 +25,30 @@ try {
   for (const options of [{ reducedMotion: 'reduce' }, { viewport: { width: 390, height: 844 } }, { viewport: { width: 320, height: 640 } }]) {
     const page = await live(options)
     const read = selector => page.locator(selector).textContent()
-    const step = async () => { await page.click('#hero-run'); await page.waitForTimeout(500) }
 
-    // The hero starts with an unfinished chart. Each press adds one chunk through the parser.
-    assert.equal(await read('#hero-status'), '4 of 8 chunks · chart preview from code')
-    assert.equal(await page.locator('#hero-page .waiting').count(), 3)
-    assert.equal(await page.locator('#hero-rows .chunk').count(), 4)
-    await step()
-    assert.equal(await page.locator('#hero-page .waiting').count(), 1)
-    assert.equal(await page.locator('#hero-page .new-bar').count(), 2)
-    assert.equal(await read('#hero-status'), '5 of 8 chunks · chart preview from code')
-    await step()
-    assert.equal(await read('#hero-status'), '6 of 8 chunks · chart not final')
-    await step()
-    assert.equal(await read('#hero-status'), '7 of 8 chunks · paragraph not final')
-    await step()
-    assert.equal(await read('#hero-status'), '8 of 8 chunks · every block final')
-    assert.equal(await read('#hero-page > p:last-child'), 'June set a new high of 860 loans.')
-    assert.equal(await page.locator('#hero-rows .chunk').count(), 0)
+    // The hero starts with an unfinished Markdown link stopping short of ).
+    assert.equal(await page.locator('#hero-run').isEnabled(), true)
+    assert.equal(await read('#hero-status'), '1 of 2 chunks · plain text')
+    assert.equal(await read('#hero-output'), 'the setup guide')
+    assert.equal(await page.locator('#hero-output a').count(), 0)
+    assert.equal(await read('#hero-paren'), '')
+
+    // Adding the closing parenthesis feeds it to the real parser and turns the label into a link.
+    await page.click('#hero-run')
+    assert.equal(await read('#hero-paren'), ')')
+    assert.equal(await read('#hero-status'), '2 of 2 chunks · working link')
+    assert.equal(await page.locator('#hero-output a').count(), 1)
+    assert.equal(await page.locator('#hero-output a').getAttribute('href'), 'https://phil8-li.github.io/open-answer-markdown/setup.md')
     assert.equal(await read('#hero-run'), 'Start again')
-    await step()
-    assert.equal(await read('#hero-page'), 'Library re')
+
+    await page.click('#hero-run')
+    assert.equal(await read('#hero-paren'), '')
+    assert.equal(await page.locator('#hero-output a').count(), 0)
+    assert.equal(await read('#hero-status'), '1 of 2 chunks · plain text')
+
+    // The demo opens on the growing table at chunk 4 of 6.
+    assert.equal(await page.locator('#demo [data-value=table]').getAttribute('aria-pressed'), 'true')
+    assert.equal(await read('#demo-count'), 'Chunk 4 of 6')
 
     // The demo names the key, type and final mark that the parser returns.
     const state = async (name, n) => {
@@ -67,26 +70,32 @@ try {
     await page.locator('#demo-range').press('ArrowRight')
     assert.equal(await read('#demo-count'), 'Chunk 4 of 6')
 
-    // The last frame shows the last number beside the source line that has it.
-    assert((await read('#final-source')).includes(`**${await read('#final-number')}**`))
+    // The last frame holds the finished link line and copies the parser example.
+    const footerLine = await read('#footer-line')
+    assert(footerLine.includes('[the setup guide](https://phil8-li.github.io/open-answer-markdown/setup.md)'))
+    assert.equal(await page.getAttribute('#footer-run', 'data-copy-from'), '#quickstart')
+    assert.equal(await page.locator('#footer-run').isEnabled(), true)
+
     const size = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
     assert.equal(size[0], size[1], 'Sideways scroll')
     await page.close()
   }
 
-  // The static page has the state that the parser gives after four chunks.
+  // The static page matches the initial parsed state before JavaScript runs.
   const page = await live({ reducedMotion: 'reduce' })
   const still = await open({ javaScriptEnabled: false })
-  for (const selector of ['h1', '#hero-page', '#hero-rows', '#hero-status', '#demo-source', '#demo-sheet', '.node', '#demo-status', '.final', '#facts']) {
+  for (const selector of ['h1', '#hero-source', '#hero-output', '#hero-status', '#demo-source', '#demo-sheet', '.node', '#demo-status', '#footer-line', '#facts']) {
     assert.equal(await still.textContent(selector), await page.textContent(selector), selector)
   }
-  assert.equal(await still.getAttribute('#footer-run', 'data-copy'), await page.getAttribute('#footer-run', 'data-copy'))
-  assert(!await still.isVisible('#hero-run'))
+  assert.equal(await still.getAttribute('#footer-run', 'data-copy-from'), '#quickstart')
+  assert.equal(await still.locator('#hero-run').isDisabled(), true)
+  assert.equal(await still.locator('#demo-range').isDisabled(), true)
 
   // Without the parser the page says so and keeps the sample.
   const broken = await open({}, page => page.route('**/dist/index.js', route => route.abort()))
-  await broken.waitForFunction(() => document.querySelector('#hero-run').disabled)
-  assert.match(await broken.textContent('#hero-status'), /did not load/)
+  await broken.waitForFunction(() => /did not load/.test(document.querySelector('#hero-status').textContent))
+  assert.equal(await broken.locator('#hero-run').isDisabled(), true)
+  assert.equal(await broken.locator('#demo-range').isDisabled(), true)
   assert.deepEqual(errors, [])
   console.log('Hero, demo, last frame, narrow screens, no-JS parity and load failure passed')
 } finally {

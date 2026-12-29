@@ -2,13 +2,15 @@ import { announce, initFamily } from './family-motion.js'
 
 initFamily()
 
-const button = document.querySelector('#hero-run')
-const range = document.querySelector('#demo-range')
+const footerCopy = document.querySelector('#footer-run')
+if (footerCopy) footerCopy.disabled = false
+
+const controls = () => document.querySelectorAll('#hero-run, #demo-range, #demo-copy, #demo [data-tabs] button')
 import('./examples.js').then(module => {
   module.init()
   document.documentElement.classList.add('live')
 }).catch(() => {
-  button.disabled = range.disabled = true
+  for (const el of controls()) el.disabled = true
   const message = 'The live demo did not load. This is a sample.'
   for (const id of ['#hero-status', '#demo-status']) document.querySelector(id).textContent = message
   announce(message)

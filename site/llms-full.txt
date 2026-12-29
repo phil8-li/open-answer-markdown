@@ -7,7 +7,7 @@
 - **Package:** `@phil8-li/open-answer-markdown` v0.2.0 (MIT)
 - **Author:** Phil Li (Haoyang Li) — https://www.haoyangli.com
 - **Source repository (MIT):** https://github.com/phil8-li/open-answer-markdown
-- **Last updated:** 2026-12-28
+- **Last updated:** 2026-12-29
 
 ---
 
