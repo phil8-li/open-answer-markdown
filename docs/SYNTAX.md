@@ -17,7 +17,7 @@ The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default out
 
 A list has one level. An item is one line: a second, indented line is a paragraph of its own. A list inside a list gives items with a larger `indent` in `marks`; [`answerListDepths`](API.md#content-readers) turns them into levels.
 
-**Not read:** raw HTML, images (`![a](b)` gives `!` and a link), reference links, automatic links, `~~~` fences, code by indentation, headings with an underline, hard line breaks, `_a_`, `__a__` and `~~a~~`. They stay as text.
+**Not read:** raw HTML, images (`![a](b)` gives `!` and a link), reference links, automatic links, code by indentation, headings with an underline, hard line breaks, `_a_`, `__a__` and `~~a~~`. They stay as text.
 
 ## Text inside a block
 
@@ -57,10 +57,11 @@ These rules are on where the [link and table rules](#links-and-tables-in-documen
 
 - **Bold and italic.** `***a***` gives one run with `bold` and `italic`. A link that fills it is one link run with both. The opening mark is exactly three stars, and the text starts right after it. If the next star starts only one or two stars, the first star is text: `***a** b` gives `*` and bold `a`. While text arrives, `***a`, `***a*` and `***a**` show `a` in both styles.
 - **A formula on one line,** only in documents. A line that is only `$$x$$` is the same block as the lines `$$`, `x` and `$$`: `code` with `lang: "math"`. It ends an open paragraph. Inside a sentence, an item, a quote, a cell or a heading, `$$x$$` stays a part of the text. If the line has a pipe and a separator line follows, it is the header of a table.
+- **Fences of tildes.** `~~~` works as three backticks do, for [code and for the data tags](#fences): three or more tildes, closed by a line that has only tildes, at least as many. One kind of fence does not close with the other. If the opening line has one more tilde after the first ones, as in `~~~a~~~`, it is text. A backtick is allowed there. `~~a~~` stays text.
 
 ## Fences
 
-A fence opens with three or more backticks and closes on a line that has only backticks, at least as many as the opening line. So a fence of four backticks can hold a sample with three. If the opening line has one more backtick after the first ones, as in `` ```npm install``` ``, it is text. An open fence runs to the end of the text.
+A fence opens with three or more backticks and closes on a line that has only backticks, at least as many as the opening line. So a fence of four backticks can hold a sample with three. If the opening line has one more backtick after the first ones, as in `` ```npm install``` ``, it is text. An open fence runs to the end of the text. Documents also read [fences of tildes](#more-syntax-in-documents).
 
 The first word after the backticks is the language, or one of these tags. The case of the tag does not matter.
 
@@ -119,7 +120,7 @@ This is not the shape of the block: an object with `items` around the array has 
 `createAnswerDocument` and Swift `AnswerDocument` read the same syntax, with these differences from `parseAnswerMarkdown`:
 
 - **Formulas.** `\(a\)`, `\[a\]` and `$$a$$` inside a text are one plain run with their marks, so a star in a formula is not italics. A line that is only `$$` or `\[` opens a block that ends at `$$` or `\]`: `code` with `lang: "math"`. So does a line that is only [`$$a$$`](#more-syntax-in-documents). One `$` is a dollar.
-- **Held text.** Before `finish`, the end of the text waits while its meaning is open: a list mark without text, a line with only `#` or backticks, an opening line of a fence, a line that starts with `|` until the next line says if it is a table, the line below a table until it has a `|` or ends, a line that starts with `$$` until text follows its second `$$` or it ends, half of a callout or task mark, and an ID in a `context` fence until its line is complete. A line over 1,024 UTF-16 units does not wait, except an ID.
+- **Held text.** Before `finish`, the end of the text waits while its meaning is open: a list mark without text, a line with only `#`, backticks or tildes, an opening line of a fence, a line that starts with `|` until the next line says if it is a table, the line below a table until it has a `|` or ends, a line that starts with `$$` until text follows its second `$$` or it ends, half of a callout or task mark, and an ID in a `context` fence until its line is complete. A line over 1,024 UTF-16 units does not wait, except an ID.
 - **A bold line** becomes a heading only when the line is complete.
 - **A fence with no valid line** is code, as above.
 - **Half of a surrogate pair** becomes U+FFFD when it cannot get its other half.

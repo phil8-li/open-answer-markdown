@@ -23,6 +23,7 @@ There are no tags and no npm releases. A version is a commit on `main`.
 - **More syntax in documents,** in both languages, and in the older block parser and the TypeScript stream with `extendedMarkdown: true`. Their defaults and `legacyFences` are unchanged. [Rules](docs/SYNTAX.md#more-syntax-in-documents)
   - `***a***` is one bold and italic run, without stars that stay in the text.
   - In documents, a line that is only `$$x$$` is a formula block. It was a paragraph before.
+  - Fences of tildes, `~~~`, with the same closing rule and the same data tags as fences of backticks.
 
 ### Changed
 

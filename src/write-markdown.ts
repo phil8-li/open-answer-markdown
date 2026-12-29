@@ -11,7 +11,7 @@ type Runs = readonly Readonly<AnswerRun>[]
 const MARKERS = /^(?:(?:[-*•]|\d+[.)]|#{1,3}) (?=\S))+/
 const DIVIDER = /^([-*_])(?: *\1){2,}$/
 /** A space that a line end can replace: what follows starts no block. */
-const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$)/g
+const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$|~{3,}[^~]*$)/g
 
 /** The parser trims a reference. A space keeps a backslash at its end away from the bracket. */
 const reference = (ref: string) => `ref:${ref}${escapedDelimiter(ref, ref.length) ? " " : ""}`
@@ -24,10 +24,11 @@ const inline = (runs: Runs) => runs.map(({ text, bold, italic, code, link, href,
 
 const tableRow = (cells: readonly Runs[]) => `| ${cells.map((cell) => inline(cell).replaceAll("|", "\\|")).join(" | ")} |`
 
-/** The fence is longer than each run of backticks in the text, so no line of the text closes it. */
+/** The fence is longer than each run of its mark in the text, so no line of the text closes it. */
 function fence(tag: string, body: string): string {
-  let marks = "```"
-  for (const [run] of body.matchAll(/`{3,}/g)) if (run.length >= marks.length) marks = run + "`"
+  // Only a fence of tildes can have a backtick in its first line.
+  let marks = tag.includes("`") ? "~~~" : "```"
+  for (const [run] of body.matchAll(/([`~])\1\1+/g)) if (run[0] === marks[0] && run.length >= marks.length) marks = run + run[0]
   return `${marks}${tag}\n${body}${body && "\n"}${marks}`
 }
 

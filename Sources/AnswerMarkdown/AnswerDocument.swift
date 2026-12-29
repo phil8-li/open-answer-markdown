@@ -431,7 +431,9 @@ extension UnsafeBufferPointer where Element == UInt16 {
 private struct Hold: Sendable {
   private static let limit = 1024
 
+  /// Number of marks of the open fence, and the mark.
   private var fence = 0
+  private var mark: UInt16 = 96
   private var isContext = false
   private var isMath = false
   var inFence: Bool { fence > 0 || isMath }
@@ -463,7 +465,7 @@ private struct Hold: Sendable {
     let line = units.trimmed(start, end)
     let (lo, hi) = (line.lowerBound, line.upperBound)
     if fence > 0 {
-      if hi - lo >= fence && line.allSatisfy({ units[$0] == 96 }) {
+      if hi - lo >= fence && line.allSatisfy({ units[$0] == mark }) {
         fence = 0
         afterPipe = false
       }
@@ -478,6 +480,7 @@ private struct Hold: Sendable {
     }
     if let width = units.fenceWidth(lo, hi) {
       fence = width
+      mark = units[lo]
       let info = units.trimmed(lo + width, hi)
       let tagEnd: Int = info.first(where: { isJSTrimWhitespace(units[$0]) }) ?? info.upperBound
       isContext = units.equalsIgnoringCase("context", info.lowerBound, tagEnd)
@@ -511,7 +514,7 @@ private struct Hold: Sendable {
     if !isShort { return end }
     let line = units.trimmed(lineStart, end)
     let (lo, hi) = (line.lowerBound, line.upperBound)
-    if fence > 0 { return line.allSatisfy { units[$0] == 96 } ? lineStart : end }
+    if fence > 0 { return line.allSatisfy { units[$0] == mark } ? lineStart : end }
     if isMath {
       return hi == lo || units.equals("$", lo, hi) || units.equals("$$", lo, hi) || units.equals("\\", lo, hi)
         || units.equals("\\]", lo, hi) ? lineStart : end
@@ -528,13 +531,13 @@ private struct Hold: Sendable {
     unit == 124 || unit == 58 || unit == 45 || unit == 32 || unit == 9
   }
 
-  /// The line has a marker and no text: a bullet, a number, heading marks, backticks, a divider, a task box, a quote or a callout.
+  /// The line has a marker and no text: a bullet, a number, heading marks, backticks, tildes, a divider, a task box, a quote or a callout.
   /// A line that can still be only a formula waits too.
   private func onlyStarts(_ units: AnswerUnits, _ lo: Int, _ hi: Int) -> Bool {
     let first = units[lo]
     switch first {
     case 35: return hi - lo <= 3 && (lo..<hi).allSatisfy { units[$0] == 35 }
-    case 96: return hi - lo <= 2 && units[hi - 1] == 96
+    case 96, 126: return hi - lo <= 2 && units[hi - 1] == first
     case 36: return hi - lo == 1 || units.mayBeFormula(lo, hi)
     case 92: return units.equals("\\", lo, hi) || units.equals("\\[", lo, hi)
     case 45, 42, 95:

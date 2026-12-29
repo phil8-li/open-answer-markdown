@@ -1,7 +1,7 @@
 import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.js";
 const MARKERS = /^(?:(?:[-*•]|\d+[.)]|#{1,3}) (?=\S))+/;
 const DIVIDER = /^([-*_])(?: *\1){2,}$/;
-const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$)/g;
+const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$|~{3,}[^~]*$)/g;
 const reference = (ref) => `ref:${ref}${escapedDelimiter(ref, ref.length) ? " " : ""}`;
 const inline = (runs) => runs.map(({ text, bold, italic, code, link, href, ref }) => {
     const stars = "*".repeat((bold ? 2 : 0) + (italic ? 1 : 0));
@@ -10,10 +10,10 @@ const inline = (runs) => runs.map(({ text, bold, italic, code, link, href, ref }
 }).join("");
 const tableRow = (cells) => `| ${cells.map((cell) => inline(cell).replaceAll("|", "\\|")).join(" | ")} |`;
 function fence(tag, body) {
-    let marks = "```";
-    for (const [run] of body.matchAll(/`{3,}/g))
-        if (run.length >= marks.length)
-            marks = run + "`";
+    let marks = tag.includes("`") ? "~~~" : "```";
+    for (const [run] of body.matchAll(/([`~])\1\1+/g))
+        if (run[0] === marks[0] && run.length >= marks.length)
+            marks = run + run[0];
     return `${marks}${tag}\n${body}${body && "\n"}${marks}`;
 }
 const entries = (tag, lines) => fence(tag, lines.map((parts) => {

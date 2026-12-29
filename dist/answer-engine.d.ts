@@ -20,7 +20,7 @@ type Structured = {
     dropped: number;
 };
 type FenceInfo = {
-    width: number;
+    marks: string;
     info: string;
     token: string;
     tag: string;
@@ -287,8 +287,8 @@ type JSONEnd = {
 };
 /** Decides how much of an unfinished answer has a meaning that is settled enough to show. Reads each complete line once. */
 type Hold = {
-    /** Open fence: its backticks, and whether its lines are context IDs. */
-    width: number;
+    /** Open fence: its marks, and whether its lines are context IDs. */
+    marks: string;
     context: boolean;
     math: boolean;
     table: boolean;

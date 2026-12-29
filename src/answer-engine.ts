@@ -446,17 +446,17 @@ const ITEM = /^(?:\d+[.)]|[-*•])\s+(?=\S.*$)/
 const itemMarker = (line: string) => ITEM.exec(line)?.[0]
 const isOrdered = (marker: string) => /^\d/.test(marker)
 
-/** Number of backticks that open a fence on this trimmed line, or 0. */
-const fenceWidth = (line: string, legacy: boolean) => (legacy ? /^```/ : /^`{3,}(?=[^`]*$)/).exec(line)?.[0].length ?? 0
+/** The backticks or tildes that open a fence on this trimmed line, or "". No other such mark can follow them. */
+const fenceMarks = (line: string, { legacyFences, extended }: Pick<Grammar, "legacyFences" | "extended">) =>
+  (legacyFences ? /^```/ : extended ? /^([`~])\1\1+(?!\1|[^]*\1)/ : /^`{3,}(?=[^`]*$)/).exec(line)?.[0] ?? ""
 
-function closesFence(raw: string, width: number, legacy: boolean): boolean {
-  const line = raw.trim()
-  return legacy ? line.startsWith("```") : line.length >= width && /^`+$/.test(line)
-}
+/** No other character is in the line than those of `marks`. */
+const isOnly = (line: string, marks: string) => !line.replaceAll(marks[0], "")
+const closesFence = (raw: string, marks: string, legacy = false) => raw.trim().startsWith(marks) && (legacy || isOnly(raw.trim(), marks))
 
 const closesFormula = (line: string) => line === "$$" || line === "\\]"
 /** This line ends the fence or the formula. */
-const closes = ({ width }: FenceInfo, raw: string, g: Grammar) => (width ? closesFence(raw, width, g.legacyFences) : closesFormula(raw.trim()))
+const closes = ({ marks }: FenceInfo, raw: string, g: Grammar) => (marks ? closesFence(raw, marks, g.legacyFences) : closesFormula(raw.trim()))
 const opensFormula = (line: string) => line === "$$" || line === "\\["
 /** More text can make this line `$$x$$`, or go on after it. */
 const mayBeFormula = (line: string) => line.startsWith("$$") && [-1, line.length - 2].includes(nextDelimiter(line, "$$", 2))
@@ -464,14 +464,14 @@ const isFormula = (line: string, complete: boolean, g: Grammar) => g.document &&
 
 // Tables need one more line.
 const startsBlock = (line: string, complete: boolean, g: Grammar) =>
-  fenceWidth(line, g.legacyFences) > 0 || QUOTE_RE.test(line) || atxLevel(line) > 0 || isDivider(line) || !!itemMarker(line) ||
+  !!fenceMarks(line, g) || QUOTE_RE.test(line) || atxLevel(line) > 0 || isDivider(line) || !!itemMarker(line) ||
   (g.document && complete && opensFormula(line)) || isFormula(line, complete, g) || ((complete || !provisional(g)) && isWholeBold(line, g))
 
-const UNDECIDED = /^(?:`{1,2}$|>|#{1,3}(?:\s|$)|([-*_])(?: *\1)*$|[-*•](?:\s|$)|\d+(?:$|[.)](?:\s|$)))/
+const UNDECIDED = /^(?:``?$|~~?$|>|#{1,3}(?:\s|$)|([-*_])(?: *\1)*$|[-*•](?:\s|$)|\d+(?:$|[.)](?:\s|$)))/
 
 // Could more text change startsBlock?
 function isUndecided(line: string, afterPipe: boolean, g: Grammar): boolean {
-  if ((afterPipe && /^[|:\-\s]*$/.test(line)) || UNDECIDED.test(line) || fenceWidth(line, g.legacyFences) ||
+  if ((afterPipe && /^[|:\-\s]*$/.test(line)) || UNDECIDED.test(line) || fenceMarks(line, g) ||
       (g.document && (/^(?:\$|\\\[?)$/.test(line) || mayBeFormula(line)))) return true
   const star = line.startsWith("**") ? boldStar(line, g) : 0
   return star < 0 || (star > 0 && /^\*(?:\*:?)?$/.test(line.slice(star)))
@@ -619,20 +619,21 @@ function readChart(source: string, g: Grammar): Structured | null {
   return chart && { block: chart, dropped: 0 }
 }
 
-type FenceInfo = { width: number; info: string; token: string; tag: string; lang: string | undefined }
+type FenceInfo = { marks: string; info: string; token: string; tag: string; lang: string | undefined }
 
-function readFenceInfo(line: string, width: number): FenceInfo {
-  const info = line.slice(width).trimStart()
+function readFenceInfo(line: string, marks: string): FenceInfo {
+  const info = line.slice(marks.length).trimStart()
   const token = /^\S*/.exec(info)![0]
-  return { width, info, token, tag: token.toLowerCase(), lang: /^[\w+#.-]+/.exec(token)?.[0] }
+  // Only a fence of tildes can have a backtick here.
+  return { marks, info, token, tag: token.toLowerCase(), lang: (marks[0] === "~" ? /^[\w+#.`-]+/ : /^[\w+#.-]+/).exec(token)?.[0] }
 }
 
-const FORMULA: FenceInfo = { width: 0, info: "", token: "", tag: "", lang: "math" }
+const FORMULA: FenceInfo = { marks: "", info: "", token: "", tag: "", lang: "math" }
 
 /** The fence or the formula that this trimmed line opens. */
 function opening(line: string, complete: boolean, g: Grammar): FenceInfo | undefined {
-  const width = fenceWidth(line, g.legacyFences)
-  if (width) return readFenceInfo(line, width)
+  const marks = fenceMarks(line, g)
+  if (marks) return readFenceInfo(line, marks)
   if (g.document && complete && opensFormula(line)) return FORMULA
 }
 
@@ -1969,7 +1970,7 @@ function addEntry(tag: string, line: string, g: Grammar, accept: Accept, entries
 function extendFence(cache: FenceCache, input: string, update: Update): Extended | undefined {
   const { g } = update
   const { fence, next: base } = cache
-  const { width } = fence
+  const { marks } = fence
   const text = cache.pending + input
   update.copied += text.length
   let { inside, lines, gap } = cache
@@ -1987,7 +1988,7 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
         closer = raw
         break
       }
-      if (!complete && (width ? /^`*$/ : /^[$\\]?$/).test(raw.trim())) break
+      if (!complete && (marks ? isOnly(raw.trim(), marks) : /^[$\\]?$/.test(raw.trim()))) break
       // One entry is one line, so half a line waits too.
       if (!complete && mode === "lines") break
     }
@@ -2134,13 +2135,14 @@ function readAfter(before: string, text: string, offset: number, line: number, u
 // ---- The hold rule ----
 
 const HOLD = 1024 // A longer line is shown at once, except a context ID.
+const HOLD_FENCES = { legacyFences: false, extended: true } // Only documents hold text.
 // Incomplete block markers.
-const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/
+const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|``?|~~?|\$|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/
 
 /** Decides how much of an unfinished answer has a meaning that is settled enough to show. Reads each complete line once. */
 type Hold = {
-  /** Open fence: its backticks, and whether its lines are context IDs. */
-  width: number
+  /** Open fence: its marks, and whether its lines are context IDs. */
+  marks: string
   context: boolean
   math: boolean
   table: boolean
@@ -2163,15 +2165,15 @@ type Hold = {
 }
 
 const newHold = (offset: number): Hold => ({
-  width: 0, context: false, math: false, table: false, single: false, pipe: false, header: -1,
+  marks: "", context: false, math: false, table: false, single: false, pipe: false, header: -1,
   line: offset, text: newText(), long: undefined, released: false, shown: offset, held: "", half: false,
 })
 
 function holdLine(hold: Hold, raw: string) {
   const line = raw.trim()
-  if (hold.width) {
-    if (closesFence(raw, hold.width, false)) {
-      hold.width = 0
+  if (hold.marks) {
+    if (closesFence(raw, hold.marks)) {
+      hold.marks = ""
       hold.context = false
     }
     return
@@ -2180,16 +2182,16 @@ function holdLine(hold: Hold, raw: string) {
     hold.math = !closesFormula(line)
     return
   }
-  const width = fenceWidth(line, false)
+  const marks = fenceMarks(line, HOLD_FENCES)
   const pipe = line.includes("|")
   // `pipe` is false in a table, in a fence and in a formula.
   const isTable = hold.pipe && isSeparator(line, hold.single)
-  if (hold.table && pipe && !width) return
-  hold.width = width
+  if (hold.table && pipe && !marks) return
+  hold.marks = marks
   hold.math = opensFormula(line)
-  hold.context = width > 0 && readFenceInfo(line, width).tag === "context"
+  hold.context = !!marks && readFenceInfo(line, marks).tag === "context"
   hold.table = isTable
-  hold.pipe = pipe && !isTable && !width
+  hold.pipe = pipe && !isTable && !marks
   hold.single = singleHeader(line)
   hold.header = hold.pipe && raw.length <= HOLD && line[0] === "|" ? hold.line : -1
 }
@@ -2198,9 +2200,9 @@ const SEPARATOR = /^[|:\- \t]*$/
 
 /** More text can still decide what this line is. */
 function waits(hold: Hold, line: string): boolean {
-  if (hold.width) return /^`*$/.test(line)
+  if (hold.marks) return isOnly(line, hold.marks)
   if (hold.math) return /^(?:\$\$?|\\\]?)?$/.test(line)
-  if (fenceWidth(line, false)) return true
+  if (fenceMarks(line, HOLD_FENCES)) return true
   // Wait for the first pipe of a possible row.
   if (hold.table) return !line.includes("|")
   return !line || line[0] === "|" || STARTS.test(line) || mayBeFormula(line) || (hold.pipe && SEPARATOR.test(line))
@@ -2261,7 +2263,7 @@ type HoldAt = { hold: Hold; offset: number }
 const holdAt = (from: HoldAt, text: string, offset: number): HoldAt =>
   offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset), false, { copied: 0 }).hold, offset } : from
 
-const sameHold = (a: Hold, b: Hold) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
+const sameHold = (a: Hold, b: Hold) => a.marks === b.marks && a.context === b.context && a.math === b.math && a.table === b.table &&
   a.pipe === b.pipe && a.header < 0 === b.header < 0 && (!a.pipe || a.single === b.single)
 
 // ---- The engine ----
@@ -2325,7 +2327,7 @@ function openBlock(text: string, offset: number, line: number, update: Update, l
   const from = (start: number, more: Omit<RowCache, keyof Position> | Omit<ProseCache, keyof Position> | Omit<FenceCache, keyof Position>) =>
     extend({ at: offset, line, indent: indentOf(lineAt(text, 0)), next: offset + start, pending: "", ...more }, text.slice(start), update)
   // Of the short regions only an open context fence needs one, so that the host sees each ID once.
-  if (!left && text.length < SMALL && !text.includes("```")) return
+  if (!left && text.length < SMALL && !text.includes("```") && !text.includes("~~~")) return
   const newline = text.indexOf("\n")
   const complete = newline >= 0
   const first = lineAt(text, 0).trim()

@@ -76,7 +76,7 @@ type AnswerFenceParser = (body: string, tag: string) => AnswerBlock | null | und
 | `block` | A [block](#blocks), valid for schema v1 |
 | `indent` | Columns before the first line. Absent when 0, and on lists. |
 | `marks` | On lists only: an `AnswerItemMark` `{ indent, number? }` for each item, with the number as it was written |
-| `info` | The full text after the opening backticks, when it says more than the language or the tag |
+| `info` | The full text after the opening backticks or tildes, when it says more than the language or the tag |
 | `dropped` | Entries of a data fence that were not valid. Absent when there are none. |
 
 The same text gives the same nodes and keys, however it was cut. After a restart you get the same keys if there was no rewrite before it.
@@ -138,7 +138,7 @@ Both are pure: they change nothing that you give them. [A program that uses both
 
 - Give it `snapshot.nodes` to keep the indents and numbers of list items too. The keys, `indent`, `info` and `dropped` of a node can be others.
 - The text is not always the text that you parsed: `**Plan:**` alone on a line becomes `### **Plan:**`, and a list of `insights` becomes JSON.
-- A fence is longer than each run of backticks in its text. A pipe in a cell gets a backslash.
+- A fence is longer than each run of backticks in its text. A language with a backtick in it gets a fence of tildes. A pipe in a cell gets a backslash.
 - A code block with the tag of a data fence, such as `options`, gets a colon after the tag. So it stays code.
 - Text that your app puts into a plain run is written as it is. The grammar cannot hide marks in it, so `2*3*4` is read as italic text. To find such a block, parse the text and compare the blocks.
 - Two rare texts can change, because the blocks do not say what the parser removed or moved: a reference that ends in a star and then a space, `(ref:a* )`, before other marks, and a bold heading `**[…](…)**:` where the parser reads the start as plain text and puts the colon there.

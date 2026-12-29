@@ -223,10 +223,7 @@ extension UnsafeBufferPointer where Element == UInt16 {
     guard isSingleSpace(at, from: start), self[next] != 62 else { return false }
     let end = markerEnd(next)
     if end > next && end < count && isJSTrimWhitespace(self[end]) { return false }
-    if !hasPrefix("```", at: next, count) { return true }
-    var ticks = next
-    while ticks < count && self[ticks] == 96 { ticks += 1 }
-    return find(96, ticks, count) < count
+    return fenceWidth(next, count) == nil
   }
 }
 
@@ -240,15 +237,17 @@ private func isDataTag(_ tag: String) -> Bool {
   }
 }
 
-/// The fence is longer than each run of backticks in the text, so no line of the text closes it.
+/// The fence is longer than each run of its mark in the text, so no line of the text closes it.
 private func fence(_ tag: String, _ body: String) -> String {
+  // Only a fence of tildes can have a backtick in its first line.
+  let mark: UInt8 = tag.utf8.contains(96) ? 126 : 96
   var width = 3
   var run = 0
   for byte in body.utf8 {
-    run = byte == 96 ? run + 1 : 0
+    run = byte == mark ? run + 1 : 0
     if run >= width { width = run + 1 }
   }
-  let marks = String(repeating: "`", count: width)
+  let marks = String(repeating: mark == 96 ? "`" : "~", count: width)
   return marks + tag + "\n" + body + (body.isEmpty ? "" : "\n") + marks
 }
 

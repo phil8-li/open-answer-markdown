@@ -1759,12 +1759,14 @@ struct Prose: Sendable {
 struct Fence: Sendable {
   enum Kind: Sendable { case code, math, chart, options, insights, tools, context, custom }
   let kind: Kind
+  /// The backtick or the tilde of the opening line, and how many it has.
+  var mark: UInt16 = 96
   let width: Int
   /// The language of the text form. The built-in tag for a structured fence.
   let lang: String?
-  /// The first word after the backticks, as written.
+  /// The first word after the marks, as written.
   let tag: String
-  /// The text after the backticks, only in a document.
+  /// The text after the marks, only in a document.
   let info: String?
   let start: Int
   let indent: Int
@@ -1897,6 +1899,7 @@ struct BlockReader {
   }
 
   private enum LineKind {
+    /// The first `width` units are its marks.
     case fence(width: Int)
     case math
     /// `$$x$$` alone on a line.
@@ -2097,7 +2100,7 @@ struct BlockReader {
     let (lo, hi) = (line.lo, line.hi)
     let first = units[lo]
     switch first {
-    case 96:
+    case 96, 126:
       if let width = fenceWidth(lo, hi) { return .fence(width: width) }
     case 36, 92:
       if document && line.complete && (units.equals("$$", lo, hi) || units.equals("\\[", lo, hi)) { return .math }
@@ -2141,7 +2144,7 @@ struct BlockReader {
 
   private func fenceWidth(_ lo: Int, _ hi: Int) -> Int? {
     if legacyFences { return units.hasPrefix("```", at: lo, hi) ? 3 : nil }
-    return units.fenceWidth(lo, hi)
+    return extended || units[lo] == 96 ? units.fenceWidth(lo, hi) : nil
   }
 
   private func isSeparator(_ line: Line, after header: @autoclosure () -> Line) -> Bool {
@@ -2157,7 +2160,7 @@ struct BlockReader {
     case 35: return hi - lo <= 3 && (lo..<hi).allSatisfy { units[$0] == 35 }
     case 36: return hi - lo == 1 || document && units.mayBeFormula(lo, hi)
     case 92: return units.equals("\\", lo, hi) || units.equals("\\[", lo, hi)
-    case 96: return hi - lo <= 2 && units[hi - 1] == 96
+    case 96, 126: return hi - lo <= 2 && units[hi - 1] == units[lo]
     case 45, 42, 95: return (lo..<hi).allSatisfy { units[$0] == units[lo] || units[$0] == 32 }
     case 0x2022: return hi - lo == 1
     case 48...57:
@@ -2514,12 +2517,15 @@ struct BlockReader {
       lang = "\(name)"
     } else {
       if !tag.isEmpty && customFences[tag] != nil { type = .custom }
-      let end: Int = (info.lowerBound..<tagEnd).first(where: { !isLanguageUnit(units[$0]) }) ?? tagEnd
+      let end: Int = (info.lowerBound..<tagEnd).first(where: {
+        // Only a fence of tildes can have a backtick here.
+        !isLanguageUnit(units[$0]) && !(units[$0] == 96 && units[line.lo] == 126)
+      }) ?? tagEnd
       if end > info.lowerBound { lang = units.string(info.lowerBound, end) }
     }
     let text = document && !info.isEmpty ? units.string(info) : nil
     return Fence(
-      kind: type, width: width, lang: lang, tag: tag, info: text, start: line.start, indent: indent(line),
+      kind: type, mark: units[line.lo], width: width, lang: lang, tag: tag, info: text, start: line.start, indent: indent(line),
       body: line.next, at: line.next, textEnd: line.next)
   }
 
@@ -2538,7 +2544,7 @@ struct BlockReader {
     let (lo, hi) = (line.lo, line.hi)
     if fence.kind == .math { return units.equals("$$", lo, hi) || units.equals("\\]", lo, hi) }
     if legacyFences { return units.hasPrefix("```", at: lo, hi) }
-    return hi - lo >= fence.width && (lo..<hi).allSatisfy { units[$0] == 96 }
+    return hi - lo >= fence.width && (lo..<hi).allSatisfy { units[$0] == fence.mark }
   }
 
   /// More text can still make this last line close the fence.
@@ -2547,7 +2553,7 @@ struct BlockReader {
     if fence.kind == .math {
       return hi == lo || units.equals("$", lo, hi) || units.equals("\\", lo, hi) || closes(fence, line)
     }
-    return (lo..<hi).allSatisfy { units[$0] == 96 }
+    return (lo..<hi).allSatisfy { units[$0] == fence.mark }
   }
 
   private mutating func readFence(_ from: Fence, fresh: Bool) -> Int {
@@ -2707,11 +2713,12 @@ extension UnsafeBufferPointer where Element == UInt16 {
     return unit < 0x80 ? 1 : unit < 0x800 || unit & 0xF800 == 0xD800 ? 2 : 3
   }
 
-  /// Three or more backticks at the start of a trimmed line, and no other backtick in it.
+  /// Three or more backticks or tildes at the start of a trimmed line, and no other such mark in it.
   func fenceWidth(_ lo: Int, _ hi: Int) -> Int? {
+    guard lo < hi, self[lo] == 96 || self[lo] == 126 else { return nil }
     var i = lo
-    while i < hi && self[i] == 96 { i += 1 }
-    return i - lo >= 3 && find(96, i, hi) == hi ? i - lo : nil
+    while i < hi && self[i] == self[lo] { i += 1 }
+    return i - lo >= 3 && find(self[lo], i, hi) == hi ? i - lo : nil
   }
 
   /// The end of the first formula in a line that starts with `$$`. Nil: the line starts in another way, or the formula is open.

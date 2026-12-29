@@ -421,21 +421,19 @@ const isDivider = (line) => DIVIDER_RE.test(line);
 const ITEM = /^(?:\d+[.)]|[-*•])\s+(?=\S.*$)/;
 const itemMarker = (line) => ITEM.exec(line)?.[0];
 const isOrdered = (marker) => /^\d/.test(marker);
-const fenceWidth = (line, legacy) => (legacy ? /^```/ : /^`{3,}(?=[^`]*$)/).exec(line)?.[0].length ?? 0;
-function closesFence(raw, width, legacy) {
-    const line = raw.trim();
-    return legacy ? line.startsWith("```") : line.length >= width && /^`+$/.test(line);
-}
+const fenceMarks = (line, { legacyFences, extended }) => (legacyFences ? /^```/ : extended ? /^([`~])\1\1+(?!\1|[^]*\1)/ : /^`{3,}(?=[^`]*$)/).exec(line)?.[0] ?? "";
+const isOnly = (line, marks) => !line.replaceAll(marks[0], "");
+const closesFence = (raw, marks, legacy = false) => raw.trim().startsWith(marks) && (legacy || isOnly(raw.trim(), marks));
 const closesFormula = (line) => line === "$$" || line === "\\]";
-const closes = ({ width }, raw, g) => (width ? closesFence(raw, width, g.legacyFences) : closesFormula(raw.trim()));
+const closes = ({ marks }, raw, g) => (marks ? closesFence(raw, marks, g.legacyFences) : closesFormula(raw.trim()));
 const opensFormula = (line) => line === "$$" || line === "\\[";
 const mayBeFormula = (line) => line.startsWith("$$") && [-1, line.length - 2].includes(nextDelimiter(line, "$$", 2));
 const isFormula = (line, complete, g) => g.document && (complete || !g.streaming) && isFormulaLine(line);
-const startsBlock = (line, complete, g) => fenceWidth(line, g.legacyFences) > 0 || QUOTE_RE.test(line) || atxLevel(line) > 0 || isDivider(line) || !!itemMarker(line) ||
+const startsBlock = (line, complete, g) => !!fenceMarks(line, g) || QUOTE_RE.test(line) || atxLevel(line) > 0 || isDivider(line) || !!itemMarker(line) ||
     (g.document && complete && opensFormula(line)) || isFormula(line, complete, g) || ((complete || !provisional(g)) && isWholeBold(line, g));
-const UNDECIDED = /^(?:`{1,2}$|>|#{1,3}(?:\s|$)|([-*_])(?: *\1)*$|[-*•](?:\s|$)|\d+(?:$|[.)](?:\s|$)))/;
+const UNDECIDED = /^(?:``?$|~~?$|>|#{1,3}(?:\s|$)|([-*_])(?: *\1)*$|[-*•](?:\s|$)|\d+(?:$|[.)](?:\s|$)))/;
 function isUndecided(line, afterPipe, g) {
-    if ((afterPipe && /^[|:\-\s]*$/.test(line)) || UNDECIDED.test(line) || fenceWidth(line, g.legacyFences) ||
+    if ((afterPipe && /^[|:\-\s]*$/.test(line)) || UNDECIDED.test(line) || fenceMarks(line, g) ||
         (g.document && (/^(?:\$|\\\[?)$/.test(line) || mayBeFormula(line))))
         return true;
     const star = line.startsWith("**") ? boldStar(line, g) : 0;
@@ -569,16 +567,16 @@ function readChart(source, g) {
     }
     return chart && { block: chart, dropped: 0 };
 }
-function readFenceInfo(line, width) {
-    const info = line.slice(width).trimStart();
+function readFenceInfo(line, marks) {
+    const info = line.slice(marks.length).trimStart();
     const token = /^\S*/.exec(info)[0];
-    return { width, info, token, tag: token.toLowerCase(), lang: /^[\w+#.-]+/.exec(token)?.[0] };
+    return { marks, info, token, tag: token.toLowerCase(), lang: (marks[0] === "~" ? /^[\w+#.`-]+/ : /^[\w+#.-]+/).exec(token)?.[0] };
 }
-const FORMULA = { width: 0, info: "", token: "", tag: "", lang: "math" };
+const FORMULA = { marks: "", info: "", token: "", tag: "", lang: "math" };
 function opening(line, complete, g) {
-    const width = fenceWidth(line, g.legacyFences);
-    if (width)
-        return readFenceInfo(line, width);
+    const marks = fenceMarks(line, g);
+    if (marks)
+        return readFenceInfo(line, marks);
     if (g.document && complete && opensFormula(line))
         return FORMULA;
 }
@@ -1740,7 +1738,7 @@ function addEntry(tag, line, g, accept, entries, to) {
 function extendFence(cache, input, update) {
     const { g } = update;
     const { fence, next: base } = cache;
-    const { width } = fence;
+    const { marks } = fence;
     const text = cache.pending + input;
     update.copied += text.length;
     let { inside, lines, gap } = cache;
@@ -1757,7 +1755,7 @@ function extendFence(cache, input, update) {
                 closer = raw;
                 break;
             }
-            if (!complete && (width ? /^`*$/ : /^[$\\]?$/).test(raw.trim()))
+            if (!complete && (marks ? isOnly(raw.trim(), marks) : /^[$\\]?$/.test(raw.trim())))
                 break;
             if (!complete && mode === "lines")
                 break;
@@ -1907,16 +1905,17 @@ function readAfter(before, text, offset, line, update) {
     readBlocks(text, g, update, offset, line);
 }
 const HOLD = 1024;
-const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
+const HOLD_FENCES = { legacyFences: false, extended: true };
+const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|``?|~~?|\$|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
 const newHold = (offset) => ({
-    width: 0, context: false, math: false, table: false, single: false, pipe: false, header: -1,
+    marks: "", context: false, math: false, table: false, single: false, pipe: false, header: -1,
     line: offset, text: newText(), long: undefined, released: false, shown: offset, held: "", half: false,
 });
 function holdLine(hold, raw) {
     const line = raw.trim();
-    if (hold.width) {
-        if (closesFence(raw, hold.width, false)) {
-            hold.width = 0;
+    if (hold.marks) {
+        if (closesFence(raw, hold.marks)) {
+            hold.marks = "";
             hold.context = false;
         }
         return;
@@ -1925,26 +1924,26 @@ function holdLine(hold, raw) {
         hold.math = !closesFormula(line);
         return;
     }
-    const width = fenceWidth(line, false);
+    const marks = fenceMarks(line, HOLD_FENCES);
     const pipe = line.includes("|");
     const isTable = hold.pipe && isSeparator(line, hold.single);
-    if (hold.table && pipe && !width)
+    if (hold.table && pipe && !marks)
         return;
-    hold.width = width;
+    hold.marks = marks;
     hold.math = opensFormula(line);
-    hold.context = width > 0 && readFenceInfo(line, width).tag === "context";
+    hold.context = !!marks && readFenceInfo(line, marks).tag === "context";
     hold.table = isTable;
-    hold.pipe = pipe && !isTable && !width;
+    hold.pipe = pipe && !isTable && !marks;
     hold.single = singleHeader(line);
     hold.header = hold.pipe && raw.length <= HOLD && line[0] === "|" ? hold.line : -1;
 }
 const SEPARATOR = /^[|:\- \t]*$/;
 function waits(hold, line) {
-    if (hold.width)
-        return /^`*$/.test(line);
+    if (hold.marks)
+        return isOnly(line, hold.marks);
     if (hold.math)
         return /^(?:\$\$?|\\\]?)?$/.test(line);
-    if (fenceWidth(line, false))
+    if (fenceMarks(line, HOLD_FENCES))
         return true;
     if (hold.table)
         return !line.includes("|");
@@ -2002,7 +2001,7 @@ function advanceHold(before, input, half, counter) {
     return { hold, visible: held.slice(0, count) };
 }
 const holdAt = (from, text, offset) => offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset), false, { copied: 0 }).hold, offset } : from;
-const sameHold = (a, b) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
+const sameHold = (a, b) => a.marks === b.marks && a.context === b.context && a.math === b.math && a.table === b.table &&
     a.pipe === b.pipe && a.header < 0 === b.header < 0 && (!a.pipe || a.single === b.single);
 export const newState = (g) => ({
     all: newText(), hold: provisional(g) ? newHold(0) : undefined, start: 0, line: 1, region: "", cache: undefined,
@@ -2013,7 +2012,7 @@ const SMALL = 512;
 function openBlock(text, offset, line, update, left = false) {
     const { g } = update;
     const from = (start, more) => extend({ at: offset, line, indent: indentOf(lineAt(text, 0)), next: offset + start, pending: "", ...more }, text.slice(start), update);
-    if (!left && text.length < SMALL && !text.includes("```"))
+    if (!left && text.length < SMALL && !text.includes("```") && !text.includes("~~~"))
         return;
     const newline = text.indexOf("\n");
     const complete = newline >= 0;

@@ -402,6 +402,8 @@ export function generateParityCorpus({ each = 3000, seed = 20261223 } = {}) {
     "```",
     "````",
     "`````",
+    "~~~",
+    "~~~\n",
     "[",
     "]",
     "(",
