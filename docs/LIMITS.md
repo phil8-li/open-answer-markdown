@@ -45,7 +45,7 @@ There is no limit for the number of blocks and documents. A document holds the t
 
 ## Costs that still grow
 
-An update does not read finished blocks again. Single long open table rows, open list items, open ATX headings, paragraphs or continuation lines with unclosed markers (including repeated `[a`, unclosed `**`, backticks, `[`, and open link destinations followed by `*`, backticks, `$`, or `\`), adjacent-block transitions (a paragraph followed by a list item, text after a table row before its first pipe, and `#` alone on a line followed by text), and long runs of trailing spaces on open lines all scale linearly in characters parsed and copied in both TypeScript and Swift.
+An update does not read finished blocks again. Single long open table rows, open list items, open ATX headings, paragraphs or continuation lines with unclosed markers (including repeated `[a`, unclosed `**`, backticks, `[`, and open link destinations followed by `*`, backticks, `$`, or `\`), adjacent-block transitions (a paragraph followed by a list item, text after a table row before its first pipe, and `#` alone on a line followed by text), long runs of trailing spaces on open lines, and long bare addresses, also with `$` in them, all scale linearly in characters parsed and copied in both TypeScript and Swift.
 
 These cases still read or send more than the new text:
 

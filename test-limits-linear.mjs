@@ -187,6 +187,18 @@ const ADVERSARIAL_CASES = [
     modes: ["doc"],
     closer: "x* end",
   },
+  {
+    id: "18-bare-address-separate-dollars",
+    make: (n) => "https://a.b/" + rep("a$b", n),
+    modes: ["doc"],
+    closer: "$x$$ end",
+  },
+  {
+    id: "19-bare-address-separate-dollars-in-a-cell",
+    make: (n) => "| a | b |\n| --- | --- |\n| https://a.b/" + rep("a$b", n),
+    modes: ["doc"],
+    closer: "$$x$$ | end |\nnext",
+  },
 ]
 
 function measurePublicParsed(text, mode, label) {

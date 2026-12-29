@@ -1500,7 +1500,7 @@ function growInline(state: Inline, add: string, streaming: boolean | undefined, 
     const marker = reuse.last.code
       ? (g.document ? /[`*\])\\$]/ : /[`*\])\\]/)
       : (g.document ? /[`*[\])\\$]/ : /[`*[\])]/)
-    const isMore = reuse.address ? isAddressUnit(add) && !(g.document && add.includes("$"))
+    const isMore = reuse.address ? isAddressUnit(add) && !(g.document && (before + add).includes("$$"))
       : state.closer && streaming ? !(before + add).includes(state.closer)
       : marker.test(add) ? before === "[" && /^\[+$/.test(add)
       : reuse.quiet || !g.extended || !/\/[a-z\d]/i.test(before + add) ||
@@ -1568,7 +1568,7 @@ function viewInline(state: Inline, extra: string, streaming: boolean, update: Up
     state.hidden = { runs: tail, guard, depth, slash: escapedDelimiter(source, source.length) }
   }
   const last = tail[tail.length - 1]
-  if (!extra && end.endsOpen && source.length >= 64 && (end.address ? !(update.g.document && source.endsWith("$")) : (state.closer && streaming) ||
+  if (!extra && end.endsOpen && source.length >= 64 && (end.address || (state.closer && streaming) ||
       !/[`*[\])\\$]$/.test(source) || source.endsWith("[[") || (last.code && source.endsWith("[")))) {
     update.copied += last.text.length
     state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming, quiet: end.quiet, address: end.address,
@@ -2635,9 +2635,9 @@ export function rewrite(old: State, text: string, g: Grammar, half = false): Rew
     const was = offset - shift
     // Source ranges move with the text, so blocks that have them are read again.
     if (g.ranges || isOtherEnd || offset < text.length - suffix || was < 0) return false
-    // Boundaries come in rising order.
-    while (offsets[next] < was) next++
-    if (was && offsets[next] !== was) return false
+    // Boundaries come in rising order. A step that failed can have left records after `size`.
+    while (next < size && offsets[next] < was) next++
+    if (was && (next === size || offsets[next] !== was)) return false
     if (newHeld && oldHeld) {
       // The first line after the boundary decides what the line before it still means.
       newHeld = holdAt(newHeld, text, text.indexOf("\n", offset) + 1 || offset)

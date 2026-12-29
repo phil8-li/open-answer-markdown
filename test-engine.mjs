@@ -240,6 +240,13 @@ test("a paragraph whose lines together are one bold line is a heading, whatever 
   }
 })
 
+test("an edit after a throwing policy uses no place that the failed update found", () => {
+  const stream = createAnswerMarkdownStream({ streaming: true, acceptReference: (id) => { if (id === "doc-bad") throw new Error("offline"); return true } })
+  stream.append("| a | b |\n-")
+  assert.throws(() => stream.append(" item\n```context\ndoc-bad\n```\n"), /offline/)
+  assert.deepEqual(stream.diff("X\n\n-").blocks, parseAnswerMarkdown("X\n\n-", { streaming: true }))
+})
+
 test("random calls agree with a full parse for both fence rules", () => {
   const rand = mulberry32(77), pick = (list) => list[Math.floor(rand() * list.length)]
   const atoms = ["*", "**", "`", "```", "````", "```js\n", "```chart\n", "```options\n", "```insights\n", "```tools\n", "```context\n", "```box\n", "[", "](", ")", "\\", " ", "\n", "\n", "\n\n", "\r\n", "\r", "|", "a | b", "> ", ">", "- ", "1. ", "# ", "#", "a", "word ", "🚀", "\ud83d", "\u2028", "::", "--", "\n--|--\n", "---", "doc-1\n", "{}", "[]", "**b**\n", "ordinary words that go on for a while without any marker in them at all, "]

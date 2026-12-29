@@ -1596,11 +1596,9 @@ struct OpenText: Sendable {
     case .formula(let closer, let watch):
       if units[hi - 1] == (closer == 36 ? 36 : 92) { return nil }
       kind = .formula(closer: closer, watch: watch.union(point.openers))
-    case .address:
-      if units[hi - 1] == 36 { return nil }
     case .text:
       if isInlineUnit(units[hi - 1]) && !(units[hi - 1] == 91 && units[hi - 2] == 91) { return nil }
-    case .hidden: break
+    case .address, .hidden: break
     }
     var text = Kept(units: last.text.utf16.count, bytes: last.text.utf8.count)
     if change.joins && change.runs.count == 1 {
@@ -1637,7 +1635,8 @@ struct OpenText: Sendable {
     for i in open.end..<max(open.end, hi) {
       let unit = units[i]
       if case .address = open.kind {
-        if !isAddressUnit(unit) || unit == 36 { return false }
+        // Only two dollars can start a formula.
+        if !isAddressUnit(unit) || (unit == 36 && units[i - 1] == 36) { return false }
         continue
       }
       if case .text(quiet: false) = open.kind, units.startsAddress(before: i) { return false }

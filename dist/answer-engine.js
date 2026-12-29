@@ -1333,7 +1333,7 @@ function growInline(state, add, streaming, update) {
         const marker = reuse.last.code
             ? (g.document ? /[`*\])\\$]/ : /[`*\])\\]/)
             : (g.document ? /[`*[\])\\$]/ : /[`*[\])]/);
-        const isMore = reuse.address ? isAddressUnit(add) && !(g.document && add.includes("$"))
+        const isMore = reuse.address ? isAddressUnit(add) && !(g.document && (before + add).includes("$$"))
             : state.closer && streaming ? !(before + add).includes(state.closer)
                 : marker.test(add) ? before === "[" && /^\[+$/.test(add)
                     : reuse.quiet || !g.extended || !/\/[a-z\d]/i.test(before + add) ||
@@ -1405,7 +1405,7 @@ function viewInline(state, extra, streaming, update, closed) {
         state.hidden = { runs: tail, guard, depth, slash: escapedDelimiter(source, source.length) };
     }
     const last = tail[tail.length - 1];
-    if (!extra && end.endsOpen && source.length >= 64 && (end.address ? !(update.g.document && source.endsWith("$")) : (state.closer && streaming) ||
+    if (!extra && end.endsOpen && source.length >= 64 && (end.address || (state.closer && streaming) ||
         !/[`*[\])\\$]$/.test(source) || source.endsWith("[[") || (last.code && source.endsWith("[")))) {
         update.copied += last.text.length;
         state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming, quiet: end.quiet, address: end.address,
@@ -2302,9 +2302,9 @@ export function rewrite(old, text, g, half = false) {
         const was = offset - shift;
         if (g.ranges || isOtherEnd || offset < text.length - suffix || was < 0)
             return false;
-        while (offsets[next] < was)
+        while (next < size && offsets[next] < was)
             next++;
-        if (was && offsets[next] !== was)
+        if (was && (next === size || offsets[next] !== was))
             return false;
         if (newHeld && oldHeld) {
             newHeld = holdAt(newHeld, text, text.indexOf("\n", offset) + 1 || offset);

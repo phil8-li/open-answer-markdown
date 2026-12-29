@@ -161,6 +161,18 @@ final class LimitsLinearOracleTests: XCTestCase {
       closer: "x* end",
       hasFormula: false
     ),
+    AdversarialCase(
+      id: "18-bare-address-separate-dollars",
+      make: { "https://a.b/" + repeatToLength("a$b", $0) },
+      closer: "$x$$ end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "19-bare-address-separate-dollars-in-a-cell",
+      make: { "| a | b |\n| --- | --- |\n| https://a.b/" + repeatToLength("a$b", $0) },
+      closer: "$$x$$ | end |\nnext",
+      hasFormula: false
+    ),
   ]
 
   // MARK: - Standalone UTF-16 exact AST comparators
@@ -368,6 +380,14 @@ final class LimitsLinearOracleTests: XCTestCase {
 
   func test17LoneStarRepeatedAddress() throws {
     try verifyAdversarialLinear(Self.adversarialCases[22])
+  }
+
+  func test18BareAddressSeparateDollars() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[23])
+  }
+
+  func test19BareAddressSeparateDollarsInCell() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[24])
   }
 
   func test11TrailingSpacesOnOpenLines() throws {
