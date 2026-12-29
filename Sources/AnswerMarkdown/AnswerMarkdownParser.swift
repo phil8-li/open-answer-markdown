@@ -2702,7 +2702,7 @@ private func boldStar(_ units: AnswerUnits, _ lo: Int, _ hi: Int, extended: Bool
   return units.find(42, lo + 2, hi)
 }
 
-private func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int, extended: Bool) -> Int? {
+func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int, extended: Bool) -> Int? {
   guard hi - lo >= 5, units[lo] == 42, units[lo + 1] == 42, units[hi - 1] == 42 || units[hi - 1] == 58 else { return nil }
   let close = boldStar(units, lo, hi, extended: extended)
   guard close > lo + 2, close + 1 < hi, units[close + 1] == 42, !units.isEscaped(close, from: lo) else { return nil }

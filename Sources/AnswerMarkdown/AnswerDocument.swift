@@ -839,7 +839,7 @@ extension Draft {
 
 extension AnswerBlock {
   /// Number of the block type, without its payload.
-  fileprivate var type: Int {
+  var type: Int {
     switch self {
     case .paragraph: return 0
     case .heading: return 1
@@ -872,7 +872,7 @@ private func sameCells(_ a: [[AnswerRun]], _ b: [[AnswerRun]]) -> Bool { a.eleme
 
 private func sameTexts(_ a: [String], _ b: [String]) -> Bool { a.elementsEqual(b) { sameText($0, $1) } }
 
-private func sameBlock(_ a: AnswerBlock, _ b: AnswerBlock) -> Bool {
+func sameBlock(_ a: AnswerBlock, _ b: AnswerBlock) -> Bool {
   switch (a, b) {
   case (.divider, .divider): return true
   case (.paragraph(let a), .paragraph(let b)), (.quote(let a), .quote(let b)): return sameRuns(a, b)
@@ -903,7 +903,7 @@ private func sameBlock(_ a: AnswerBlock, _ b: AnswerBlock) -> Bool {
   }
 }
 
-private func sameNode(_ a: AnswerNode, _ b: AnswerNode) -> Bool {
+func sameNode(_ a: AnswerNode, _ b: AnswerNode) -> Bool {
   a.key == b.key && a.settled == b.settled && a.indent == b.indent && a.marks == b.marks && a.dropped == b.dropped
     && sameText(a.info, b.info) && sameBlock(a.block, b.block)
 }

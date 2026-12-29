@@ -7,7 +7,7 @@ Each JavaScript sample is a whole program, and `test-docs.mjs` runs it with ever
 - [Draw in the DOM](#draw-in-the-dom) · [React](#react) · [SwiftUI](#swiftui)
 - [References and your own fences](#references-and-your-own-fences)
 - [Citations, formulas, tasks and callouts](#citations-formulas-tasks-and-callouts)
-- [An edited answer](#an-edited-answer) · [Store and open an answer](#store-and-open-an-answer)
+- [An edited answer](#an-edited-answer) · [Edit one block of an answer](#edit-one-block-of-an-answer) · [Store and open an answer](#store-and-open-an-answer)
 
 ## A server that parses, and clients that only draw
 
@@ -388,6 +388,39 @@ console.log(after.map((node, i) => `${node.key} ${node.block === before[i].block
 ```
 
 After `finish`, `sync` opens the document again. Call `finish` once more when the new text is complete.
+
+## Edit one block of an answer
+
+A person edits one block, and the store keeps text. `writeAnswerMarkdown` makes the text. After the next load, `reuseAnswerBlocks` puts the old nodes back, so a view draws only the block that is new.
+
+```js
+import { parseAnswerDocument, reuseAnswerBlocks, writeAnswerMarkdown } from "@phil8-li/open-answer-markdown"
+
+const shown = parseAnswerDocument("# Trip\n\nTake a coat.\n\n| Day | Rain |\n| --- | --- |\n| Mon | 4 mm |")
+
+// Edit: change one block, and write all blocks as text for the store.
+const nodes = [...shown.nodes]
+nodes[1] = { ...nodes[1], block: { type: "p", runs: [{ text: "Take " }, { text: "boots", bold: true }, { text: "." }] } }
+const text = writeAnswerMarkdown(nodes)
+console.log(text)
+
+// Load: the parser makes new objects. The old ones come back where nothing changed.
+const next = reuseAnswerBlocks(shown, parseAnswerDocument(text))
+console.log(next.nodes.map((node, i) => `${node.key} ${node === shown.nodes[i] ? "same" : "new"}`).join(", "))
+```
+
+```text
+# Trip
+
+Take **boots**.
+
+| Day | Rain |
+| --- | --- |
+| Mon | 4 mm |
+0 same, 8 new, 22 same
+```
+
+Code of your own that you can delete: a function that writes each type of block, a comparison with `JSON.stringify` for each block, a cache of rendered blocks by content, and a map from old to new keys. In Swift the two functions have the same names.
 
 ## Store and open an answer
 

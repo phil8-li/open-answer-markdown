@@ -52,6 +52,7 @@ These cases still read or send more than the new text:
 - **One very long open row or item in changes of version 1:** each `children` op has the whole open row or item again, so the bytes for one row grow with the square of its length, in both languages. [Changes of version 2](API.md#changes-of-version-2) send only the new text. In both versions a row with many cells, or an item with many runs, copies its list of cells or runs for each update.
 - **`stream(text)`, the callable of 0.1.0**, copies the whole answer. Use a document, or `append`.
 - **The first read of `nodes` or `blocks`** after an update makes a new list. If a server only sends changes, it does not need to read them.
+- **`reuseAnswerBlocks`** reads both answers. After one edit it compares each block at most twice. With more edits it also reads the blocks between the first and the last edit one time more.
 - **`includeRanges`** turns off the reuse of blocks after an edit.
 - **Swift, a `text` change with characters outside ASCII:** the receiver counts the units of that one string, also inside a cell or an item. This takes about 0.2 ms for 100 KB and 2 ms for 1 MB on a development machine.
 

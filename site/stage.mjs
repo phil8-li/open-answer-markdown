@@ -9,6 +9,7 @@ export const files = [
   'fonts/OFL-InstrumentSans.txt', 'fonts/OFL-FragmentMono.txt', 'LICENSE', ...[
     'index', 'types', 'answer-chart', 'answer-markdown', 'schema', 'answer-engine',
     'answer-document', 'answer-document-types', 'answer-change', 'answer-content', 'answer-shape',
+    'write-markdown', 'reuse-blocks',
   ].map(name => `dist/${name}.js`),
 ]
 export function source(file) {
