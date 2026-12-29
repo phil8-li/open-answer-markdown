@@ -402,6 +402,7 @@ private struct Hold: Sendable {
   private var isTable = false
   /// The line before has a pipe, so the next line decides between a table and text.
   private var afterPipe = false
+  private var singleHeader = false
   /// Start of the line before, when it can be a table header.
   private var header = -1
   private var lineStart = 0
@@ -456,7 +457,7 @@ private struct Hold: Sendable {
     }
     let hasPipe = units.find(124, lo, hi) < hi
     if isTable && hasPipe { return }
-    if !isTable && afterPipe && units.isTableSeparator(lo, hi) {
+    if !isTable && afterPipe && units.isTableSeparator(lo, hi, single: singleHeader) {
       isTable = true
       header = -1
       afterPipe = false
@@ -465,6 +466,7 @@ private struct Hold: Sendable {
     header = end - start <= Self.limit && lo < hi && units[lo] == 124 ? start : -1
     isTable = false
     afterPipe = hasPipe
+    singleHeader = units.singleHeader(lo, hi)
   }
 
   private func lastLineEnd(_ units: AnswerUnits, _ end: Int) -> Int {

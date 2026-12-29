@@ -268,6 +268,11 @@ test("a rewrite reads only the changed part and keeps the keys and objects of th
 })
 
 test("a table row that starts with backticks does not confuse the hold rule after an edit", () => {
+  const doc = createAnswerDocument()
+  doc.append("|x|\n```a\n```\n- x")
+  const key = doc.snapshot().nodes.at(-1).key
+  doc.sync("```b\n```\n- x")
+  assert.equal(doc.snapshot().nodes.at(-1).key, key)
   const table = "| A | B |\n|--|--|\n| 1 | 2 |\n````|--|--|\n\n"
   for (const [before, after] of [[table + "- - - - x", table + "- - -"], [table + "- one\n\n- two\n- ", table.replace("````", "x") + "- one\n\n- two\n- "],
     [table.replace("````", "x") + "- one\n\n- two\n- ", table + "- one\n\n- two\n- "], ["> x\n> a|b\n--|--\n> c|d\n--|-- x", "> x\n> a|b\n--|--\n> c|d\n--|"]]) {
@@ -834,6 +839,10 @@ test("a separator line too long to hold gives the full grammar while it is open"
 test("nodes depend on the text and not on its pieces, also after long text that the engine only adds to a run", () => {
   const plainText = "ordinary words ".repeat(30)
   for (const pieces of [
+    ["a".repeat(506) + "[`]`]("], ["a".repeat(512) + "[`]`", "]("], ["a".repeat(512) + "[$$]$$", "]("],
+    ["a".repeat(506) + "*[[](*", ")"],
+    ["a".repeat(512) + "*[*](r)*", "$$ $$*$$[x](h)*"],
+    ["a".repeat(512) + "***" + plainText + "\\[[a]((*\\[)", ")"],
     ["word ".repeat(200) + "`[](]`[a](", plainText, plainText + ")"], ["word ".repeat(200) + "*x [a](", plainText, "*"], ["word ".repeat(200) + "**[a", plainText, "](b)** c"],
     ["> " + "word ".repeat(120), "[(", plainText, "$$$", "](", "](b)"], ["$$", "a *b " + "c ".repeat(60) + "\n" + "-".repeat(1025), "*\n\n"], ["\\(", "a *b " + "c ".repeat(60) + "\n- i", "*\n", "d* \\)"], ["word \\(a *b " + plainText, "\n- ", "\n"],
   ]) {

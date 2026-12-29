@@ -1,0 +1,156 @@
+[
+  {
+    "name": "a trailing parenthesis cannot absorb a separate link",
+    "markdown": "See [draft](a(b) and [guide](url) later)",
+    "blocks": [{"type":"p","runs":[{"text":"See [draft](a(b) and "},{"text":"guide","link":true,"href":"url"},{"text":" later)"}]}]
+  },
+  {
+    "name": "unclosed destination leaves a later link intact",
+    "markdown": "See [draft](docs_(v2) and [guide](https://example.com).",
+    "blocks": [{"type":"p","runs":[{"text":"See [draft](docs_(v2) and "},{"text":"guide","link":true,"href":"https://example.com"},{"text":"."}]}]
+  },
+  {
+    "name": "star inside bold link destination",
+    "markdown": "text **[site](https://a.com/a*b)** more",
+    "visible": ["t","te","tex","text","text","text ","text ","text ","text s","text si","text sit","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site m","text site mo","text site mor","text site more"],
+    "blocks": [{"type":"p","runs":[{"text":"text "},{"text":"site","link":true,"href":"https://a.com/a*b","bold":true},{"text":" more"}]}]
+  },
+  {
+    "name": "star inside italic link destination",
+    "markdown": "text *[site](https://a.com/a*b)* more",
+    "visible": ["t","te","tex","text","text","text ","text ","text s","text si","text sit","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site","text site m","text site mo","text site mor","text site more"],
+    "blocks": [{"type":"p","runs":[{"text":"text "},{"text":"site","link":true,"href":"https://a.com/a*b","italic":true},{"text":" more"}]}]
+  },
+  {
+    "name": "pending link after code containing link syntax",
+    "markdown": "`[x](` [guide](a(b)\\(c)",
+    "visible": ["","[","[x","[x]","[x](","[x](","[x](","[x]( ","[x]( g","[x]( gu","[x]( gui","[x]( guid","[x]( guide","[x]( guide","[x]( guide","[x]( guide","[x]( guide","[x]( guide","[x]( guide","[x]( guide","[x]( guide","[x]( guide","[x]( guide"],
+    "blocks": [{"type":"p","runs":[{"text":"[x](","code":true},{"text":" "},{"text":"guide","link":true,"href":"a(b)\\(c"}]}]
+  },
+  {
+    "name": "a closing bracket inside code cannot capture an earlier open label",
+    "markdown": "t [a `[x](`",
+    "visible": ["t","t","t ","t a","t a","t a ","t a [","t a [x","t a [x]","t a [x](","t [a [x]("],
+    "blocks": [{"type":"p","runs":[{"text":"t [a "},{"text":"[x](","code":true}]}]
+  },
+  {
+    "name": "pending link after formula containing link syntax",
+    "markdown": "a $$[x]($$ [guide](a(b)\\(c)",
+    "documentOnly": true,
+    "visible": ["a","a","a $","a $$","a $$[","a $$[x","a $$[x]","a $$[x](","a $$[x]($","a $$[x]($$","a $$[x]($$","a $$[x]($$ ","a $$[x]($$ g","a $$[x]($$ gu","a $$[x]($$ gui","a $$[x]($$ guid","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide","a $$[x]($$ guide"],
+    "blocks": [{"type":"p","runs":[{"text":"a "},{"text":"$$[x]($$"},{"text":" "},{"text":"guide","link":true,"href":"a(b)\\(c"}]}]
+  },
+  {
+    "name": "balanced destination",
+    "markdown": "[guide](https://example.com/docs_(v2)/intro) ok",
+    "blocks": [{"type":"p","runs":[{"text":"guide","link":true,"href":"https://example.com/docs_(v2)/intro"},{"text":" ok"}]}]
+  },
+  {
+    "name": "escaped parentheses and nested path",
+    "markdown": "[a](x\\(y(a(b)c)\\)z) [b](x\\(y)",
+    "blocks": [{"type":"p","runs":[{"text":"a","link":true,"href":"x\\(y(a(b)c)\\)z"},{"text":" "},{"text":"b","link":true,"href":"x\\(y"}]}]
+  },
+  {
+    "name": "inner close does not publish the destination",
+    "markdown": "[guide](https://example.com/docs_(v2)/intro",
+    "streaming": true,
+    "blocks": [{"type":"p","runs":[{"text":"guide"}]}]
+  },
+  {
+    "name": "brackets and link-like text in a destination",
+    "markdown": "*[site](a[b](c)d)*",
+    "blocks": [{"type":"p","runs":[{"text":"site","link":true,"href":"a[b](c)d","italic":true}]}]
+  },
+  {
+    "name": "brackets in a pending destination",
+    "markdown": "See **[site](a[b](c)d",
+    "streaming": true,
+    "blocks": [{"type":"p","runs":[{"text":"See "},{"text":"site","bold":true}]}]
+  },
+  {
+    "name": "nested label stays literal",
+    "markdown": "[outer [inner] label](path) [next](a(b))",
+    "blocks": [{"type":"p","runs":[{"text":"[outer [inner] label](path) "},{"text":"next","link":true,"href":"a(b)"}]}]
+  },
+  {
+    "name": "bold prefix at the destination close",
+    "markdown": "text **[site](https://a.com)",
+    "streaming": true,
+    "blocks": [{"type":"p","runs":[{"text":"text "},{"text":"site","link":true,"href":"https://a.com","bold":true}]}]
+  },
+  {
+    "name": "bold prefix at the first closing star",
+    "markdown": "text **[site](https://a.com)*",
+    "streaming": true,
+    "blocks": [{"type":"p","runs":[{"text":"text "},{"text":"site","link":true,"href":"https://a.com","bold":true}]}]
+  },
+  {
+    "name": "italic prefix at the destination close",
+    "markdown": "text *[site](https://a.com)",
+    "streaming": true,
+    "blocks": [{"type":"p","runs":[{"text":"text "},{"text":"site","link":true,"href":"https://a.com","italic":true}]}]
+  },
+  {
+    "name": "escaped star prefix stays literal",
+    "markdown": "text \\*[site](url)",
+    "streaming": true,
+    "blocks": [{"type":"p","runs":[{"text":"text \\*"},{"text":"site","link":true,"href":"url"}]}]
+  },
+  {
+    "name": "empty outer label does not hide a complete inner link",
+    "markdown": "[]([a](b)",
+    "streaming": true,
+    "blocks": [{"type":"p","runs":[{"text":"[]("},{"text":"a","link":true,"href":"b"}]}]
+  },
+  {
+    "name": "empty outer label does not lend its closer to the inner link",
+    "markdown": "[]([a](b))",
+    "blocks": [{"type":"p","runs":[{"text":"[]("},{"text":"a","link":true,"href":"b"},{"text":")"}]}]
+  },
+  {
+    "name": "bold heading keeps its colon outside the link",
+    "markdown": "**[site](url)**:",
+    "beforeFinish": [{"type":"p","runs":[{"text":"site","link":true,"href":"url","bold":true},{"text":":"}]}],
+    "blocks": [{"type":"heading","level":3,"runs":[{"text":"site","link":true,"href":"url","bold":true},{"text":":"}]}]
+  },
+  {
+    "name": "styled links",
+    "markdown": "text **[site](https://a.com)** more *[guide](a(b))*",
+    "blocks": [{"type":"p","runs":[{"text":"text "},{"text":"site","link":true,"href":"https://a.com","bold":true},{"text":" more "},{"text":"guide","link":true,"href":"a(b)","italic":true}]}]
+  },
+  {
+    "name": "whole bold line keeps its heading level",
+    "markdown": "**[site](https://a.com)**",
+    "blocks": [{"type":"heading","level":3,"runs":[{"text":"site","link":true,"href":"https://a.com","bold":true}]}]
+  },
+  {
+    "name": "heading and list with CRLF",
+    "markdown": "# **[a](b(c))**\r\n- *[d](e)*\r\n- [f](g(h)i)",
+    "blocks": [{"type":"heading","level":1,"runs":[{"text":"a","link":true,"href":"b(c)","bold":true}]},{"type":"list","items":[[{"text":"d","link":true,"href":"e","italic":true}],[{"text":"f","link":true,"href":"g(h)i"}]]}]
+  },
+  {
+    "name": "escaped pipes in header, code and last cell",
+    "markdown": "| x\\|y | b |\r\n| --- | --- |\r\n| `x\\|y` | **[a](b(c))** |\r\n| x\\|y | z\\|",
+    "blocks": [{"type":"table","header":[[{"text":"x|y"}],[{"text":"b"}]],"rows":[[[{"text":"x|y","code":true}],[{"text":"a","link":true,"href":"b(c)","bold":true}]],[[{"text":"x|y"}],[{"text":"z|"}]]]}]
+  },
+  {
+    "name": "even backslashes leave a delimiter",
+    "markdown": "a | b\n--|--\nx\\\\|y",
+    "blocks": [{"type":"table","header":[[{"text":"a"}],[{"text":"b"}]],"rows":[[[{"text":"x\\\\"}],[{"text":"y"}]]]}]
+  },
+  {
+    "name": "one column",
+    "markdown": "| a |\n| --- |\n| 1 |",
+    "blocks": [{"type":"table","header":[[{"text":"a"}]],"rows":[[[{"text":"1"}]]]}]
+  },
+  {
+    "name": "one column with escaped pipes",
+    "markdown": "| a\\|b |\r\n| :---: |\r\n| `x\\|y` |",
+    "blocks": [{"type":"table","header":[[{"text":"a|b"}]],"rows":[[[{"text":"x|y","code":true}]]]}]
+  },
+  {
+    "name": "prose and divider",
+    "markdown": "a | b\n---\ntext\n| --- |\n\na | b\n| --- |",
+    "blocks": [{"type":"p","runs":[{"text":"a | b"}]},{"type":"divider"},{"type":"p","runs":[{"text":"text | --- |"}]},{"type":"p","runs":[{"text":"a | b | --- |"}]}]
+  }
+]

@@ -144,6 +144,68 @@ private func randomText(_ random: inout Random, _ count: Int) -> String {
 private let rounds: Int = ProcessInfo.processInfo.environment["ANSWER_DOCUMENT_ROUNDS"].flatMap({ Int($0) }) ?? 150
 
 final class DocumentTests: XCTestCase {
+  func testExtendedMarkdown() throws {
+    var code = Live()
+    let pad = String(repeating: "a", count: 520) + " "
+    for chunk in [pad, "`[x](u) [a](", "` and more"] { try code.append(chunk) }
+    assertBlocks(code.document.snapshot.nodes.map(\.block), [
+      .paragraph(runs: [AnswerRun(text: pad), AnswerRun(text: "[x](u) [a](", code: true), AnswerRun(text: " and more")])
+    ])
+    for (head, tail) in [
+      ("[`]`", "]("), ("[$$]$$", "]("), ("*[[](*", ")"), ("*[*](r)*", "$$ $$*$$[x](h)*"),
+      ("***" + pad + "\\[[a]((*\\[)", ")")
+    ] {
+      var live = Live()
+      let start = pad + head
+      try live.append(start)
+      try live.append(tail)
+      assertSame(tree(live.document.snapshot), tree(try document(start + tail).snapshot), start)
+    }
+    var random = Random(state: 20261225)
+    for row in try Fixture.bundled("markdown-cases") {
+      let text = try XCTUnwrap(row["markdown"]?.text)
+      let expected = try XCTUnwrap(row["blocks"])
+      let streaming = row["streaming"]?.flag ?? false
+      if row["documentOnly"]?.flag != true {
+        let blocks = parseAnswerMarkdown(text, options: .init(streaming: streaming, extendedMarkdown: true))
+        assertSame(jsonTree(answerBlocksJSON(blocks)), expected, text)
+      }
+      var live = Live()
+      var prefix = ""
+      var visible: [String] = []
+      for scalar in text.unicodeScalars {
+        prefix.unicodeScalars.append(scalar)
+        try live.append(String(scalar))
+        assertSame(tree(live.document.snapshot), tree(try document(prefix).snapshot), prefix.debugDescription)
+        if case .paragraph(let runs) = live.document.snapshot.nodes.first?.block {
+          visible.append(runs.map(\.text).joined())
+        } else { visible.append("") }
+      }
+      if let expected = row["visible"]?.array { XCTAssertEqual(visible, expected.compactMap(\.text), text) }
+      if let before = row["beforeFinish"] {
+        assertSame(jsonTree(answerBlocksJSON(live.document.snapshot.nodes.map(\.block))), before, text)
+      }
+      if !streaming { try live.finish() }
+      assertSame(jsonTree(answerBlocksJSON(live.document.snapshot.nodes.map(\.block))), expected, text)
+      var split = Live()
+      var rest = Array(text.unicodeScalars)[...]
+      prefix = ""
+      while !rest.isEmpty {
+        let piece = rest.prefix(1 + random.next(9))
+        rest = rest.dropFirst(piece.count)
+        prefix.unicodeScalars.append(contentsOf: piece)
+        try split.append(String(String.UnicodeScalarView(piece)))
+        assertSame(tree(split.document.snapshot), tree(try document(prefix).snapshot), prefix.debugDescription)
+      }
+    }
+    var link = Live()
+    try link.append("[guide]")
+    for scalar in "(https://example.com/docs_(v2)/intro".unicodeScalars {
+      try link.append(String(scalar))
+      assertBlocks(link.document.snapshot.nodes.map(\.block), [.paragraph(runs: [AnswerRun(text: "guide")])])
+    }
+  }
+
   func testDocumentFixtures() throws {
     let cases = try Fixture.bundled("document-cases")
     XCTAssertEqual(cases.count, 27)
@@ -171,7 +233,7 @@ final class DocumentTests: XCTestCase {
       let onlyInDocuments: [String] = ["$", "\\(", "\\[", "```options", "```insights", "```tools"]
       if onlyInDocuments.contains(where: { markdown.contains($0) }) { continue }
       let nodes = try parseAnswerDocument(markdown).nodes
-      XCTAssertEqual(exact(nodes.map(\.block)), exact(parseAnswerMarkdown(markdown)), row["name"]?.text ?? markdown)
+      XCTAssertEqual(exact(nodes.map(\.block)), exact(parseAnswerMarkdown(markdown, options: .init(extendedMarkdown: true))), row["name"]?.text ?? markdown)
     }
   }
 
@@ -495,8 +557,10 @@ final class DocumentTests: XCTestCase {
     "| a | b |\n|--|--|\n| ", "a | b\n--|--\nc | ", "Words\n| a | b |\n|--|--|\n| 1 | **", "- ", "12) ", "- a\n- ", "Words\n- ", "- a\n1. *",
     "a|b\n--|--\n1|2\n- ", "**", "**a\n", "> **", "Words\n**", "# ", "Words\n## ", "a|b\n--|--\n1|2\n# ", "#\n", "Words *", "Words **", "Words `",
     "Words [", "Words [label](", "- [label](", "| a | b |\n|--|--|\n| [label](", "Words \\(", "Words $$", "Words ` *b* ", "Words * `c` [a](b) ", "Words [ `c` ",
+    "Words **[site](", "Words *[site](", "`[x](` [guide](",
   ]
   private static let openEnds = [
+    "*b)** more", "*b)* more", "a(b)\\(c)",
     "**", "*", "\\*", "\\**x", "`", "``", ")", "](x)", "]", "\\) x", "$$ x", "|", " | x |", "\\| x", "` | `", " a *b* `c` [d](e) **f** g", ":", "**:\n",
     "\n", "\r\nx", "\rx", "\u{2028}x", "\n\nEnd", "\n- x", "\nx\n--|--\n", "|x\n--|--\n", "\n**", "\n**x**", "\nx ` y * z", "  \n x",
     "e\u{301}\u{301}*", "\u{301}*x*", "\u{200D}*x", "🚀**", "👩‍💻`", "\u{5E9}\u{5DC}*\u{5D5}*", "漢字**漢", "(((", "[[[", "[x][y] (z)", "\\\\\\", "$", "\\",
@@ -593,17 +657,17 @@ final class DocumentTests: XCTestCase {
     }
   }
 
-  /// Each pipe ends a cell, also after a backslash and inside backticks, for every split.
+  /// Escaped pipes in code stay in the same cell, even across updates.
   func testPipesInALongOpenRow() throws {
     let long = String(repeating: "x", count: 300)
     var live = Live()
     try live.append("| a | b |\n|--|--|\n")
     for scalar in "| \(long) `c \\| d` | *e".unicodeScalars { try live.append(String(scalar)) }
     guard case .table(_, let rows)? = live.document.snapshot.nodes.first?.block else { return XCTFail("no table") }
-    let first = [AnswerRun(text: "\(long) `c \\")]
-    XCTAssertEqual(rows, [[first, [AnswerRun(text: "d`")], [AnswerRun(text: "e", italic: true)]]])
+    let first = [AnswerRun(text: "\(long) "), AnswerRun(text: "c | d", code: true)]
+    XCTAssertEqual(rows, [[first, [AnswerRun(text: "e", italic: true)]]])
     XCTAssertEqual(
-      try live.document.append("f").ops, [.children(at: 0, keep: 0, add: .rows([[first, rows[0][1], [AnswerRun(text: "ef", italic: true)]]]), marks: [])])
+      try live.document.append("f").ops, [.children(at: 0, keep: 0, add: .rows([[first, [AnswerRun(text: "ef", italic: true)]]]), marks: [])])
   }
 
   /// The host judges no ID for text that is read again.
@@ -629,7 +693,8 @@ final class DocumentTests: XCTestCase {
     }
     let plain = String(repeating: "plain text ", count: 40) + "x"
     let cases: [(opener: String, same: [String], again: String)] = [
-      ("**", ["y", " z", "é🚀"], "*"), ("`", ["y"], "`"), ("[", ["y"], "]"), ("[a](", ["y", "*", "[", "](", "z"], ")"),
+      ("**", ["y", " z", "é🚀"], "*"), ("`", ["y"], "`"), ("[", ["y"], "]"),
+      ("[a](", ["y", "*", "[", "](", "\\(", "\\", "(", "\\)", "\\", ")", "z", ")"], ")"),
       ("\\(", ["y", "*b*", "`", ")", "$$", "z"], "\\)"), ("$$", ["y", "*b*", "$", "z"], "$$"),
     ]
     for (opener, same, again) in cases {
@@ -638,6 +703,13 @@ final class DocumentTests: XCTestCase {
       for piece in same { XCTAssertEqual(add(piece, to: &text), .open, "\(opener) + \(piece)") }
       XCTAssertEqual(add(again, to: &text), .base, "\(opener) + \(again)")
     }
+    var brackets = OpenText()
+    XCTAssertEqual(add(String(repeating: "[", count: 512), to: &brackets), .base)
+    XCTAssertEqual(add("[", to: &brackets), .open)
+    var nested = OpenText()
+    XCTAssertEqual(add("[a](" + String(repeating: "(", count: 512), to: &nested), .base)
+    XCTAssertEqual(add(String(repeating: ")", count: 512), to: &nested), .open)
+    XCTAssertEqual(add(")", to: &nested), .base)
     // A closed span after an opener without a closer: only the text after the span is read.
     var text = OpenText()
     XCTAssertEqual(add("Words `" + plain + " *b* c", to: &text), .base)

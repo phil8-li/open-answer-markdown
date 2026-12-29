@@ -5,6 +5,7 @@ const grammarOf = (options, streaming) => ({
     streaming,
     ranges: false,
     legacyFences: false,
+    extended: true,
     accept: options.acceptReference ?? isAnswerContextReference,
     fences: options.customFences,
     document: true,

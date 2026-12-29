@@ -34,7 +34,8 @@ export function shownLength(source) {
     if (table && line.includes("|")) continue
     if (table && last && short) { end = start; continue } // The next row can show its first pipe late.
     if (!table && before.includes("|")) { // The line after a pipe decides between table and text, once it is complete.
-      if (!last && SEPARATOR.test(line)) { table = true; header = -1; before = ""; continue }
+      const single = /^\|(?:\\.|[^\\|])*\|$/.test(before) && /^\|\s*:?-{2,}:?\s*\|$/.test(line)
+      if (!last && (SEPARATOR.test(line) || single)) { table = true; header = -1; before = ""; continue }
       if (last && short && /^[|:\- \t]*$/.test(line)) { end = header >= 0 ? header : start; continue }
     }
     header = short && line.startsWith("|") ? start : -1 // Can be a table header: wait for the next line.

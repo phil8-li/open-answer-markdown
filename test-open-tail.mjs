@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createAnswerDocument, parseAnswerDocument, readAnswerNodes } from "./dist/answer-document.js"
@@ -179,7 +180,7 @@ function verifyEndState(text, chunks, options = {}, { compareMathFreeFullParse =
   assert.deepEqual(plain(view), plain(docSnap), "JSON receiver snapshot != document snapshot")
   assert.deepEqual(plain(docSnap.nodes), plain(fullDoc.nodes), "document snapshot != parseAnswerDocument")
   if (compareMathFreeFullParse) {
-    assert.deepEqual(plain(answerSnapshotBlocks(docSnap)), plain(parseAnswerMarkdown(text, options)), "document blocks != parseAnswerMarkdown")
+    assert.deepEqual(plain(answerSnapshotBlocks(docSnap)), plain(parseAnswerMarkdown(text, { ...options, extendedMarkdown: true })), "document blocks != parseAnswerMarkdown")
   }
   const expectedStream = parseAnswerMarkdown(text, { streaming: true, ...options })
   assert.deepEqual(plain(lastStream.blocks), plain(expectedStream), "stream blocks != parseAnswerMarkdown(streaming: true)")
@@ -446,6 +447,92 @@ test("intermediate oracle: unclosed ** promoted, aborted, or escaped at every bo
   assert.equal(doc.snapshot().nodes[0].block.level, 3)
 })
 
+function verifyExtendedMarkdown() {
+  const split = ["a".repeat(520) + " ", "`[x](u) [a](", "` and more"]
+  const defaultStream = createAnswerMarkdownStream()
+  const doc = createAnswerDocument()
+  let blocks
+  for (const chunk of split) {
+    doc.append(chunk)
+    blocks = defaultStream.append(chunk).blocks
+  }
+  const expected = [{ type: "p", runs: [{ text: split[0] }, { text: "[x](u) [a](", code: true }, { text: " and more" }] }]
+  assert.deepEqual(plain(blocks), expected)
+  assert.deepEqual(plain(answerSnapshotBlocks(doc.snapshot())), expected)
+  for (const options of [{}, { legacyFences: true }, { extendedMarkdown: true }]) {
+    verifyEveryCheckpoint("backtick closes code across a hidden link", split.join(""), split, { options })
+  }
+  const options = { extendedMarkdown: true }
+  const random = mulberry32(SEED)
+  const cases = JSON.parse(readFileSync("Tests/AnswerMarkdownTests/markdown-cases.json", "utf8"))
+  for (const { name, markdown, streaming = false, beforeFinish, blocks, visible, documentOnly } of cases) {
+    if (!documentOnly) assert.deepEqual(plain(parseAnswerMarkdown(markdown, { ...options, streaming })), blocks, name)
+    const doc = createAnswerDocument()
+    const stream = createAnswerMarkdownStream({ ...options, streaming: streaming || !!visible })
+    const shown = blocks => blocks[0]?.runs.map(run => run.text).join("") ?? ""
+    let update
+    let i = 0
+    for (const ch of markdown) {
+      doc.append(ch)
+      update = stream.append(ch)
+      if (visible) {
+        assert.equal(shown(answerSnapshotBlocks(doc.snapshot())), visible[i], name + " document @" + i)
+        if (!documentOnly) assert.equal(shown(update.blocks), visible[i], name + " stream @" + i)
+        i++
+      }
+    }
+    if (visible) assert.equal(i, visible.length)
+    if (!documentOnly) assert.deepEqual(plain(update.blocks), blocks, name)
+    if (beforeFinish) assert.deepEqual(plain(answerSnapshotBlocks(doc.snapshot())), beforeFinish, name)
+    if (!streaming) doc.finish()
+    assert.deepEqual(plain(answerSnapshotBlocks(doc.snapshot())), blocks, name)
+    verifyEveryCheckpoint(name, markdown, fixedChunks(markdown, 1), { options })
+    verifyEveryCheckpoint(name, markdown, randomChunks(markdown, random), { options })
+  }
+  const mutable = { ...options }
+  const changed = createAnswerMarkdownStream(mutable)
+  const source = "[x](a(b)c) " + PAD
+  changed.append(source)
+  mutable.extendedMarkdown = false
+  assert.deepEqual(plain(changed.append("a").blocks), plain(parseAnswerMarkdown(source + "a")))
+  changed.append("\n\nnext")
+  mutable.extendedMarkdown = true
+  const edited = source + "a\n\nnew"
+  assert.deepEqual(plain(changed.diff(edited).blocks), plain(parseAnswerMarkdown(edited, mutable)))
+  const open = "[guide](https://example.com/docs_(v2)/intro"
+  const stream = createAnswerMarkdownStream({ ...options, streaming: true })
+  stream.append("[guide]")
+  for (const ch of open.slice(7)) {
+    assert.deepEqual(stream.append(ch).blocks, [{ type: "p", runs: [{ text: "guide" }] }])
+  }
+  for (const text of [
+    `| a |\r\n| --- |\r\n| ${PAD} \`x\\|y\` |\r\n`,
+    `# ${PAD}**[site](a(b)c)**`,
+    `text **[site](${"a".repeat(550)}*b)** more`,
+    `text *[site](${"a".repeat(550)}*b)* more`,
+    `\`[x](\` [guide](${PAD}a(b)\\(c)`,
+    `${PAD}[]([a](b))`,
+    `- ${PAD}*[site](x[y](z))*`,
+    `[guide](${PAD}a(b(c)\\)d)e)`,
+  ]) {
+    verifyEveryCheckpoint("extended open tail", text, fixedChunks(text, 1), { options })
+    verifyEveryCheckpoint("extended open tail", text, randomChunks(text, random), { options })
+  }
+  for (const [text, step] of [
+    ["[".repeat(4096), 1],
+    ["[a](" + "(".repeat(2048) + ")".repeat(2049), 1],
+  ]) {
+    const { doc, stream } = measure(text, step, options)
+    assert.ok(doc < 250_000 && stream < 250_000, `repeated scans: ${doc}, ${stream}`)
+  }
+  for (const escape of ["\\(", "\\)"]) {
+    for (const step of [1, 2]) {
+      const results = [1024, 2048].map(n => measure("[a](" + escape.repeat(n) + ")", step, options))
+      assertLinearCurve(escape, results, { maxTopDoc: 250_000, maxTopStream: 250_000, maxRatio: 1.2 })
+    }
+  }
+}
+
 test("intermediate oracle: open table row with pipes, escaped pipes, backticks, spaces, and newlines", () => {
   const cases = [
     ["table-escaped-pipe", `| a | b |\n| --- | --- |\n| 1 | ${"文".repeat(600)}\\|z |`],
@@ -492,6 +579,7 @@ test("intermediate oracle: open list items, pipe-to-table promotion, and hold ru
 })
 
 test("intermediate oracle: open link destinations, ref links, and cross-chunk inline markers", () => {
+  verifyExtendedMarkdown()
   const cases = [
     ["link-close", `[a](https://${"a".repeat(600)})`],
     ["link-escaped-paren", `[a](https://${"a".repeat(600)}\\))`],

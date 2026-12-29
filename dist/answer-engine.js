@@ -3,9 +3,7 @@ import { parseAnswerChart } from "./answer-chart.js";
 export const isAnswerContextReference = (id) => /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id);
 // ---- Inline text ----
 const isHealSpace = (char) => char !== undefined && /\s/.test(char);
-// Inspect one whole scalar before `at` (never a lone low surrogate). Marks and emoji continuations
-// belong to the previous word. The class is anchored at the start: some V8 versions misjudge an
-// astral character in `[class]$` with the `u` flag.
+// Avoid a trailing $ on astral characters in V8.
 function isHealWord(text, at) {
     if (at === 0)
         return false;
@@ -27,8 +25,7 @@ function escapedDelimiter(text, at) {
 }
 function healOpener(tail) {
     let code = -1;
-    let bold = -1;
-    let italic = -1;
+    let style;
     for (let i = 0; i < tail.length; i++) {
         const char = tail[i];
         if ((char !== "*" && char !== "`") || escapedDelimiter(tail, i))
@@ -37,37 +34,75 @@ function healOpener(tail) {
             code = code === -1 ? i : -1;
             continue;
         }
-        if (bold === -1 && tail[i + 1] === "*" && !isHealSpace(tail[i + 2]))
-            bold = i;
+        if (style)
+            continue;
         const next = tail[i + 1];
-        if (italic === -1 && !isHealWord(tail, i) && next !== "*" && !isHealSpace(next))
-            italic = i;
+        if (next === "*") {
+            if (!isHealSpace(tail[i + 2]))
+                style = { at: i, kind: "bold" };
+        }
+        else if (!isHealSpace(next) && !isHealWord(tail, i))
+            style = { at: i, kind: "italic" };
     }
-    const found = [
-        { at: code, kind: "code" },
-        { at: bold, kind: "bold" },
-        { at: italic, kind: "italic" },
-    ].filter((opener) => opener.at !== -1);
-    if (!found.length)
-        return null;
-    return found.reduce((first, opener) => (opener.at < first.at ? opener : first));
+    return code >= 0 && (!style || code < style.at) ? { at: code, kind: "code" } : style;
 }
-// A pending destination can itself contain arbitrary '[' and '](' pairs. Find
-// the earliest possible opener without retrying the suffix at every bracket.
-function pendingLink(text) {
+// Preserve escapes in the href. Carry unmatched parentheses across pieces.
+function destination(text, start, extended, depth = 0, pairs) {
+    const opens = [];
+    for (let i = start; i < text.length; i++) {
+        if (text[i] === "\\")
+            i++;
+        else if (extended && text[i] === "(") {
+            if (pairs)
+                opens.push(i);
+            depth++;
+        }
+        else if (text[i] === ")") {
+            if (!depth)
+                return { end: i, depth };
+            if (pairs)
+                pairs.set(opens.pop(), i);
+            depth--;
+        }
+    }
+    return { end: text.length, depth };
+}
+function linkRun(label, href) {
+    const ref = href.startsWith("ref:") ? href.slice(4).trim() : "";
+    return ref ? { text: label, ref } : { text: label, link: true, href };
+}
+// Skip complete destinations.
+function pendingLink(text, extended, protectedSpans) {
     let start = -1;
+    let span = 0;
     let lastClose = text.lastIndexOf(")");
     while (lastClose > 0 && escapedDelimiter(text, lastClose))
         lastClose = text.lastIndexOf(")", lastClose - 1);
     for (let i = text.indexOf("["); i >= 0 && i < text.length; i++) {
         const ch = text.charCodeAt(i);
-        if ((ch === 91 || ch === 93) && escapedDelimiter(text, i))
+        if (ch !== 91 && ch !== 93 || escapedDelimiter(text, i))
             continue;
+        if (protectedSpans) {
+            while (span < protectedSpans.length && protectedSpans[span].end <= i)
+                span++;
+            if (span < protectedSpans.length && protectedSpans[span].start < i)
+                continue;
+        }
         if (ch === 91)
             start = i;
         if (ch === 93 && start >= 0) {
-            if (i === text.length - 1 || (i > lastClose && text[i + 1] === "("))
+            if (i === text.length - 1)
                 return { start, end: i };
+            if (text[i + 1] === "(" && (!extended || i > start + 1)) {
+                if (i > lastClose)
+                    return { start, end: i };
+                if (extended) {
+                    const close = destination(text, i + 2, true).end;
+                    if (close === text.length)
+                        return { start, end: i };
+                    i = close;
+                }
+            }
             start = -1;
         }
     }
@@ -80,34 +115,57 @@ function oddBackticks(text, start = 0) {
         odd = !odd;
     return odd;
 }
-/** Formula runs. They look like ordinary runs in the output, but they never merge with a neighbour. */
+// Formula runs never merge.
 const formulas = new WeakSet();
 const isPlain = (run) => !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run);
-// `$$`, `\)` or `\]` at or after `start`, not escaped, or -1.
 function formulaEnd(text, closer, start) {
     let i = text.indexOf(closer, start);
     while (i >= 0 && escapedDelimiter(text, i))
         i = text.indexOf(closer, i + 1);
     return i;
 }
-// Match the first complete span, without nesting. In particular, each '[' in
-// a run of failed link openers shares the same next ']' and ')' search.
-function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, decided) {
+function scanInline(text, g, runs, options = {}) {
+    const { protectedSpans, stopAtFormula, decided, links } = options;
     let last = 0;
+    let next = 0;
+    // Preserve complete links when a wider span competes for the same text.
+    const keep = [];
+    if (g.extended && text.includes("](") && text.indexOf("[") !== text.lastIndexOf("[")) {
+        scanInline(text, { ...g, extended: false }, undefined, { links: keep });
+    }
     let italicAt = -1;
     let bracket = -1;
     let paren = -1;
+    let pairs;
+    function linkEnd(at) {
+        if (bracket < at) {
+            bracket = nextDelimiter(text, "]", at + 1);
+            if (bracket < 0)
+                bracket = text.length;
+        }
+        if (bracket + 1 >= text.length)
+            return text.length;
+        if (bracket === at + 1 || text[bracket + 1] !== "(")
+            return -1;
+        if (paren < bracket + 2) {
+            if (g.extended && text.includes("](", bracket + 2))
+                pairs ??= new Map();
+            paren = destination(text, bracket + 2, g.extended, 0, pairs).end;
+        }
+        const close = pairs?.get(bracket + 1) ?? paren;
+        return close === bracket + 2 && close < text.length ? -1 : close;
+    }
     let healFrom = -1;
     const missing = [false, false, false];
     for (let i = 0; i < text.length; i++) {
         const ch = text.charCodeAt(i);
-        if (ch !== 96 && ch !== 91 && ch !== 42 && !(math && (ch === 36 || ch === 92)))
+        if (ch !== 96 && ch !== 91 && ch !== 42 && !(g.document && (ch === 36 || ch === 92)))
             continue;
         if (escapedDelimiter(text, i))
             continue;
         let end = -1;
         let width = 1;
-        // Later text can complete the opener / nothing can, but healing reads it.
+        let link = -1;
         let open = false;
         let heals = false;
         let formula = false;
@@ -119,35 +177,28 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
                 end = -1;
                 heals = true;
             }
-            else if (i < pendingAt && end >= pendingAt)
-                return { last, italicAt, inCode: true, formulaAt: -1 };
         }
         else if (ch === 91) {
-            if (bracket < i) {
-                bracket = nextDelimiter(text, "]", i + 1);
-                if (bracket < 0)
-                    bracket = text.length;
-            }
-            if (bracket + 1 >= text.length)
+            end = linkEnd(i);
+            if (end === text.length) {
                 open = true;
-            else if (text.charCodeAt(bracket + 1) === 40) {
-                if (paren < bracket + 2) {
-                    paren = nextDelimiter(text, ")", bracket + 2);
-                    if (paren < 0)
-                        paren = text.length;
-                }
-                if (bracket > i + 1) {
-                    if (paren === text.length)
-                        open = true;
-                    else if (paren > bracket + 2)
-                        end = paren;
-                }
+                end = -1;
             }
         }
         else if (ch === 42) {
-            if (text.charCodeAt(i + 1) === 42) {
+            if (text[i + 1] === "*")
                 width = 2;
-                end = nextDelimiter(text, "*", i + 2);
+            const body = i + width;
+            if (g.extended && text[body] === "[")
+                link = linkEnd(body);
+            const from = link >= 0 && link < text.length ? link + 1 : body;
+            // The default scan for preserved links can close this style earlier.
+            if (decided && from > body && text.slice(body, from).includes("*")) {
+                decided.open = i;
+                break;
+            }
+            if (width === 2) {
+                end = nextDelimiter(text, "*", from);
                 if (end < 0 || (end > i + 2 && end + 1 === text.length)) {
                     end = -1;
                     open = true;
@@ -160,7 +211,7 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
             else if (i + 1 === text.length)
                 open = true;
             else if (!/\s/.test(text[i + 1])) {
-                end = nextDelimiter(text, "*", i + 1);
+                end = nextDelimiter(text, "*", from);
                 if (end < 0)
                     open = true;
             }
@@ -182,20 +233,21 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
                 if (end < 0) {
                     missing[kind] = true;
                     if (stopAtFormula)
-                        return { last, italicAt, inCode: false, formulaAt: i };
+                        return { last, italicAt, formulaAt: i };
                     open = true;
                 }
                 else if (end === i + 2)
                     end = -1;
-                else if (i < pendingAt && end + 1 >= pendingAt)
-                    return { last, italicAt, inCode: true, formulaAt: -1 };
             }
         }
+        while (keep[next] <= i)
+            next++;
+        if (keep[next] < end && !(keep[next] === i + width && link === end - 1))
+            end = -1;
         if (end < 0) {
             if (decided) {
                 if (open) {
-                    // Healing only touches the tail after the last complete span. Look for such a span past this
-                    // opener without cutting between them. A closer later on will undo the provisional span.
+                    // Rewind on a possible closer.
                     const guard = ch === 91 ? "]" : ch === 96 || ch === 42 ? text[i] : "";
                     if (!decided.guard || last || !guard || (!decided.guard.has(guard) && text.includes(guard, ch === 91 ? 0 : i + width))) {
                         decided.open = i;
@@ -203,7 +255,7 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
                     }
                     decided.guard.add(guard);
                 }
-                // Healing looks at the two units before the opener too, even on a speculative read.
+                // Keep the preceding scalar for healing.
                 if ((heals || open) && healFrom < 0)
                     healFrom = Math.max(last, i - 2);
                 if (open)
@@ -211,14 +263,19 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
             }
             continue;
         }
+        if (links && ch === 91 && nextDelimiter(text.slice(bracket + 2, end), "(", 0) < 0)
+            links.push(i);
+        if (protectedSpans && (ch === 96 || formula))
+            protectedSpans.push({ start: i, end: end + width });
         if (runs) {
             if (i > last)
                 runs.push({ text: text.slice(last, i) });
-            if (ch === 91) {
-                const label = text.slice(i + 1, bracket);
-                const href = text.slice(bracket + 2, end);
-                const ref = href.startsWith("ref:") ? href.slice(4).trim() : "";
-                runs.push(ref ? { text: label, ref } : { text: label, link: true, href });
+            if (ch === 91 || link === end - 1) {
+                const start = ch === 91 ? i : i + width;
+                const run = linkRun(text.slice(start + 1, bracket), text.slice(bracket + 2, ch === 91 ? end : link));
+                if (ch === 42)
+                    run[width === 2 ? "bold" : "italic"] = true;
+                runs.push(run);
             }
             else if (formula) {
                 const run = { text: text.slice(i, end + 2) };
@@ -226,13 +283,7 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
                 runs.push(run);
             }
             else {
-                const body = text.slice(i + width, end);
-                if (ch === 96)
-                    runs.push({ text: body, code: true });
-                else if (width === 2)
-                    runs.push({ text: body, bold: true });
-                else
-                    runs.push({ text: body, italic: true });
+                runs.push({ text: text.slice(i + width, end), [ch === 96 ? "code" : width === 2 ? "bold" : "italic"]: true });
             }
         }
         if (decided) {
@@ -247,28 +298,28 @@ function scanInline(text, math, runs, pendingAt = -1, stopAtFormula = false, dec
     }
     if (decided && healFrom >= 0)
         decided.healed.push({ start: healFrom, end: Infinity });
-    return { last, italicAt, inCode: false, formulaAt: -1 };
+    return { last, italicAt, formulaAt: -1 };
 }
-function beforePendingDestination(text, math) {
+function beforePendingDestination(text, g) {
     if (!text.includes("]("))
         return text;
-    const pending = pendingLink(text);
+    const spans = [];
+    if (text.includes("`") || (g.document && /[$\\]/.test(text)))
+        scanInline(text, g, undefined, { protectedSpans: spans });
+    const pending = pendingLink(text, g.extended, g.extended && spans.length ? spans : undefined);
     if (!pending || text[pending.end + 1] !== "(")
         return text;
+    if (!g.extended && spans.some(s => s.start < pending.start && pending.start < s.end))
+        return text;
     const prefix = text.slice(0, pending.start);
-    if (math || prefix.includes("`")) {
-        if (scanInline(text, math, undefined, pending.start).inCode)
-            return text;
-        if (oddBackticks(prefix, scanInline(prefix, math).last))
-            return text;
-    }
+    if (prefix.includes("`") && oddBackticks(prefix, scanInline(prefix, g).last))
+        return text;
     return text.slice(0, pending.end + 1);
 }
-/** The text without the `[` of a label that is still open, and without a destination after it. */
-function pendingLabel(tail, end) {
+function pendingLabel(tail, g, end) {
     if (!tail.includes("[") || oddBackticks(tail))
         return tail;
-    const pending = pendingLink(tail);
+    const pending = pendingLink(tail, g.extended);
     if (!pending)
         return tail;
     if (end && pending.end < tail.length)
@@ -277,12 +328,12 @@ function pendingLabel(tail, end) {
 }
 const MARKER = /[`*\[]/;
 const MATH_MARKER = /[`*\[$\\]/;
-function parseInlineRuns(source, streaming, math, hasPrefix = false, end) {
-    if (!(math ? MATH_MARKER : MARKER).test(source))
+function parseInlineRuns(source, streaming, g, hasPrefix = false, end) {
+    if (!(g.document ? MATH_MARKER : MARKER).test(source))
         return [{ text: source }];
     const runs = [];
     if (!streaming) {
-        const { last } = scanInline(source, math, runs);
+        const { last } = scanInline(source, g, runs);
         if (last < source.length) {
             runs.push({ text: source.slice(last) });
             if (end)
@@ -290,15 +341,16 @@ function parseInlineRuns(source, streaming, math, hasPrefix = false, end) {
         }
         return runs.length || hasPrefix ? runs : [{ text: source }];
     }
-    // An open formula hides every marker after it: the rest is one raw run.
-    const formulaAt = math ? scanInline(source, true, undefined, -1, true).formulaAt : -1;
-    const visible = formulaAt < 0 ? source : source.slice(0, formulaAt);
-    const text = beforePendingDestination(visible, math);
+    // Open formulas stay raw.
+    const visible = beforePendingDestination(source, g);
+    const formulaAt = g.document ? scanInline(visible, g, undefined, { stopAtFormula: true }).formulaAt : -1;
+    const text = formulaAt < 0 ? visible : visible.slice(0, formulaAt);
     const last = { endsOpen: text.length === source.length };
-    healInline(text, math, runs, formulaAt < 0, last);
+    healInline(text, g, runs, formulaAt < 0, last);
     if (end) {
         end.endsOpen = formulaAt >= 0 || last.endsOpen;
-        end.hidden = formulaAt < 0 && text.length < source.length;
+        if (formulaAt < 0 && text.length < source.length)
+            end.depth = destination(source, text.length + 1, g.extended).depth;
     }
     if (formulaAt >= 0) {
         const raw = { text: source.slice(formulaAt) };
@@ -307,39 +359,40 @@ function parseInlineRuns(source, streaming, math, hasPrefix = false, end) {
     }
     return runs.length || hasPrefix ? runs : [{ text: "" }];
 }
-// Read text that is still arriving: an opener without its closer already has its style.
-// Clears `end.endsOpen` when the last run does not reach the end of the text, or has a closer there.
-// `isEnd`: nothing follows, so `**bold*` waits for its last star. A formula after it already says that no star comes.
-function healInline(text, math, runs, isEnd, end) {
-    const { last, italicAt } = scanInline(text, math, runs);
-    if (isEnd &&
-        last === text.length &&
-        italicAt > 0 &&
-        text[italicAt - 1] === "*" &&
-        !escapedDelimiter(text, italicAt - 1) &&
-        !escapedDelimiter(text, last - 1)) {
-        const before = runs.at(-2);
-        if (before && isPlain(before) && before.text.endsWith("*")) {
-            const span = runs.pop();
-            before.text = before.text.slice(0, -1);
-            if (!before.text)
-                runs.pop();
-            runs.push({ text: span.text, bold: true });
-        }
-    }
+// At the end, `**bold*` can still become bold.
+function healInline(text, g, runs, isEnd, end) {
+    const { last, italicAt } = scanInline(text, g, runs);
     if (last === text.length) {
         end.endsOpen = false;
+        const before = runs.at(-2);
+        if (!isEnd || !before || !isPlain(before) || !before.text.endsWith("*"))
+            return;
+        const span = runs.at(-1);
+        if (italicAt > 0 && !escapedDelimiter(text, italicAt - 1)) {
+            delete span.italic;
+            span.bold = true;
+            before.text = before.text.slice(0, -1);
+        }
+        else if (g.extended && (span.link || span.ref) && !span.bold && !span.italic) {
+            const opener = healOpener(before.text);
+            if (opener && opener.kind !== "code" && opener.at + (opener.kind === "bold" ? 2 : 1) === before.text.length) {
+                span[opener.kind] = true;
+                before.text = before.text.slice(0, opener.at);
+            }
+        }
+        if (!before.text)
+            runs.splice(-2, 1);
         return;
     }
     const tail = text.slice(last);
     const opener = healOpener(tail);
     if (!opener) {
-        runs.push({ text: pendingLabel(tail, end) });
+        runs.push({ text: pendingLabel(tail, g, end) });
         return;
     }
     const prefix = tail.slice(0, opener.at);
     if (prefix)
-        runs.push({ text: pendingLabel(prefix) });
+        runs.push({ text: pendingLabel(prefix, g) });
     if (opener.kind === "code") {
         const body = tail.slice(opener.at + 1);
         if (body)
@@ -359,9 +412,7 @@ function healInline(text, math, runs, isEnd, end) {
         end.endsOpen = false;
         return;
     }
-    runs.push(opener.kind === "bold"
-        ? { text: pendingLabel(body, end), bold: true }
-        : { text: pendingLabel(body, end), italic: true });
+    runs.push({ text: pendingLabel(body, g, end), [opener.kind]: true });
 }
 // ---- Lines ----
 const BREAK = /[\r\u2028\u2029]/;
@@ -377,22 +428,30 @@ function isWholeBold(line) {
     const bold = line.startsWith("**") ? WHOLE_BOLD.exec(line) : null;
     return !!bold && !escapedDelimiter(line, 2 + bold[1].length);
 }
-function asHeading(line, streaming, math, bold = true) {
+function asHeading(line, streaming, g, bold = true) {
     const level = atxLevel(line);
     if (level) {
         return {
             type: "heading",
             level: level,
-            runs: parseInlineRuns(line.slice(level).trimStart(), streaming, math),
+            runs: parseInlineRuns(line.slice(level).trimStart(), streaming, g),
         };
     }
     if (bold && isWholeBold(line)) {
-        const [, text, colon] = WHOLE_BOLD.exec(line);
-        return { type: "heading", level: 3, runs: [{ text: text + colon, bold: true }] };
+        const colon = line.endsWith(":");
+        const runs = parseInlineRuns(colon ? line.slice(0, -1) : line, false, g);
+        if (colon && !runs[0].link && !runs[0].ref)
+            runs[0].text += ":";
+        else if (colon)
+            runs.push({ text: ":" });
+        return { type: "heading", level: 3, runs };
     }
     return null;
 }
 const TABLE_SEP_RE = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/;
+const SINGLE_SEP = /^\|\s*:?-{2,}:?\s*\|$/;
+const singleHeader = (line) => line[0] === "|" && line.length > 1 && nextDelimiter(line, "|", 1) === line.length - 1;
+const tableStart = (line, sep, g) => TABLE_SEP_RE.test(sep) || (g.extended && SINGLE_SEP.test(sep) && singleHeader(line));
 const DIVIDER_RE = /^ {0,3}([-*_])( *\1){2,}$/;
 const QUOTE_RE = /^>\s?(.*)$/;
 function isDivider(line) {
@@ -401,7 +460,6 @@ function isDivider(line) {
 }
 const NUMBER = /^\d+[.)]\s+/;
 const BULLET = /^[-*•]\s+/;
-/** The marker of a list item with its white space, or null. */
 function itemMarker(line) {
     const first = line.charCodeAt(0);
     const marker = first >= 48 && first <= 57 ? NUMBER.exec(line)
@@ -435,7 +493,7 @@ function closesFence(raw, width, legacy) {
 }
 const closesFormula = (line) => line === "$$" || line === "\\]";
 const opensFormula = (line) => line === "$$" || line === "\\[";
-/** Does this trimmed line start a block of its own, whatever the paragraph before it says? Tables need the next line. */
+// Tables need one more line.
 function startsBlock(line, complete, g) {
     switch (line.charCodeAt(0)) {
         case 96: return fenceWidth(line, g.legacyFences) > 0;
@@ -450,7 +508,7 @@ function startsBlock(line, complete, g) {
         default: return isDivider(line) || itemMarker(line) !== null;
     }
 }
-/** Can more text on this unfinished line still change what `startsBlock` says? A false "yes" only costs time. */
+// Could more text change startsBlock?
 function isUndecided(line, afterPipe, g) {
     if (afterPipe && /^[|:\-\s]*$/.test(line))
         return true;
@@ -467,7 +525,6 @@ function isUndecided(line, afterPipe, g) {
         default: return /^([-*])(?: *\1)*$/.test(line) || /^[-*•](?:\s|$)/.test(line) || /^\d+(?:$|[.)](?:\s|$))/.test(line);
     }
 }
-/** More text can still turn the last line into something else, so some rules wait for its newline. */
 const provisional = (g) => g.document && g.streaming;
 /** Columns of white space before the text. A tab goes to the next multiple of 4. */
 function indentOf(raw) {
@@ -481,21 +538,27 @@ function markOf(raw, marker) {
     const indent = indentOf(raw);
     return Object.freeze(digits && digits.length <= 9 ? { indent, number: Number(digits) } : { indent });
 }
-// Callers supply a trimmed line. Materialize runs directly, not a second
-// temporary array of cells. Even a single pipe denotes one empty cell.
-function parseTableRow(line, streaming, math) {
-    const row = [];
-    let start = line[0] === "|" ? 1 : 0;
-    const end = line.length - (line.endsWith("|") ? 1 : 0);
+// Escaped pipes work inside code too.
+function splitCells(line, g) {
+    if (!g.extended || !line.includes("\\|"))
+        return line.split("|");
+    const cells = [];
+    let start = 0;
     for (;;) {
-        const next = line.indexOf("|", start);
-        if (next < 0 || next >= end) {
-            row.push(parseInlineRuns(line.slice(start, end).trim(), streaming, math));
-            return row;
-        }
-        row.push(parseInlineRuns(line.slice(start, next).trim(), false, math));
+        const next = nextDelimiter(line, "|", start);
+        cells.push(line.slice(start, next < 0 ? line.length : next).replaceAll("\\|", "|"));
+        if (next < 0)
+            return cells;
         start = next + 1;
     }
+}
+function parseTableRow(line, streaming, g) {
+    const cells = splitCells(line.replace(/^\|/, ""), g);
+    if (cells.length > 1 && !cells.at(-1)) {
+        cells.pop();
+        streaming = false;
+    }
+    return cells.map((cell, i) => parseInlineRuns(cell.trim(), streaming && i === cells.length - 1, g));
 }
 // ---- Structured fences ----
 const withoutBullet = (line) => line.replace(/^[-*•]\s+/, "").trim();
@@ -907,7 +970,6 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             knownAt = text.indexOf("\n", knownAt) + 1;
         return offset + knownAt;
     };
-    const math = g.document;
     const lastLine = lines.length - 1;
     const tailLine = g.streaming ? lines.length - (lines[lastLine].trim() ? 1 : 2) : -1;
     const { blocks, facts } = out;
@@ -931,9 +993,9 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
         const start = i - paragraph.length;
         const joined = paragraph.length === 1 ? paragraph[0] : paragraph.join(" ");
         paragraph = [];
-        // The next character can end a bold line or go on with it, so it is no heading before its newline.
+        // A provisional bold heading waits for its newline.
         const bold = !(provisional(g) && i > lastLine);
-        emit(asHeading(joined, streaming, math, bold) ?? { type: "p", runs: parseInlineRuns(joined, streaming, math) }, start, i - 1);
+        emit(asHeading(joined, streaming, g, bold) ?? { type: "p", runs: parseInlineRuns(joined, streaming, g) }, start, i - 1);
     };
     const flushList = (streaming = false) => {
         if (!list)
@@ -944,7 +1006,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
         emit({
             type: "list",
             ordered: ordered || undefined,
-            items: items.map((item, index) => parseInlineRuns(item, streaming && index === last, math)),
+            items: items.map((item, index) => parseInlineRuns(item, streaming && index === last, g)),
         }, i - items.length, i - 1, g.document ? { marks: ownList(marks) } : undefined);
     };
     const flushBlock = (streaming = false) => {
@@ -980,9 +1042,8 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
                 return out;
             continue;
         }
-        if (line.includes("|") && complete && TABLE_SEP_RE.test(lines[i + 1].trim())) {
-            // A separator that is still open can turn back into text. The line above it would then join the paragraph
-            // or the list before it.
+        if (line.includes("|") && complete && tableStart(line, lines[i + 1].trim(), g)) {
+            // An open separator can still return its header to the preceding block.
             const marker = list && itemMarker(line);
             const joins = paragraph.length ? !startsBlock(line, true, g) : marker && isOrdered(marker) === list.ordered;
             const decided = i + 1 < lastLine || !joins;
@@ -990,12 +1051,12 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             if (decided && settle(i, false))
                 return out;
             const start = i;
-            const header = parseTableRow(line, false, math);
+            const header = parseTableRow(line, false, g);
             i += 2; // skip header + separator; collect body rows below
             const rows = [];
             while (i < lines.length && lines[i].includes("|")) {
                 const row = lines[i].trim();
-                rows.push(parseTableRow(row, i === tailLine && !row.endsWith("|"), math));
+                rows.push(parseTableRow(row, i === tailLine, g));
                 i++;
             }
             i--; // step back so the for-loop's i++ lands on the next unread line
@@ -1033,7 +1094,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             }
             emit({
                 type: "quote",
-                runs: parseInlineRuns(quoteLines.join(" ").trim(), i === tailLine, math),
+                runs: parseInlineRuns(quoteLines.join(" ").trim(), i === tailLine, g),
             }, start, i);
             continue;
         }
@@ -1053,7 +1114,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             continue;
         }
         flushList();
-        const heading = asHeading(line, false, math, complete || !provisional(g));
+        const heading = asHeading(line, g.extended && !complete && g.streaming, g, complete || !provisional(g));
         if (heading) {
             flushParagraph();
             if (complete && settle(i, false))
@@ -1282,11 +1343,11 @@ export function sameMarks(a, b) {
     return i;
 }
 const newInline = () => ({ runs: [], count: 0, plain: newText(), source: newText() });
-// Places where a cut would hide a bracket that a pending label or destination still needs: [start, end).
-function openBrackets(text, out) {
+// Never cut inside a possible link.
+function openBrackets(text, out, extended) {
     let from = -1;
     let open = -1;
-    let destination = false;
+    let inDestination = false;
     for (let i = text.indexOf("["); i >= 0 && i < text.length; i++) {
         const ch = text.charCodeAt(i);
         if ((ch !== 91 && ch !== 93 && ch !== 41) || escapedDelimiter(text, i))
@@ -1299,16 +1360,25 @@ function openBrackets(text, out) {
         else if (ch === 93) {
             if (open < 0 || i + 1 === text.length)
                 continue;
+            // The first opener can use a second '[' as its label.
+            const hasLabel = i > from + 1;
             open = -1;
-            if (text.charCodeAt(i + 1) === 40)
-                destination = true;
-            if (destination)
+            if (text.charCodeAt(i + 1) === 40 && (!extended || hasLabel)) {
+                if (extended) {
+                    i = destination(text, i + 2, true).end;
+                    if (i === text.length)
+                        break;
+                }
+                else
+                    inDestination = true;
+            }
+            if (inDestination)
                 continue;
             out.push({ start: from, end: i + 1 });
             from = -1;
         }
-        else if (destination) {
-            destination = false;
+        else if (inDestination) {
+            inDestination = false;
             out.push({ start: from, end: i + 1 });
             from = open;
         }
@@ -1316,20 +1386,26 @@ function openBrackets(text, out) {
     if (from >= 0)
         out.push({ start: from, end: Infinity });
 }
-/**
- * How much of `source` is final: `count` runs that end at `last`, and ordinary text up to `end`. The full parse is
- * the judge: reading the rest alone must give what the whole text gives. Two units stay back, because a marker
- * looks at the scalar before it, and a run of backslashes is never cut. A guard makes this cut provisional.
- */
-function decideInline(source, math, runs, speculate) {
+// Keep the preceding scalar and trailing escapes.
+function decideInline(source, g, runs, speculate) {
     const decided = { spans: [], open: source.length, healed: [], guard: speculate && source.length >= 64 ? new Set() : undefined };
-    scanInline(source, math, runs, -1, false, decided);
+    const protectedSpans = g.extended && source.includes("[") ? [] : undefined;
+    scanInline(source, g, runs, { decided, protectedSpans });
     const { spans, healed: blocked, guard } = decided;
     if (!guard?.has("]") && source.includes("["))
-        openBrackets(source, blocked);
-    const opener = math ? source.slice(decided.open, decided.open + 2) : "";
+        openBrackets(source, blocked, g.extended);
+    // A bracket inside code or math does not close a label for beforePendingDestination.
+    if (protectedSpans?.length) {
+        const pending = pendingLink(source, true, protectedSpans);
+        if (pending)
+            blocked.push({ start: pending.start, end: Infinity });
+    }
+    const opener = g.document ? source.slice(decided.open, decided.open + 2) : "";
     const closer = opener === "$$" ? "$$" : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined;
     let spanLimit = decided.open;
+    // Leave final links for healing.
+    if (g.extended && guard?.has("*") && source.endsWith(")"))
+        spanLimit = Math.min(spanLimit, source.length - 1);
     let textLimit = decided.open - 2;
     let n = spans.length;
     for (;;) {
@@ -1353,16 +1429,17 @@ function decideInline(source, math, runs, speculate) {
             count += spans[i].start > at ? 2 : 1;
             at = spans[i].end;
         }
-        return { count, last, end, guard, closer: guard?.size && !count ? undefined : closer };
+        // Closing a destination can expose a style marker before the open formula.
+        return { count, last, end, guard, closer: (guard?.size && !count) || (closer && source.includes("](")) ? undefined : closer };
     }
 }
-// Detach on rewind: older snapshots can still read the longer list.
+// Keep previous snapshots intact.
 function rewind(state) {
     const { back, runs } = state;
     return back ? { ...back, runs: runs.slice(0, back.count) } : state;
 }
-/** Add text to an open inline sequence. `again` counts the older units read, including any rewind. */
-function growInline(state, add, math, streaming) {
+// `again` counts reread units.
+function growInline(state, add, g, streaming) {
     if (state.back && (streaming === undefined || state.back.guard.some(char => add.includes(char))))
         state = rewind(state);
     let back = state.back;
@@ -1370,27 +1447,35 @@ function growInline(state, add, math, streaming) {
     const open = state.open && { ...state.open, text: settled(state.open.text) };
     const again = state.source.length;
     const reuse = open && open.streaming === streaming;
-    const hidden = state.hidden && streaming;
-    // An empty append can switch streaming mode. Only retain a view valid in that mode.
+    const hidden = streaming ? state.hidden : undefined;
+    // An empty append can switch modes.
     if (!add)
-        return { inline: { ...state, plain, open: reuse ? open : undefined, hidden: hidden ? state.hidden : undefined }, again: reuse || hidden ? 0 : again };
+        return { inline: { ...state, plain, open: reuse ? open : undefined, hidden }, again: reuse || hidden ? 0 : again };
     if (back)
         back = { ...back, source: grow(back.source, add, false) };
     const { small, head } = state.source;
-    if (hidden && !/[`*)\\$]/.test(add) && !(math && (small || head).endsWith("\\"))) {
-        return { inline: { ...state, plain, back, source: grow(state.source, add, false) }, again: 0 };
+    if (hidden) {
+        const part = hidden.slash ? "\\" + add : add;
+        if (!/[`*$]|\\(?![()]|$)/.test(part)) {
+            const { end, depth } = destination(part, 0, g.extended, hidden.depth);
+            if (end === part.length) {
+                const next = { runs: hidden.runs, depth, slash: part.endsWith("\\") };
+                return { inline: { ...state, plain, back, hidden: next, source: grow(state.source, add, false) }, again: 0 };
+            }
+        }
     }
-    // A bare '(' matters only after ']' or '\\'. A healed code run shows '[' literally.
+    // '[' is literal in open code.
     const marker = open?.last.code
-        ? (math ? /[`*\])\\$]/ : /[`*\])\\]/)
-        : (math ? /[`*[\])\\$]/ : /[`*[\])]/);
-    if (reuse && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer) : !marker.test(add))) {
+        ? (g.document ? /[`*\])\\$]/ : /[`*\])\\]/)
+        : (g.document ? /[`*[\])\\$]/ : /[`*[\])]/);
+    if (reuse && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer)
+        : !marker.test(add) || ((small || head).endsWith("[") && /^\[+$/.test(add)))) {
         open.text = grow(open.text, add);
         return { inline: { ...state, plain, back, open, source: grow(state.source, add, false) }, again: 0 };
     }
     const source = textOf(state.source) + add;
     const matched = [];
-    const { count, last, end, closer, guard } = decideInline(source, math, matched, streaming !== undefined);
+    const { count, last, end, closer, guard } = decideInline(source, g, matched, streaming !== undefined);
     const rest = newText(source.slice(end));
     if (!count)
         return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest, closer, back }, again };
@@ -1419,12 +1504,12 @@ function growInline(state, add, math, streaming) {
         closed, again,
     };
 }
-/** The runs after the final ones, as they look now. `extra` is text that a later update can still take back. */
-function viewInline(state, extra, streaming, math, closed) {
+// `extra` is provisional.
+function viewInline(state, extra, streaming, g, closed) {
     const { runs, count, plain, open } = state;
     const leads = closed ? [closed] : [];
     if (state.hidden && streaming && !extra)
-        return { list: runs, size: count, tail: state.hidden.slice() };
+        return { list: runs, size: count, tail: state.hidden.runs.slice() };
     if (open && !extra && open.streaming === streaming) {
         if (open.lead)
             leads.push(open.lead);
@@ -1434,7 +1519,7 @@ function viewInline(state, extra, streaming, math, closed) {
     const source = textOf(state.source) + extra;
     const hasPrefix = count > 0 || plain.length > 0;
     const end = { endsOpen: false };
-    const tail = source || !hasPrefix ? parseInlineRuns(source, streaming, math, hasPrefix, end) : [];
+    const tail = source || !hasPrefix ? parseInlineRuns(source, streaming, g, hasPrefix, end) : [];
     let lead;
     if (plain.length) {
         const first = tail[0];
@@ -1445,12 +1530,11 @@ function viewInline(state, extra, streaming, math, closed) {
         else
             tail.unshift({ text: textOf(plain) });
     }
-    // Without this, text after an opener that never closes would be scanned again for each update.
-    if (!extra && end.hidden)
-        state.hidden = tail;
+    if (!extra && end.depth !== undefined)
+        state.hidden = { runs: tail, depth: end.depth, slash: escapedDelimiter(source, source.length) };
     const last = tail[tail.length - 1];
     if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) ||
-        !/[`*[\])\\$]$/.test(source) || (last.code && source.endsWith("[")))) {
+        !/[`*[\])\\$]$/.test(source) || source.endsWith("[[") || (last.code && source.endsWith("[")))) {
         state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
             lead: tail.length > 1 && lead ? settledLead(lead) : undefined };
         leads.push(leadOf(count + tail.length - 1, state.open.text, ""));
@@ -1524,23 +1608,21 @@ function emitBlock({ g, facts, blocks }, block, at, end, endLine, more) {
         facts.push({ start: at.at, indent: at.indent, dropped: 0, ...more });
     blocks.push(block);
 }
-// One table or list. The last complete row or item is read again with the new text: a table can still start on it.
+// The last item can still become a table header.
 function extendRows(cache, input, update) {
     const { g, blocks } = update;
     const { kind, next: base } = cache;
-    const math = g.document;
     const table = kind === "table";
     const resume = cache.row && !update.final && !input.includes("\n") && (table || !BREAK.test(cache.row.gap + input)) ? cache.row : undefined;
     const text = (resume ? resume.gap : cache.pending) + input;
     const values = [];
     const marks = [];
-    // Source of the last row or item, and where its line starts.
     let source;
     let from = 0;
     let at = 0;
     let end = cache.end;
     let committed = cache.end;
-    const read = (heal) => values.push(kind === "table" ? parseTableRow(source, heal, math) : parseInlineRuns(source, heal, math));
+    const read = (heal) => values.push(kind === "table" ? parseTableRow(source, heal, g) : parseInlineRuns(source, heal, g));
     if (resume) {
         if (resume.mark)
             marks.push(resume.mark);
@@ -1560,12 +1642,12 @@ function extendRows(cache, input, update) {
             if (marker) {
                 if (isOrdered(marker) !== cache.ordered)
                     break;
-                if (pipe && newline >= 0 && TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) {
+                if (pipe && newline >= 0 && tableStart(line, lineAt(text, newline + 1).trim(), g)) {
                     // While the separator is open, this can still be an item.
                     update.quiet = text.indexOf("\n", newline + 1) < 0;
                     break;
                 }
-                if (math)
+                if (g.document)
                     marks.push(markOf(raw, marker));
             }
             else if (kind === "list" || !pipe)
@@ -1587,34 +1669,36 @@ function extendRows(cache, input, update) {
         const cells = resume?.cells.slice() ?? [];
         let inline = resume?.inline;
         const part = resume ? text.trimEnd() : source;
-        const pieces = table ? (resume ? part : part.replace(/^\|/, "")).split("|") : [part];
+        const pieces = table ? splitCells(resume ? part : part.replace(/^\|/, ""), g) : [part];
+        // Defer a possible pipe escape.
+        const escape = table && g.extended && escapedDelimiter(part, part.length) ? "\\" : "";
         let runs = [];
         for (let i = 0; i < pieces.length; i++) {
             const last = i === pieces.length - 1;
             const add = inline ? pieces[i].trimEnd() : pieces[i].trim();
-            const next = growInline(inline ?? newInline(), add, math, last && g.streaming);
+            const extra = last ? escape : "";
+            const next = growInline(inline ?? newInline(), extra ? add.slice(0, -1) : add, g, extra ? undefined : last && g.streaming);
             update.work += next.again;
-            runs = sharedFrom(viewInline(next.inline, "", last && g.streaming, math), 0);
+            runs = sharedFrom(viewInline(next.inline, extra, last && g.streaming, g), 0);
             if (!last)
                 cells.push(runs);
             inline = last && (inline || add) ? next.inline : undefined;
         }
         values.push(!table ? runs : inline || !cells.length ? [...cells, runs] : cells);
         const raw = resume ? grow(resume.raw, input, false) : newText(text.slice(from));
-        row = { cells, inline, raw, mark: marks.at(-1), gap: inline ? text.slice(text.trimEnd().length) : "" };
+        row = { cells, inline, raw, mark: marks.at(-1), gap: inline ? escape + text.slice(text.trimEnd().length) : "" };
     }
     else if (source !== undefined)
-        read(g.streaming && isTail && !(kind === "table" && source.endsWith("|")));
+        read(g.streaming && isTail);
     const position = blocks.length;
     const total = cache.count + values.length;
     const block = (kind === "table" ? { type: "table", header: cache.header } : { type: "list", ordered: cache.ordered || undefined });
-    const facts = kind === "list" && math ? { indent: 0, marks: ownList(marks) } : undefined;
+    const facts = kind === "list" && g.document ? { indent: 0, marks: ownList(marks) } : undefined;
     emitBlock(update, block, cache, end, cache.line + total + (kind === "table" ? 1 : -1), facts);
     if (!isTail)
         readBlocks(rest, g, update, base + at, cache.line + total + (kind === "table" ? 2 : 0));
     update.quiet = false;
     update.work += text.length;
-    // A boundary after the block ends it.
     const ended = update.finals > position;
     let size = cache.count;
     if (!ended && !update.final && values.length > 1) {
@@ -1623,7 +1707,7 @@ function extendRows(cache, input, update) {
         for (let i = 0; i < values.length - 1; i++) {
             freezeTree(values[i]);
             cache.values.push(values[i]);
-            if (math && kind === "list")
+            if (g.document && kind === "list")
                 cache.marks.push(marks[i]);
         }
         size += values.length - 1;
@@ -1651,7 +1735,7 @@ function extendProse(cache, input, update) {
             return;
         const { before, more } = bold;
         const { inline } = before;
-        // Views can still read the provisional runs, even after the line becomes a heading.
+        // Keep snapshots intact on promotion to a heading.
         cache = inline.count === inline.runs.length ? before : { ...before, inline: { ...inline, runs: inline.runs.slice(0, inline.count) } };
         input = textOf(more) + input;
         bold = undefined;
@@ -1665,7 +1749,6 @@ function extendProse(cache, input, update) {
         return;
     let endLine = cache.line + lines - (inside || !lines ? 0 : 1);
     let add = "";
-    // Text of an unfinished line that can still start another block, and where the paragraph ends without it.
     let extra = "";
     let known;
     let at = 0;
@@ -1697,7 +1780,7 @@ function extendProse(cache, input, update) {
                     ended = "blank";
                 break;
             }
-            if (pipe && TABLE_SEP_RE.test(value))
+            if (pipe && (TABLE_SEP_RE.test(value) || (g.extended && SINGLE_SEP.test(value))))
                 return;
             const quote = kind === "quote" ? QUOTE_RE.exec(value) : null;
             if (kind === "quote" ? !quote : started && startsBlock(value, complete, g)) {
@@ -1751,13 +1834,12 @@ function extendProse(cache, input, update) {
         lines++;
         at = newline + 1;
     }
-    const math = g.document;
-    const streaming = g.streaming && !ended && !cache.level;
-    // finish() must not cache its non-streaming view on the checkpoint used when sync() reopens it.
+    const streaming = g.streaming && !ended && (g.extended || !cache.level);
+    // Preserve the checkpoint for sync() after finish().
     const start = final ? rewind(cache.inline) : cache.inline;
-    const { inline, closed, again } = final ? { inline: { ...start }, again: start.source.length } : growInline(start, add, math, extra ? undefined : streaming);
+    const { inline, closed, again } = final ? { inline: { ...start }, again: start.source.length } : growInline(start, add, g, extra ? undefined : streaming);
     update.work += again + (ended === "blank" || ended === "block" ? at : text.length);
-    const view = viewInline(inline, final ? add + extra : extra, streaming, math, closed);
+    const view = viewInline(inline, final ? add + extra : extra, streaming, g, closed);
     emitBlock(update, shareBlock({ type: kind, ...(cache.level && { level: cache.level }) }, view), cache, end, endLine);
     if (ended === "blank" || ended === "block") {
         const start = ended === "blank" ? text.indexOf("\n", at) + 1 : at;
@@ -2001,10 +2083,10 @@ function extend(cache, input, update) {
 }
 // ---- The hold rule ----
 const HOLD = 1024; // A longer line is shown at once, except a context ID.
-// A line that only starts something: bullet, number, heading marks, backticks, formula, divider, task box, quote or callout.
+// Incomplete block markers.
 const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
 const newHold = (offset) => ({
-    width: 0, context: false, math: false, table: false, pipe: false, header: -1,
+    width: 0, context: false, math: false, table: false, single: false, pipe: false, header: -1,
     line: offset, text: "", long: false, linePipe: false, shown: offset, held: "", half: false,
 });
 function holdLine(hold, raw) {
@@ -2026,14 +2108,14 @@ function holdLine(hold, raw) {
         hold.width = width;
         hold.math = !width;
         hold.context = width > 0 && readFenceInfo(line, width).tag === "context";
-        hold.table = false;
+        hold.table = hold.single = false;
         hold.header = -1;
         return;
     }
     const pipe = line.includes("|");
     if (hold.table && pipe)
         return;
-    if (!hold.table && hold.pipe && TABLE_SEP_RE.test(line)) {
+    if (!hold.table && hold.pipe && (TABLE_SEP_RE.test(line) || (hold.single && SINGLE_SEP.test(line)))) {
         hold.table = true;
         hold.pipe = false;
         hold.header = -1;
@@ -2041,9 +2123,9 @@ function holdLine(hold, raw) {
     }
     hold.table = false;
     hold.pipe = pipe;
+    hold.single = singleHeader(line);
     hold.header = pipe && raw.length <= HOLD && line[0] === "|" ? hold.line : -1;
 }
-// Where the shown text ends, for the unfinished last line `raw`.
 function holdEnd(hold, raw, end) {
     if (hold.context)
         return hold.line;
@@ -2056,7 +2138,7 @@ function holdEnd(hold, raw, end) {
         return /^(?:\$\$?|\\\]?)?$/.test(line) ? hold.line : end;
     if (fenceWidth(line, false))
         return hold.line;
-    // A row can show its first pipe late. Until then it looks like a paragraph after the table.
+    // Wait for the first pipe of a possible row.
     if (hold.table)
         return line.includes("|") ? end : hold.line;
     if (hold.pipe && /^[|:\- \t]*$/.test(line))
@@ -2079,6 +2161,7 @@ function advanceHold(before, input, half) {
         if (hold.long) {
             if (!hold.width && !hold.math && !(hold.table && hold.linePipe)) {
                 hold.table = false;
+                hold.single = false;
                 hold.pipe = hold.linePipe;
                 hold.header = -1;
             }
@@ -2090,7 +2173,7 @@ function advanceHold(before, input, half) {
         hold.text = "";
         hold.long = hold.linePipe = false;
     }
-    // Only a line that starts with one of these can still be a fence, a formula, a separator or a closer.
+    // Long prose cannot become a fence, formula or separator.
     if (!hold.long && hold.text.length > HOLD && /^\s*[^\s`|:\-$\\]/.test(hold.text)) {
         hold.long = true;
         hold.linePipe = hold.text.includes("|");
@@ -2108,7 +2191,7 @@ function advanceHold(before, input, half) {
 const holdAt = (from, text, offset) => offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset), false).hold, offset } : from;
 // Inside a fence, a formula or a table nobody reads `pipe`.
 const sameHold = (a, b) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
-    (a.width > 0 || a.math || a.table || (a.pipe === b.pipe && a.header < 0 === b.header < 0));
+    (a.width > 0 || a.math || a.table || (a.pipe === b.pipe && a.single === b.single && a.header < 0 === b.header < 0));
 export const newState = (g) => ({
     all: newText(), hold: provisional(g) ? newHold(0) : undefined, start: 0, line: 1, region: "", cache: undefined,
     count: 0, v1: { count: 0, end: 0 }, boundaries: { offsets: [], counts: [], withheld: [], size: 0 }, withheld: 0, openWithheld: 0,
@@ -2117,7 +2200,7 @@ export const newState = (g) => ({
 /** A region shorter than this is read again in full. That is as fast, and it needs no checkpoint. */
 const SMALL = 512;
 const position = (text, at, line) => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" });
-/** Make a checkpoint for the block that starts `text`, when it has one of the shapes that can go on for long. `left`: it is a fence that needs one. */
+/** Checkpoint the first open block. */
 function openCache(text, offset, line, update, left = false) {
     const { g } = update;
     // Of the short regions only an open context fence needs one, so that the host sees each ID once.
@@ -2152,11 +2235,11 @@ function openCache(text, offset, line, update, left = false) {
     });
     if (complete && first.includes("|")) {
         const end = text.indexOf("\n", newline + 1);
-        if (TABLE_SEP_RE.test(lineAt(text, newline + 1).trim())) {
+        if (tableStart(first, lineAt(text, newline + 1).trim(), g)) {
             if (end < 0)
                 return;
             update.work += end + 1;
-            const header = parseTableRow(first, false, g.document);
+            const header = parseTableRow(first, false, g);
             freezeTree(header);
             return rows("table", false, header, end + 1);
         }
@@ -2173,8 +2256,7 @@ function openCache(text, offset, line, update, left = false) {
         if (startsBlock(first, complete, g))
             return;
         if (first.startsWith("**")) {
-            // The lines of a paragraph can together be one bold line, which is a heading. That stays open while nothing,
-            // or only a line end, follows the next star.
+            // A joined paragraph can still become a bold heading.
             const start = text.indexOf("**") + 2;
             const star = text.indexOf("*", start);
             if (star < 0 && (complete || first.length > 2))
