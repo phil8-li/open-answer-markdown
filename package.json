@@ -23,7 +23,7 @@
     "./schema/change-v1": "./schema/answer-change.v1.json"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc --removeComments && tsc --emitDeclarationOnly",
     "test": "npm run build && node --test test*.mjs",
     "test:smoke": "node scripts/run-suite.mjs smoke",
     "test:regression": "node scripts/run-suite.mjs regression",

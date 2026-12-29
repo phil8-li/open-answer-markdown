@@ -64,7 +64,7 @@ These limits fail a test when a change passes them. Raise one only for a reason 
 | Budget | Limit | Where |
 | --- | --- | --- |
 | Archive | 60,000 bytes. The README is in it. | `scripts/check-consumer.mjs` |
-| All JavaScript with gzip | 46,000 bytes, including the checkpoints for open rows, headings and inline spans | the same |
+| All JavaScript with gzip | 46,000 bytes. `npm run build` leaves comments out of the JavaScript and keeps them in the type declarations. | the same |
 | Runtime dependencies | 0 | the same |
 | Characters read for ordinary answers, with and without callbacks | fewer than 3 for each character of the text | `test-engine.mjs` |
 | Blocks while text arrives, in the shared cases and 400 generated answers | At most one change of type for a block, no block vanishes | `test-document.mjs` |

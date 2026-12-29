@@ -17,7 +17,6 @@ function mutableCopy(block) {
         Object.defineProperty(copy, "range", { value: { ...block.range } });
     return copy;
 }
-/** Apply ordered patches in place, cloning only changed blocks for mutable consumers. */
 export function applyAnswerBlockPatches(target, patches) {
     for (const patch of patches) {
         const { index, op } = patch;
@@ -33,8 +32,6 @@ export function applyAnswerBlockPatches(target, patches) {
     }
     return target;
 }
-// The final blocks only grow, never mutate; a rewrite switches to a fresh array.
-// Capture its length now, so even a first read many updates later is stable.
 function updateView(final, tail, settledCount, patches) {
     const count = final.length;
     let snapshot;
@@ -53,8 +50,6 @@ export function createAnswerMarkdownStream(options = {}) {
     const initial = grammarOf(options);
     let state = newState(initial);
     let extended = initial.extended;
-    // The engine settles a block as soon as a later one starts. `settledCount` still reports only the
-    // boundaries of 0.1.0: a blank line, a closed fence, a divider, or a heading without a pipe.
     let final = [];
     let tail = [];
     let chunks = 0;
@@ -62,15 +57,11 @@ export function createAnswerMarkdownStream(options = {}) {
     let reparsedChars = 0;
     let updating = false;
     function update(input, delta) {
-        // A host callback must not advance the stream between reading a boundary
-        // and committing patches relative to that boundary.
         if (updating)
             throw new Error("Cannot update the same Markdown stream recursively");
         updating = true;
         try {
-            // Text that only grew is a delta. The comparison is exact.
             const added = delta ? input : continuation(state, input);
-            // Options are read for each update, as in 0.1.0: a host can change its policy between two of them.
             const grammar = grammarOf(options);
             if (grammar.extended !== extended) {
                 return replaceText(delta ? state.all.head + state.all.small + input : input, grammar, true);
@@ -81,8 +72,6 @@ export function createAnswerMarkdownStream(options = {}) {
             updating = false;
         }
     }
-    // Patches for `blocks` at position `start`, against the blocks that were there. New blocks that say the same as
-    // before become the old object. Blocks that only moved keep their own.
     function compare(blocks, old, start, patches, moved = false) {
         for (let i = 0; i < blocks.length; i++) {
             const block = blocks[i];
@@ -122,7 +111,6 @@ export function createAnswerMarkdownStream(options = {}) {
         compare(blocks, old, kept, patches);
         const after = resume < 0 ? [] : final.slice(resume).concat(tail);
         const next = kept + blocks.length;
-        // The blocks after the change moved to other positions, unless the change has as many blocks as before.
         if (resume >= 0 && resume !== next)
             compare(after, old, next, patches, true);
         if (before > next + after.length)

@@ -2,9 +2,7 @@ import { MAX_KIND_DEPTH, chartKind, copyChartKind, escapedDelimiter, formulaClos
 import { validateAnswerBlocks } from "./schema.js";
 import { parseAnswerChart } from "./answer-chart.js";
 export const isAnswerContextReference = (id) => /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id);
-// ---- Inline text ----
 const isHealSpace = (char) => char !== undefined && /\s/.test(char);
-// Avoid a trailing $ on astral characters in V8.
 function isHealWord(text, at) {
     if (at === 0)
         return false;
@@ -33,7 +31,6 @@ function healOpener(tail) {
     }
     return code >= 0 && (!style || code < style.at) ? { at: code, kind: "code" } : style;
 }
-// Preserve escapes in the href. Carry unmatched parentheses across pieces.
 function destination(text, start, extended, depth = 0, pairs) {
     const opens = [];
     for (let i = start; i < text.length; i++) {
@@ -58,7 +55,6 @@ function linkRun(label, href) {
     const ref = href.startsWith("ref:") ? href.slice(4).trim() : "";
     return ref ? { text: label, ref } : { text: label, link: true, href };
 }
-// Skip complete destinations.
 function pendingLink(text, extended, protectedSpans) {
     let start = -1;
     let span = 0;
@@ -102,14 +98,12 @@ function oddBackticks(text, start = 0) {
         odd = !odd;
     return odd;
 }
-// Formula runs never merge.
 const formulas = new WeakSet();
 const isPlain = (run) => !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run);
 function scanInline(text, g, runs, options = {}) {
     const { protectedSpans, stopAtFormula, decided, links } = options;
     let last = 0;
     let next = 0;
-    // Preserve complete links when a wider span competes for the same text.
     const keep = [];
     if (g.extended && text.includes("](") && text.indexOf("[") !== text.lastIndexOf("[")) {
         scanInline(text, { ...g, extended: false }, undefined, { links: keep });
@@ -174,7 +168,6 @@ function scanInline(text, g, runs, options = {}) {
             if (g.extended && text[body] === "[")
                 link = linkEnd(body);
             const from = link >= 0 && link < text.length ? link + 1 : body;
-            // Keep the last style that the default scan can close earlier as context for later links.
             if (decided && from > body && text.slice(body, from).includes("*"))
                 differentClose = i;
             if (width === 2) {
@@ -226,7 +219,6 @@ function scanInline(text, g, runs, options = {}) {
         if (end < 0) {
             if (decided) {
                 if (open) {
-                    // Rewind on a possible closer.
                     const guard = ch === 91 ? "]" : ch === 96 || ch === 42 ? text[i] : "";
                     if (!decided.guard || last || !guard || (!decided.guard.has(guard) && text.includes(guard, ch === 91 ? 0 : i + width))) {
                         decided.open = i;
@@ -234,7 +226,6 @@ function scanInline(text, g, runs, options = {}) {
                     }
                     decided.guard.add(guard);
                 }
-                // Keep the preceding scalar for healing.
                 if ((heals || open) && healFrom < 0)
                     healFrom = Math.max(last, i - 2);
                 if (open)
@@ -325,7 +316,6 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end) {
         }
         return runs.length || hasPrefix ? runs : [{ text: source }];
     }
-    // Open formulas stay raw.
     const visible = beforePendingDestination(source, g);
     const formulaAt = g.document ? scanInline(visible, g, undefined, { stopAtFormula: true }).formulaAt : -1;
     const text = formulaAt < 0 ? visible : visible.slice(0, formulaAt);
@@ -343,7 +333,6 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end) {
     }
     return runs.length || hasPrefix ? runs : [{ text: "" }];
 }
-// At the end, `**bold*` can still become bold.
 function healInline(text, g, runs, isEnd, end) {
     const { last, italicAt } = scanInline(text, g, runs);
     if (last === text.length) {
@@ -398,7 +387,6 @@ function healInline(text, g, runs, isEnd, end) {
     }
     runs.push({ text: pendingLabel(body, g, end), [opener.kind]: true });
 }
-// ---- Lines ----
 const BREAK = /[\r\u2028\u2029]/;
 const ATX = /^(#{1,3})\s+/;
 function atxLevel(line) {
@@ -468,7 +456,6 @@ function itemMarker(line) {
     return marker[0];
 }
 const isOrdered = (marker) => marker.charCodeAt(0) >= 48 && marker.charCodeAt(0) <= 57;
-/** Number of backticks that open a fence on this trimmed line, or 0. */
 function fenceWidth(line, legacy) {
     if (line.charCodeAt(0) !== 96)
         return 0;
@@ -491,10 +478,8 @@ function closesFence(raw, width, legacy) {
     return legacy ? line.startsWith("```") : line.length >= width && ONLY_TICKS.test(line);
 }
 const closesFormula = (line) => line === "$$" || line === "\\]";
-/** This line ends the fence or the formula. */
 const closes = ({ width }, raw, g) => (width ? closesFence(raw, width, g.legacyFences) : closesFormula(raw.trim()));
 const opensFormula = (line) => line === "$$" || line === "\\[";
-// Tables need one more line.
 function startsBlock(line, complete, g) {
     switch (line.charCodeAt(0)) {
         case 96: return fenceWidth(line, g.legacyFences) > 0;
@@ -505,11 +490,9 @@ function startsBlock(line, complete, g) {
         case 95: return isDivider(line);
         case 42: if ((complete || !provisional(g)) && isWholeBold(line, g))
             return true;
-        // falls through
         default: return isDivider(line) || itemMarker(line) !== null;
     }
 }
-// Could more text change startsBlock?
 function isUndecided(line, afterPipe, g) {
     if (afterPipe && /^[|:\-\s]*$/.test(line))
         return true;
@@ -525,12 +508,10 @@ function isUndecided(line, afterPipe, g) {
             if (star < 0 || /^\*(?:\*:?)?$/.test(line.slice(star)))
                 return true;
         }
-        // falls through
         default: return /^([-*])(?: *\1)*$/.test(line) || /^[-*•](?:\s|$)/.test(line) || /^\d+(?:$|[.)](?:\s|$))/.test(line);
     }
 }
 const provisional = (g) => g.document && g.streaming;
-/** Columns of white space before the text. A tab goes to the next multiple of 4. */
 function indentOf(raw) {
     let columns = 0;
     for (let i = 0; i < raw.length && !raw[i].trim(); i++)
@@ -542,7 +523,6 @@ function markOf(raw, marker) {
     const indent = indentOf(raw);
     return Object.freeze(digits && digits.length <= 9 ? { indent, number: Number(digits) } : { indent });
 }
-// Escaped pipes work inside code too.
 function splitCells(line, g) {
     if (!g.extended || !line.includes("\\|"))
         return line.split("|");
@@ -564,7 +544,6 @@ function parseTableRow(line, streaming, g) {
     }
     return cells.map((cell, i) => parseInlineRuns(cell.trim(), streaming && i === cells.length - 1, g));
 }
-// ---- Structured fences ----
 const withoutBullet = (line) => line.replace(/^[-*•]\s+/, "").trim();
 function parseToolLine(line) {
     const body = withoutBullet(line);
@@ -616,7 +595,6 @@ function parseInsightLine(line) {
     }
     return newInsight(label, value, parts.join(" :: ").trim() || undefined, action);
 }
-/** Absent parts leave no key. */
 const newInsight = (label, value, description, action) => ({
     label, value, ...(description !== undefined ? { description } : {}), ...(action ? { action } : {}),
 });
@@ -640,11 +618,8 @@ function parseInsightValue(value) {
     }
     return newInsight(label, item.value, item.description, action);
 }
-/** Each unpaired surrogate becomes U+FFFD, so the length does not change. */
 export const wellFormed = (text) => /[\ud800-\udfff]/.test(text)
     ? text.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, (unit) => (unit.length === 2 ? unit : "\ufffd")) : text;
-// Strings of a document are well-formed, also when they come from a JSON escape or a host handler. A key without a value
-// is dropped: the block schema ignores it, JSON loses it, and a receiver knows no other names.
 function wellFormedTree(value) {
     if (typeof value === "string")
         return wellFormed(value);
@@ -677,7 +652,6 @@ function readInsightsJSON(source, g) {
     const block = { type: "insights", items: items };
     return { block: g.document ? wellFormedTree(block) : block, dropped: values.length - items.length };
 }
-// Deeper arrays in `chart.kind` make the whole chart of a document code.
 const isKindTooDeep = (kind) => !chartKind(kind, MAX_KIND_DEPTH);
 function readChart(source, g) {
     const chart = parseAnswerChart(source);
@@ -691,7 +665,6 @@ function readChart(source, g) {
     }
     return chart && { block: chart, dropped: 0 };
 }
-/** A later recommendation loses its flag: the first one wins. */
 const unrecommended = (option) => ({ ...option, recommended: undefined });
 const SPACE = /\s/;
 const LANGUAGE = /^[\w+#.-]+/;
@@ -704,7 +677,6 @@ function readFenceInfo(line, width) {
     return { width, info, token, tag: token.toLowerCase(), lang: LANGUAGE.exec(token)?.[0] };
 }
 const FORMULA = { width: 0, info: "", token: "", tag: "", lang: "math" };
-/** The fence or the formula that this trimmed line opens. */
 function opening(line, complete, g) {
     const width = fenceWidth(line, g.legacyFences);
     if (width)
@@ -713,14 +685,11 @@ function opening(line, complete, g) {
         return FORMULA;
 }
 const isBuiltIn = (tag) => tag === "chart" || tag === "options" || tag === "insights" || tag === "tools" || tag === "context";
-/** The info line, when it says more than the block already does. */
 function infoFact(fence, block) {
     const known = block.type === "code" ? block.lang : isBuiltIn(fence.tag) ? fence.tag : fence.token;
     return fence.info && fence.info !== known ? fence.info : undefined;
 }
-/** A list that a host handler returned: its items have no source line, so each one gets the columns before the fence. */
 const listFacts = (block, indent) => block.type === "list" ? { indent: 0, marks: ownList(block.items.map(() => Object.freeze({ indent }))) } : undefined;
-/** Ask the host about one line. In a document a line that later updates read again (`isOpen`) keeps its answer. */
 function ask(out, g, at, line, isOpen, call, id) {
     if (!g.document)
         return call();
@@ -738,8 +707,6 @@ const stripNewlines = (source) => {
         length--;
     return source.slice(0, length);
 };
-// The whole body of one fence that starts at `at`. The incremental reader below must agree with it for every split.
-// `isLast`: its last line has no newline.
 function readFenceBody(fence, body, closed, g, out, at, isLast) {
     const { tag } = fence;
     if (!isBuiltIn(tag)) {
@@ -773,7 +740,6 @@ function readFenceBody(fence, body, closed, g, out, at, isLast) {
         return withheld;
     if (tag === "chart")
         return { block: { type: "code", lang: "chart", text: source }, dropped: 0, withheld: 0 };
-    // Schema v1 output documents the drop of an invalid special fence. A document shows its text.
     if (!g.document || !source.trim())
         return 0;
     return { block: { type: "code", text: stripNewlines(source), lang: tag }, dropped: 0, withheld: 0 };
@@ -794,7 +760,6 @@ function customFence(g, tag, body) {
         return null;
     }
 }
-// ---- Copies and comparison ----
 function cloneRuns(runs) {
     const copies = new Array(runs.length);
     for (let i = 0; i < runs.length; i++)
@@ -855,8 +820,6 @@ export function cloneAnswerBlock(block) {
         }
     }
 }
-// The v1 AST has bounded depth except for the legacy singleton chart.kind
-// arrays. Walk those iteratively, including during structural comparison.
 function freezeTree(value) {
     while (Array.isArray(value) && value.length === 1) {
         Object.freeze(value);
@@ -900,14 +863,12 @@ export function sameTree(a, b) {
     return true;
 }
 export const reading = () => ({ blocks: [], facts: [], withheld: 0 });
-/** Read complete blocks from `text`, which starts at `offset` on `firstLine`. This is the oracle for the engine below. */
 export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) {
     const lines = text.split("\n");
     if (text.includes("\r")) {
         for (let i = 0; i < lines.length - 1; i++)
             lines[i] = withoutCR(lines[i]);
     }
-    // Offsets are asked for in rising order, so one walk over the newlines finds them all.
     let knownLine = 0;
     let knownAt = 0;
     const startOf = (line) => {
@@ -938,7 +899,6 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
         const start = i - paragraph.length;
         const joined = paragraph.length === 1 ? paragraph[0] : paragraph.join(" ");
         paragraph = [];
-        // A provisional bold heading waits for its newline.
         const bold = !(provisional(g) && i > lastLine);
         emit(asHeading(joined, streaming, g, bold) ?? { type: "p", runs: parseInlineRuns(joined, streaming, g) }, start, i - 1);
     };
@@ -958,7 +918,6 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
         flushParagraph(streaming);
         flushList(streaming);
     };
-    /** Ends the block before line `i`, where another one starts. Returns true to stop. */
     const start = () => {
         flushBlock();
         return i < lastLine && settle(i, false);
@@ -991,7 +950,6 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             continue;
         }
         if (line.includes("|") && complete && tableStart(line, lines[i + 1].trim(), g)) {
-            // An open separator can still return its header to the preceding block.
             const marker = list && itemMarker(line);
             const joins = paragraph.length ? !startsBlock(line, true, g) : marker && isOrdered(marker) === list.ordered;
             const decided = i + 1 < lastLine || !joins;
@@ -1000,14 +958,14 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
                 return out;
             const first = i;
             const header = parseTableRow(line, false, g);
-            i += 2; // skip header + separator; collect body rows below
+            i += 2;
             const rows = [];
             while (i < lines.length && lines[i].includes("|")) {
                 const row = lines[i].trim();
                 rows.push(parseTableRow(row, i === tailLine, g));
                 i++;
             }
-            i--; // step back so the for-loop's i++ lands on the next unread line
+            i--;
             emit({ type: "table", header, rows }, first, i);
             continue;
         }
@@ -1082,7 +1040,6 @@ function attachRange(block, startOffset, startLine, endOffset, endLine) {
 const ownList = (values) => ({ list: [], size: 0, tail: values });
 export const sharedLength = (values) => values.size + values.tail.length;
 const sharedAt = (values, i) => (i < values.size ? values.list[i] : values.tail[i - values.size]);
-/** Define `key` as an array that is built on its first read. */
 export function defineShared(target, key, { list, size, tail }) {
     let snapshot;
     Object.defineProperty(target, key, {
@@ -1096,42 +1053,34 @@ export function defineShared(target, key, { list, size, tail }) {
         },
     });
 }
-// Text that only grows: flat leaves of LEAF units and a small end. Joining single characters one by one
-// would keep a node of 32 bytes for each of them.
 const LEAF = 4096;
-let flat = 0; // only written, so that the read of a unit below is not optimized away
+let flat = 0;
 const newText = (value = "") => ({ id: {}, head: value, small: "", length: value.length, from: 0, added: "" });
 const textOf = (text) => (text.small ? text.head + text.small : text.head);
-/** The same text at the beginning of an update. Each update makes this record and a cache, so they name their fields: a spread is slower. */
 const settled = (text) => ({ id: text.id, head: text.head, small: text.small, length: text.length, from: text.length, added: "" });
-/** `track` keeps what was added, for the comparison with the view before. */
 function grow(text, value, track = true) {
     if (!value)
         return text;
     let { head, small } = text;
     const joined = small + value;
     if (joined.length >= LEAF) {
-        flat = joined.charCodeAt(0); // reading one unit makes the engine flatten the joined string
-        head += joined === value ? detach(value) : joined; // a piece on its own can be a view into a larger string of the host
+        flat = joined.charCodeAt(0);
+        head += joined === value ? detach(value) : joined;
         small = "";
     }
     else
         small = joined;
     return { id: text.id, head, small, length: text.length + value.length, from: text.from, added: track ? text.added + value : "" };
 }
-/** A string that does not keep the text it was cut from alive. */
 function detach(value) {
     const copy = " " + value;
     flat = copy.charCodeAt(0);
     return copy.slice(1);
 }
 const leadOf = (at, { id, length, from, added }, loose) => ({ at, id, length, loose, from, added });
-// Kept on the block, out of sight of copies, comparisons and JSON. A WeakMap would keep a table for every block
-// that lived between two collections, which is megabytes when an answer arrives one character at a time.
 const PARTS = Symbol("parts");
 const knownParts = (block) => block[PARTS];
 const setParts = (block, value) => Object.defineProperty(block, PARTS, { value });
-/** The array of a block that can grow. */
 const CHILD_KEYS = {
     p: "runs", heading: "runs", quote: "runs", table: "rows", list: "items", insights: "items", tools: "items", options: "options", context: "refs",
 };
@@ -1148,7 +1097,6 @@ function partsOf(block) {
     const key = childKey(block);
     return ownList(key ? block[key] : []);
 }
-/** Make a finished block immutable. The final part of a shared array is frozen when it is written. */
 export function freezeBlock(block) {
     const shared = knownParts(block);
     if (block.range)
@@ -1162,7 +1110,6 @@ export function freezeBlock(block) {
             lead.added = "";
     Object.freeze(block);
 }
-/** Forget how the text of a final block grew. */
 export function closeBlock(block) {
     const shared = block.type === "p" || block.type === "quote" || block.type === "heading" || block.type === "code" ? knownParts(block) : undefined;
     if (shared)
@@ -1170,12 +1117,10 @@ export function closeBlock(block) {
 }
 function commonPrefix(a, b) {
     let i = samePrefix(a, b);
-    // Never split a surrogate pair.
     if (i && i < Math.max(a.length, b.length) && a.charCodeAt(i - 1) >= 0xd800 && a.charCodeAt(i - 1) <= 0xdbff)
         i--;
     return i;
 }
-/** How `b` differs from `a`, or null when they are equal. */
 function diffText(a, b, left, right) {
     let base = 0;
     if (left && right && left.id === right.id && left.length === right.from) {
@@ -1192,17 +1137,11 @@ const sameRunStyle = (a, b) => {
     const keys = Object.keys(a);
     return keys.length === Object.keys(b).length && keys.every((key) => key === "text" || Object.is(a[key], b[key]));
 };
-/**
- * Compare two versions of one block, reading only what can differ. With `adopt`, values of the new block `b` that did
- * not change are replaced with those of `a`, so they keep their identity. With `texts`, a changed text gets its difference.
- * Undefined: only the whole block says the change.
- */
 export function diffBlock(a, b, adopt = true, texts = false) {
     if (a === b)
         return null;
     if (a.type !== b.type)
         return undefined;
-    // Short blocks have no shared part, and most callers only ask whether something changed.
     if (!texts && !knownParts(a) && !knownParts(b))
         return sameTree(a, b) ? null : undefined;
     if (a.type === "code") {
@@ -1260,7 +1199,6 @@ export function diffBlock(a, b, adopt = true, texts = false) {
     }
     return keep === before && keep === after ? null : { keep, ...(text ? { text } : {}) };
 }
-/** The children of `block` from position `from`. */
 export const childrenFrom = (block, from) => sharedFrom(partsOf(block), from);
 export function sharedFrom(values, from) {
     const out = [];
@@ -1268,7 +1206,6 @@ export function sharedFrom(values, from) {
         out.push(sharedAt(values, i));
     return out;
 }
-/** Length of the equal start of two lists of marks. */
 export function sameMarks(a, b) {
     const total = Math.min(sharedLength(a), sharedLength(b));
     let i = a.list === b.list ? Math.min(a.size, b.size) : 0;
@@ -1277,7 +1214,6 @@ export function sameMarks(a, b) {
     return i;
 }
 const newInline = () => ({ runs: [], count: 0, plain: newText(), source: newText() });
-// Never cut inside a possible link.
 function openBrackets(text, out, extended) {
     let from = -1;
     let open = -1;
@@ -1294,7 +1230,6 @@ function openBrackets(text, out, extended) {
         else if (ch === 93) {
             if (open < 0 || i + 1 === text.length)
                 continue;
-            // The first opener can use a second '[' as its label.
             const hasLabel = i > from + 1;
             open = -1;
             if (text.charCodeAt(i + 1) === 40 && (!extended || hasLabel)) {
@@ -1320,7 +1255,6 @@ function openBrackets(text, out, extended) {
     if (from >= 0)
         out.push({ start: from, end: Infinity });
 }
-// Keep the preceding scalar and trailing escapes.
 function decideInline(source, g, runs, speculate) {
     const decided = { spans: [], open: source.length, healed: [], guard: speculate && source.length >= 64 ? new Set() : undefined };
     const protectedSpans = g.extended && source.includes("[") ? [] : undefined;
@@ -1328,7 +1262,6 @@ function decideInline(source, g, runs, speculate) {
     const { spans, healed: blocked, guard } = decided;
     if (!guard?.has("]") && source.includes("["))
         openBrackets(source, blocked, g.extended);
-    // A bracket inside code or math does not close a label for beforePendingDestination.
     if (protectedSpans?.length) {
         const pending = pendingLink(source, true, protectedSpans);
         if (pending)
@@ -1336,7 +1269,6 @@ function decideInline(source, g, runs, speculate) {
     }
     const closer = g.document ? formulaCloser(source, decided.open) : undefined;
     let spanLimit = decided.open;
-    // Leave final links for healing.
     if (g.extended && guard?.has("*") && source.endsWith(")"))
         spanLimit = Math.min(spanLimit, source.length - 1);
     let textLimit = decided.open - 2;
@@ -1362,11 +1294,9 @@ function decideInline(source, g, runs, speculate) {
             count += spans[i].start > at ? 2 : 1;
             at = spans[i].end;
         }
-        // Closing a destination can expose a style marker before the open formula.
         return { count, last, end, guard, closer: (guard?.size && !count) || (closer && source.includes("](")) ? undefined : closer };
     }
 }
-/** Put `plain` before the runs that follow it, as one run when the first of them is ordinary too. It is run `at` of the block. */
 function prependPlain(runs, plain, at) {
     const first = runs[0];
     const joins = first && isPlain(first);
@@ -1377,12 +1307,10 @@ function prependPlain(runs, plain, at) {
         runs.unshift({ text: textOf(plain) });
     return lead;
 }
-// Keep previous snapshots intact.
 function rewind(state) {
     const { back, runs } = state;
     return back ? { ...back, runs: runs.slice(0, back.count) } : state;
 }
-// `again` counts reread units.
 function growInline(state, add, g, streaming) {
     if (state.back && (streaming === undefined || state.back.guard.some(char => add.includes(char))))
         state = rewind(state);
@@ -1392,7 +1320,6 @@ function growInline(state, add, g, streaming) {
     const again = state.source.length;
     const reuse = open && open.streaming === streaming;
     const hidden = streaming ? state.hidden : undefined;
-    // An empty append can switch modes.
     if (!add)
         return { inline: { ...state, plain, open: reuse ? open : undefined, hidden }, again: reuse || hidden ? 0 : again };
     if (back)
@@ -1408,7 +1335,6 @@ function growInline(state, add, g, streaming) {
             }
         }
     }
-    // '[' is literal in open code.
     const marker = open?.last.code
         ? (g.document ? /[`*\])\\$]/ : /[`*\])\\]/)
         : (g.document ? /[`*[\])\\$]/ : /[`*[\])]/);
@@ -1431,7 +1357,6 @@ function growInline(state, add, g, streaming) {
     }
     matched.length = count;
     const closed = plain.length ? prependPlain(matched, plain, state.count) : undefined;
-    // A step that failed can have left values after `count`. No view shows them.
     state.runs.length = state.count;
     for (const run of matched)
         state.runs.push(Object.freeze(run));
@@ -1440,7 +1365,6 @@ function growInline(state, add, g, streaming) {
         closed, again,
     };
 }
-// `extra` is provisional.
 function viewInline(state, extra, streaming, g, closed) {
     const { runs, count, plain, open } = state;
     const leads = closed ? [closed] : [];
@@ -1470,26 +1394,21 @@ function viewInline(state, extra, streaming, g, closed) {
     }
     return { list: runs, size: count, tail, leads };
 }
-/** One call of `advance`. It is also the reader that collects the blocks. */
 class Update {
     blocks = [];
     facts = [];
     withheld = 0;
     g;
-    /** Nothing follows. Then no shared array may grow, because the document can still go back to the state before. */
     final;
     stop;
     state;
-    /** Start of the open region: the last boundary. Blocks and rejected references before it. */
     start;
     line;
     finals = 0;
     finalWithheld = 0;
     v1;
     stopped = false;
-    /** The source that is read now cannot settle anything yet. */
     quiet = false;
-    /** `readBlocks` left the fence at `start` to its cache. */
     left = false;
     verdict;
     work = 0;
@@ -1534,7 +1453,6 @@ function emitBlock({ g, facts, blocks }, block, at, end, endLine, more) {
         facts.push({ start: at.at, indent: at.indent, dropped: 0, ...more });
     blocks.push(block);
 }
-// The last item can still become a table header.
 function extendRows(cache, input, update) {
     const { g, blocks } = update;
     const { kind, next: base } = cache;
@@ -1569,7 +1487,6 @@ function extendRows(cache, input, update) {
                 if (isOrdered(marker) !== cache.ordered)
                     break;
                 if (pipe && newline >= 0 && tableStart(line, lineAt(text, newline + 1).trim(), g)) {
-                    // While the separator is open, this can still be an item.
                     update.quiet = text.indexOf("\n", newline + 1) < 0;
                     break;
                 }
@@ -1596,7 +1513,6 @@ function extendRows(cache, input, update) {
         let inline = resume?.inline;
         const part = resume ? text.trimEnd() : source;
         const pieces = table ? splitCells(resume ? part : part.replace(/^\|/, ""), g) : [part];
-        // Defer a possible pipe escape.
         const escape = table && g.extended && escapedDelimiter(part, part.length) ? "\\" : "";
         let runs = [];
         for (let i = 0; i < pieces.length; i++) {
@@ -1628,7 +1544,6 @@ function extendRows(cache, input, update) {
     const ended = update.finals > position;
     let size = cache.count;
     if (!ended && !update.final && values.length > 1) {
-        // A step that failed can have left values after `count`. No view shows them.
         cache.values.length = cache.marks.length = size;
         for (let i = 0; i < values.length - 1; i++) {
             freezeTree(values[i]);
@@ -1652,7 +1567,6 @@ const lineAt = (text, start) => {
     const end = text.indexOf("\n", start);
     return end < 0 ? text.slice(start) : text.slice(start, end);
 };
-// Paragraphs, quotes and open ATX headings.
 function extendProse(cache, input, update) {
     const { g, final } = update;
     let { bold } = cache;
@@ -1661,7 +1575,6 @@ function extendProse(cache, input, update) {
             return;
         const { before, more } = bold;
         const { inline } = before;
-        // Keep snapshots intact on promotion to a heading.
         cache = inline.count === inline.runs.length ? before : { ...before, inline: { ...inline, runs: inline.runs.slice(0, inline.count) } };
         input = textOf(more) + input;
         bold = undefined;
@@ -1717,7 +1630,6 @@ function extendProse(cache, input, update) {
             end = base + stop;
             endLine = cache.line + lines;
             if (quote) {
-                // White space after the marker still belongs to it when more text arrives.
                 if (!complete && value === ">") {
                     known = before;
                     break;
@@ -1761,7 +1673,6 @@ function extendProse(cache, input, update) {
         at = newline + 1;
     }
     const streaming = g.streaming && !ended && (g.extended || !cache.level);
-    // Preserve the checkpoint for sync() after finish().
     const start = final ? rewind(cache.inline) : cache.inline;
     const { inline, closed, again } = final ? { inline: { ...start }, again: start.source.length } : growInline(start, add, g, extra ? undefined : streaming);
     update.work += again + (ended === "blank" || ended === "block" ? at : text.length);
@@ -1805,9 +1716,7 @@ function scanJSON(state, text, space) {
     }
     return { depth, string, escaped, complete, failed };
 }
-// A chart allows JSON white space around its value. Insights are trimmed first, as 0.1.0 does.
 const jsonSpace = (tag) => (tag === "chart" ? /[ \t\r\n]/ : /\s/);
-/** Insights are JSON or lines. The first character decides, so there is no answer before it. */
 function modeOf(tag, text) {
     if (tag !== "insights")
         return tag === "chart" ? "json" : "lines";
@@ -1825,7 +1734,6 @@ function readEntry(tag, line, g, accept) {
         return undefined;
     return tag === "options" ? parseOptionLine(line.trim()) : tag === "tools" ? parseToolLine(line.trim()) : parseInsightLine(line);
 }
-// The entry of one line goes to `entries`, or into a count.
 function addEntry(tag, line, g, accept, entries, to) {
     const entry = readEntry(tag, line, g, accept);
     if (entry === undefined)
@@ -1850,7 +1758,6 @@ function extendFence(cache, input, update) {
     const text = cache.pending + input;
     let { inside, lines, gap } = cache;
     const mode = cache.data && (cache.data.mode ?? modeOf(fence.tag, text));
-    // Lines up to `at` are body. A line that can still close the fence waits.
     let at = 0;
     let newline = -1;
     let closer;
@@ -1863,7 +1770,6 @@ function extendFence(cache, input, update) {
             while (first < stop && (text.charCodeAt(first) === 32 || text.charCodeAt(first) === 9))
                 first++;
             const code = text.charCodeAt(first);
-            // Any other first character makes it an ordinary line.
             if (first === stop || code < 33 || code === 96 || code === 36 || code === 92 || code > 127) {
                 const raw = text.slice(at, complete && text.charCodeAt(stop - 1) === 13 ? Math.max(at, stop - 1) : stop);
                 const line = raw.trim();
@@ -1874,12 +1780,10 @@ function extendFence(cache, input, update) {
                 if (!complete && (width ? /^`*$/ : /^[$\\]?$/).test(line))
                     break;
             }
-            // One entry is one line, so half a line waits too.
             if (!complete && mode === "lines")
                 break;
         }
         if (!complete) {
-            // Half a CRLF waits.
             at = text.endsWith("\r") ? stop - 1 : stop;
             inside = true;
             break;
@@ -1905,7 +1809,6 @@ function extendFence(cache, input, update) {
         if (g.document)
             content = settled(content);
     }
-    // The last newline before a closer ends the last line; it is not part of the body.
     const rest = closed ? gap.slice(0, -1) : gap + pending;
     let block = null;
     let data = cache.data;
@@ -1916,7 +1819,6 @@ function extendFence(cache, input, update) {
         const read = readData(data, cache, body, pending, content, closed, update);
         block = read.block;
         dropped = read.dropped;
-        // Schema v1 output documents the drop of an invalid special fence. A document shows its text.
         readable = fence.tag === "chart" || (g.document && fence.tag !== "context" && (data.solid || !!pending.trim()));
         if (data.count || !g.document || fence.tag === "context") {
             if (data.mode === "lines") {
@@ -1951,7 +1853,6 @@ function extendFence(cache, input, update) {
     return { cache: { kind: "fence", at: cache.at, line: cache.line, indent: cache.indent, fence, inside, lines, text: content, gap, data,
             next: base + at, pending: closed ? text.slice(at) : pending } };
 }
-// What a built-in tag makes of its body. `data` belongs to the caller; the arrays in it are shared.
 function readData(data, { at, lines: first, fence: { tag } }, body, pending, content, closed, update) {
     const { g } = update;
     data.solid ||= !!body.trim();
@@ -1973,7 +1874,6 @@ function readData(data, { at, lines: first, fence: { tag } }, body, pending, con
     const accept = (i) => (id) => ask(update, g, at, first + i, i === last, () => g.accept(id), id);
     for (let i = 0; i < last; i++)
         addEntry(tag, lines[i], g, accept(i), entries, data);
-    // The unfinished line is an entry for now.
     const unfinished = [];
     const look = { recommended: data.recommended, dropped: data.dropped, withheld: data.withheld };
     if (!closed)
@@ -1987,7 +1887,6 @@ function readData(data, { at, lines: first, fence: { tag } }, body, pending, con
     else {
         for (const entry of entries)
             freezeTree(entry);
-        // A step that failed can have left entries after `count`. No view shows them.
         data.entries.length = data.count;
         for (const entry of entries)
             data.entries.push(entry);
@@ -2005,9 +1904,7 @@ function extend(cache, input, update) {
         case "fence": return extendFence(cache, input, update);
     }
 }
-// ---- The hold rule ----
-const HOLD = 1024; // A longer line is shown at once, except a context ID.
-// Incomplete block markers.
+const HOLD = 1024;
 const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
 const newHold = (offset) => ({
     width: 0, context: false, math: false, table: false, single: false, pipe: false, header: -1,
@@ -2062,14 +1959,12 @@ function holdEnd(hold, raw, end) {
         return /^(?:\$\$?|\\\]?)?$/.test(line) ? hold.line : end;
     if (fenceWidth(line, false))
         return hold.line;
-    // Wait for the first pipe of a possible row.
     if (hold.table)
         return line.includes("|") ? end : hold.line;
     if (hold.pipe && /^[|:\- \t]*$/.test(line))
         return hold.header >= 0 ? hold.header : hold.line;
     return !line || line[0] === "|" || STARTS.test(line) ? hold.line : end;
 }
-/** Add source. Returns the new state and the text that becomes visible. */
 function advanceHold(before, input, half) {
     const hold = { ...before, half };
     const total = hold.shown + hold.held.length + input.length;
@@ -2097,13 +1992,11 @@ function advanceHold(before, input, half) {
         hold.text = "";
         hold.long = hold.linePipe = false;
     }
-    // Long prose cannot become a fence, formula or separator.
     if (!hold.long && hold.text.length > HOLD && /^\s*[^\s`|:\-$\\]/.test(hold.text)) {
         hold.long = true;
         hold.linePipe = hold.text.includes("|");
         hold.text = "";
     }
-    // A CR can be half of a CRLF.
     const waits = !half && (input || hold.held).endsWith("\r");
     const end = holdEnd(hold, waits && !hold.long ? hold.text.slice(0, -1) : hold.text, waits ? total - 1 : total);
     const held = hold.held + input;
@@ -2113,7 +2006,6 @@ function advanceHold(before, input, half) {
     return { hold, visible };
 }
 const holdAt = (from, text, offset) => offset > from.offset ? { hold: advanceHold(from.hold, text.slice(from.offset, offset), false).hold, offset } : from;
-// Inside a fence, a formula or a table nobody reads `pipe`.
 const sameHold = (a, b) => a.width === b.width && a.context === b.context && a.math === b.math && a.table === b.table &&
     (a.width > 0 || a.math || a.table || (a.pipe === b.pipe && a.single === b.single && a.header < 0 === b.header < 0));
 export const newState = (g) => ({
@@ -2121,13 +2013,10 @@ export const newState = (g) => ({
     count: 0, v1: { count: 0, end: 0 }, boundaries: { offsets: [], counts: [], withheld: [], size: 0 }, withheld: 0, openWithheld: 0,
     verdict: undefined,
 });
-/** A region shorter than this is read again in full. That is as fast, and it needs no checkpoint. */
 const SMALL = 512;
 const position = (text, at, line) => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" });
-/** Checkpoint the first open block. */
 function openCache(text, offset, line, update, left = false) {
     const { g } = update;
-    // Of the short regions only an open context fence needs one, so that the host sees each ID once.
     if (!left && text.length < SMALL && !text.includes("```"))
         return;
     const newline = text.indexOf("\n");
@@ -2179,7 +2068,6 @@ function openCache(text, offset, line, update, left = false) {
         if (startsBlock(first, complete, g))
             return;
         if (first.startsWith("**")) {
-            // A joined paragraph can still become a bold heading.
             const start = text.indexOf("**");
             const star = boldStar(text.slice(start), g);
             if (star < 0 && (complete || first.length > 2))
@@ -2199,10 +2087,6 @@ function openCache(text, offset, line, update, left = false) {
         rest,
     };
 }
-/**
- * Read `input` after `state`. `half`: the first half of a surrogate pair follows it.
- * `stop` can end the step at a settled boundary; the rest of the input is then not read.
- */
 export function advance(state, input, g, half = false, final = false, stop) {
     let hold = state.hold;
     let visible = input;
@@ -2213,7 +2097,6 @@ export function advance(state, input, g, half = false, final = false, stop) {
             ({ hold, visible } = advanceHold(hold, input, half));
     }
     const { offsets, counts, withheld: rejected, size } = state.boundaries;
-    // A step that failed can have left records after `size`.
     if (offsets.length > size)
         offsets.length = counts.length = rejected.length = size;
     const update = new Update(state, g, final, stop);
@@ -2239,7 +2122,6 @@ export function advance(state, input, g, half = false, final = false, stop) {
         },
     };
 }
-// The first block of a region can be long, so it gets a checkpoint at once. Everything after it is read by the whole grammar.
 function readRegion(text, offset, line, update) {
     const opened = openCache(text, offset, line, update);
     const next = opened && extend(opened.cache, opened.rest, update);
@@ -2259,7 +2141,6 @@ function readRest(text, offset, line, update, tried) {
     update.work += text.length;
     return update.stopped ? {} : keepRegion(text.slice(update.start - offset), update, tried && update.start === offset);
 }
-// Give the open region a checkpoint, so that the next update reads only its own text.
 function keepRegion(region, update, tried) {
     if (update.left) {
         const { cache, rest } = openCache(region, update.start, update.line, update, true);
@@ -2283,8 +2164,6 @@ function keepRegion(region, update, tried) {
     update.withheld = withheld;
     return { region };
 }
-// ---- Full text ----
-/** The text after what `state` has read, or undefined when `text` does not start with it. */
 export function continuation(state, text) {
     const { head, small, length } = state.all;
     if (text.length < length || text.slice(0, head.length) !== head || text.slice(head.length, length) !== small)
@@ -2309,17 +2188,11 @@ function sameSuffix(a, b, prefix) {
         i++;
     return i;
 }
-/**
- * Read `text` in place of the text of `state`. Starts at the last settled boundary before the first difference,
- * and stops at the first new boundary in the common end that was a boundary before: the old blocks go on from there.
- * `half`: the first half of a surrogate pair follows `text`.
- */
 export function rewrite(old, text, g, half = false) {
     const before = textOf(old.all);
     const prefix = samePrefix(before, text);
     const suffix = sameSuffix(before, text, prefix);
     const { offsets, counts, withheld, size } = old.boundaries;
-    // A boundary at the start of a block is proved by that first line, and by the next one when it can be a table.
     const isProved = (i) => {
         if (offsets[i] > prefix)
             return false;
@@ -2342,7 +2215,6 @@ export function rewrite(old, text, g, half = false) {
     if (g.ranges)
         for (let i = text.indexOf("\n"); i >= 0 && i < start; i = text.indexOf("\n", i + 1))
             line++;
-    // The hold state here, in the new and in the old text. Both follow the search for the place where the old blocks go on.
     let newHeld = old.hold && holdAt({ hold: newHold(0), offset: 0 }, text, start);
     let oldHeld = newHeld;
     let state = {
@@ -2352,12 +2224,10 @@ export function rewrite(old, text, g, half = false) {
         withheld: withheld[known - 1] ?? 0,
     };
     const shift = text.length - before.length;
-    // A CR at the end of both texts is shown in one of them only, so the open blocks are not the same.
     const isOtherEnd = !!old.hold && old.hold.half !== half && text.endsWith("\r");
-    let resume = -1; // number of old boundaries at or before the place where the old blocks go on
+    let resume = -1;
     const isOld = (offset) => {
         const was = offset - shift;
-        // Source ranges move with the text, so blocks that have them are read again.
         if (g.ranges || isOtherEnd || offset < text.length - suffix || was < 0)
             return false;
         let low = 0;
@@ -2372,7 +2242,6 @@ export function rewrite(old, text, g, half = false) {
         if (was !== 0 && (low === size || offsets[low] !== was))
             return false;
         if (newHeld && oldHeld) {
-            // The first line after the boundary decides what the line before it still means.
             newHeld = holdAt(newHeld, text, text.indexOf("\n", offset) + 1 || offset);
             oldHeld = holdAt(oldHeld, before, before.indexOf("\n", was) + 1 || was);
             if (!sameHold(newHeld.hold, oldHeld.hold))
@@ -2390,7 +2259,6 @@ export function rewrite(old, text, g, half = false) {
         let to = Math.max(from, text.length - suffix) + window;
         const newline = to < text.length ? text.indexOf("\n", to) : -1;
         to = newline < 0 ? text.length : newline + 1;
-        // Blocks keep slices of the piece, never of the whole old or new text.
         const step = advance(state, detach(text.slice(from, to)), g, half && to === text.length, false, isOld);
         for (let i = 0; i < step.finals; i++)
             out.blocks.push(step.blocks[i]);

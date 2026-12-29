@@ -1,7 +1,6 @@
 import { validChartText } from "./answer-chart.js";
 import { ACTION, INSIGHT, OPTION, RUN, SERIES, TOOL, blockFields, chartKind, hasFields, isField, isRecord, isRun, } from "./answer-shape.js";
 export const ANSWER_BLOCK_SCHEMA_VERSION = 1;
-/** An object with these fields. Reports each unknown name, and then each wrong value. */
 const object = (fields, expected) => (value, path, fail) => {
     if (hasFields(value, fields))
         return;
@@ -16,7 +15,6 @@ const object = (fields, expected) => (value, path, fail) => {
             fail(`${path}.${field.name}`, `Expected ${field.type}`);
     }
 };
-/** An array of values that pass `check`. `content` is what the message calls them. */
 const list = (check, content, canBeEmpty = false) => (value, path, fail) => {
     if (!Array.isArray(value) || (!value.length && !canBeEmpty)) {
         return fail(path, `Expected ${canBeEmpty ? "" : "non-empty "}array of ${content}`);
@@ -42,7 +40,6 @@ const insight = (value, path, fail) => {
     if (isRecord(value) && value.action !== undefined)
         object(ACTION, "action object")(value.action, `${path}.action`, fail);
 };
-/** The lists of each block type, in the order of their errors. */
 const LISTS = {
     p: { runs },
     quote: { runs },

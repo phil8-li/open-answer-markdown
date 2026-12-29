@@ -1,9 +1,7 @@
 import { formulaCloser, nextDelimiter, withoutCR } from "./answer-shape.js";
 const CALLOUT_RE = /^\[!(note|tip|important|warning|caution)\](?:\s([^]*))?$/i;
 const TASK_RE = /^\[([ xX])\] /;
-// An escaped character, `[^id]` or `[12]`.
 const CITATION_RE = /\\[^]|\[(?:\^([\w-]{1,64})|(\d{1,3}))\]/g;
-// A note starts at the start of the paragraph or after a space. One space after its mark belongs to the mark, unless another note starts there.
 const FIRST_NOTE_RE = /^\[\^[\w-]{1,64}\]:/;
 const NOTE_RE = / \[\^([\w-]{1,64})\]:(?: (?!\[\^[\w-]{1,64}\]:))?/g;
 const CONTROL_RE = /[\x00-\x1f\x7f-\x9f]/;

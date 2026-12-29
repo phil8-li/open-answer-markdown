@@ -19,6 +19,7 @@ There are no tags and no npm releases. A version is a commit on `main`.
 ### Changed
 
 - **Swift `Prose.tail` ownership:** detaches stored parse state before updating so growing open runs append in place without per-update array copies, and preserves open-run state across newlines.
+- **The shipped JavaScript has no comments.** `npm run build` keeps them in the type declarations, so editors still show them.
 - The validator, the engine, the receiver and the content readers now share one description of the block fields and the small text functions, in the internal file `src/answer-shape.ts`. Names, results, errors and their messages are the same.
 - **Compressed JS code budget** in `scripts/check-consumer.mjs` and `docs/TESTING.md` raised from `44,730` to `46,000` bytes (measured `45,562` bytes) for the rewindable local parse point checkpoints; archive budget remains `60,000` bytes.
 

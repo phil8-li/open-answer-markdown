@@ -11,12 +11,10 @@ const grammarOf = (options, streaming) => ({
     document: true,
 });
 function checkLength(length, limit = MAX_CHARS) {
-    // Written so that NaN allows nothing, instead of everything.
     if (!(length <= limit)) {
         throw new AnswerDocumentError("limit", `The text would have ${length} UTF-16 units and maxChars is ${limit}. Finish this document or start a new one.`);
     }
 }
-// The growing list behind `marks`, kept on the node out of sight of copies, comparisons and JSON.
 const MARKS = Symbol("marks");
 const marksOf = (node) => node[MARKS];
 function newNode(key, isSettled, block, facts) {
@@ -33,13 +31,10 @@ function newNode(key, isSettled, block, facts) {
         node.dropped = facts.dropped;
     return Object.freeze(node);
 }
-/** The same node with another flag. */
 const settledNode = (node, isSettled) => newNode(node.key, isSettled, node.block, {
     start: 0, indent: node.indent ?? 0, marks: marksOf(node), info: node.info, dropped: node.dropped ?? 0,
 });
-/** A text op costs about 50 characters more than the runs it saves are worth when they are short. */
 const SHORT = 48;
-/** Writes ops from the comparison of old and new nodes in order. Positions count the nodes that are already new. */
 class Changes {
     ops = [];
     nodes = [];
@@ -57,7 +52,6 @@ class Changes {
             this.ops.push((this.splice = { op: "splice", at: this.at, remove: 0, nodes: [] }));
         return this.splice;
     }
-    /** Continue at another position. The nodes between do not change. */
     skip(nodes) {
         this.splice = undefined;
         for (const node of nodes)
@@ -70,7 +64,6 @@ class Changes {
         this.open().nodes.push(node);
         this.nodes.push(node);
     }
-    /** The new version of `old`. It keeps the key. */
     update(old, { block, facts, settled }) {
         const marks = marksOf(old);
         const sameFacts = (old.indent ?? 0) === facts.indent && old.info === facts.info && (old.dropped ?? 0) === facts.dropped;
@@ -142,21 +135,17 @@ export function createAnswerDocument(options = {}) {
     const lastGrammar = grammarOf(options, false);
     const { maxChars } = options;
     let state = newState(grammar);
-    // Final nodes only grow, so a snapshot captures the length. A rewrite switches to a fresh array.
     let final = [];
     let open = [];
-    /** The open region before `finish`, which `sync` goes back to. */
     let paused;
     let revision = 0;
     let withheld = 0;
     let rewrites = 0;
     let parsed = 0;
-    /** The first half of a surrogate pair. It waits for the second. */
     let half = "";
     let updating = false;
     let current;
     function guard(update) {
-        // A host callback must not change the document between a read and the commit of that read.
         if (updating) {
             throw new AnswerDocumentError("recursive", "A callback of this document called append, sync or finish. Return from the callback first.");
         }
@@ -182,7 +171,6 @@ export function createAnswerDocument(options = {}) {
         current = undefined;
         return { ...change, to: revision };
     }
-    // New versions of the open nodes. While text only grows, the block that starts at the same place keeps its key.
     function readStep(step, all) {
         const changes = new Changes(final.length);
         const slots = [];
@@ -201,7 +189,6 @@ export function createAnswerDocument(options = {}) {
             changes.remove();
         return { changes, slots };
     }
-    /** Writes a new version of `old`, or a node with a key of its own. */
     function write(changes, old, fresh, rewrite) {
         if (old)
             changes.update(old, fresh);
@@ -235,7 +222,6 @@ export function createAnswerDocument(options = {}) {
         const end = read.resume < 0 ? total : read.resume;
         const changes = new Changes(read.kept);
         let i = read.kept;
-        // Old and new nodes between the change and the place where the old ones go on pair by position, while the types match.
         let paired = true;
         for (let j = 0; j < read.blocks.length; j++) {
             const fresh = { block: read.blocks[j], facts: read.facts[j], settled: j < read.finals };
@@ -273,7 +259,6 @@ export function createAnswerDocument(options = {}) {
         half = rest;
         return change;
     }
-    // The document was finished, so its last nodes were read as final. Go back to how they were before.
     function reopen(changes, tail, shift) {
         let i = 0;
         for (const slot of tail) {
@@ -294,7 +279,6 @@ export function createAnswerDocument(options = {}) {
         for (; i < open.length; i++)
             changes.remove();
     }
-    /** Text without an open half of a surrogate pair at its end, and that half. */
     function split(text) {
         const last = text.charCodeAt(text.length - 1);
         return last >= 0xd800 && last <= 0xdbff ? [text.slice(0, -1), text.slice(-1)] : [text, ""];
@@ -327,7 +311,6 @@ export function createAnswerDocument(options = {}) {
             const change = commit(changes.finish(), true, step.withheld);
             paused = open;
             open = slots;
-            // The text can go on after `sync`. The host is not asked again about a last line that stays the same.
             state = { ...state, verdict: step.state.verdict };
             parsed += step.work;
             return change;
@@ -356,7 +339,6 @@ export function createAnswerDocument(options = {}) {
         }),
     };
 }
-/** Internal: the nodes of `text`, read once from the start. The document must agree with it after every call. */
 export function readAnswerNodes(text, finished, options = {}) {
     const boundaries = [];
     const out = readBlocks(text, grammarOf(options, !finished), {
@@ -375,7 +357,6 @@ export function readAnswerNodes(text, finished, options = {}) {
         }),
     };
 }
-/** Read a stored answer: finished, at revision 1. */
 export function parseAnswerDocument(text, options = {}) {
     checkLength(text.length, options.maxChars);
     const { withheld, nodes } = readAnswerNodes(wellFormed(text), true, options);

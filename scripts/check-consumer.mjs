@@ -16,8 +16,8 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
 const MAX_ARCHIVE_BYTES = 60_000
-// All shipped JavaScript, compressed together. Rewindable inline, row and heading checkpoints
-// take the build to 45,562 bytes; allow about 500 bytes of headroom. The archive also includes the README.
+// All shipped JavaScript, compressed together. It has no comments; those are in src and in the type declarations.
+// The archive also includes the README.
 const MAX_CODE_BYTES = 46_000
 const BASELINE_COMMIT = "c37d9e6"
 
@@ -62,7 +62,9 @@ try {
   // 1. The tracked build is the build of this source. Built in the work folder: a test can run this file while
   // other tests read dist, so nothing here writes to the checkout.
   const freshDir = join(workDir, "dist")
-  run(tscBin, ["--project", ROOT, "--outDir", freshDir])
+  // The same two passes as `npm run build`: one writes JavaScript without comments, one the type declarations with them.
+  run(tscBin, ["--project", ROOT, "--outDir", freshDir, "--removeComments"])
+  run(tscBin, ["--project", ROOT, "--outDir", freshDir, "--emitDeclarationOnly"])
   const built = readdirSync(freshDir).sort()
   assert.deepEqual(readdirSync(join(ROOT, "dist")).sort(), built, "dist has other files than a fresh build")
   for (const file of built) {

@@ -10,7 +10,6 @@ const OP_KEYS = new Map([
     ["text", new Set(["op", "at", "run", "keep", "add"])],
     ["settle", new Set(["op", "at", "count"])],
 ]);
-/** Revision 0: no node, not finished. */
 export const emptyAnswerSnapshot = Object.freeze({
     v: ANSWER_CHANGE_VERSION,
     revision: 0,
@@ -87,7 +86,6 @@ function validateNode(node, index) {
         case "heading":
             if (block.level !== 1 && block.level !== 2 && block.level !== 3)
                 fail("has invalid level");
-        // falls through
         case "p":
         case "quote":
             if (!isRuns(block.runs))
@@ -149,15 +147,12 @@ function copyNode(node, block) {
             next[name] = node[name];
     return next;
 }
-/** The first `keep` values and then `add`, in a new array without spare room. */
 const replaceEnd = (values, keep, add) => (keep === values.length ? values : values.slice(0, keep)).concat(add);
-/** The same for an array that this change made. */
 function replaceEndInPlace(values, keep, add) {
     values.length = keep;
     for (let i = 0; i < add.length; i++)
         values.push(add[i]);
 }
-/** The field that grows in each type with children, the check of one child, and the names in errors. */
 const RUNS = { field: "runs", isValid: isRun, child: "run child", node: "Node", parts: "runs" };
 const CHILDREN = new Map([
     ["p", RUNS],
@@ -166,22 +161,16 @@ const CHILDREN = new Map([
     ["list", { field: "items", isValid: isRuns, child: "list item", node: "List node", parts: "items or marks" }],
     ["table", { field: "rows", isValid: isRow, child: "table row", node: "Table node", parts: "rows" }],
 ]);
-/**
- * Returns a new snapshot. Shares every node, row, item and run that did not change.
- * Throws AnswerDocumentError and leaves the input as it was.
- */
 export function applyAnswerChange(snapshot, change) {
     if (!isRecord(snapshot))
         invalid("Snapshot must be an object");
     if (!isRecord(change))
         invalid("Change must be an object");
-    // 1. Version check
     for (const [what, { v }] of [["snapshot", snapshot], ["change", change]]) {
         if (v !== ANSWER_CHANGE_VERSION) {
             throw new AnswerDocumentError("version", `Unsupported ${what} version. Update this client, or ask the sender for blocks.`);
         }
     }
-    // Validate snapshot envelope
     const { revision } = snapshot;
     if (!hasOnlyKeys(snapshot, SNAPSHOT_KEYS) ||
         !isCount(revision) ||
@@ -190,7 +179,6 @@ export function applyAnswerChange(snapshot, change) {
         !Array.isArray(snapshot.nodes)) {
         invalid("Invalid snapshot envelope");
     }
-    // 2. Revision range and envelope check
     if (!hasOnlyKeys(change, CHANGE_KEYS))
         invalid("Change contains unexpected property");
     const { from, to, ops, finished, withheld } = change;
@@ -207,14 +195,11 @@ export function applyAnswerChange(snapshot, change) {
     if (from === to && (ops.length > 0 || finished !== undefined || withheld !== undefined)) {
         invalid("No-op change (from === to) cannot carry ops, finished, or withheld");
     }
-    // 3. Already applied
     if (to <= revision)
         return snapshot;
-    // 4. Gap check
     if (from !== revision) {
         throw new AnswerDocumentError("gap", `Revision gap: snapshot is at ${revision}, change starts at ${from}. Ask the sender for a snapshot.`);
     }
-    // 5. Apply ops in order
     return {
         v: ANSWER_CHANGE_VERSION,
         revision: to,
@@ -225,7 +210,6 @@ export function applyAnswerChange(snapshot, change) {
 }
 function applyOps(before, ops) {
     let nodes = before.slice();
-    // Nodes that this change made. It writes in place only there.
     const own = new Set();
     const put = (at, node, block = node.block) => {
         const next = copyNode(node, block);
@@ -261,10 +245,8 @@ function applyOps(before, ops) {
                 invalid("splice nodes must be an array");
             for (let i = 0; i < add.length; i++)
                 validateNode(add[i], i);
-            // New nodes at the end are the usual change: copy the list once.
             if (ops.length === 1 && at === length)
                 return add.length ? before.concat(add) : before;
-            // A call takes a limited number of arguments.
             if (add.length > 1024)
                 nodes = nodes.slice(0, at).concat(add, nodes.slice(at + remove));
             else
@@ -336,7 +318,6 @@ function applyOps(before, ops) {
         if (!isCount(keep))
             invalid("text keep must be a non-negative safe integer");
         const { runs } = block;
-        // The code block or the run that has the text.
         let old = block;
         if (run === undefined) {
             if (type !== "code" || typeof block.text !== "string")
@@ -381,7 +362,6 @@ function copyList(values, copy = copyEntry) {
     return out;
 }
 const copyLists = (values) => copyList(values, copyList);
-// The snapshot can come from anywhere, so a value of another shape stays as it is.
 const COPIES = {
     runs: copyList,
     items: (items) => copyList(items, (item) => {
@@ -408,7 +388,6 @@ function copyBlock(block) {
         delete next.ordered;
     return next;
 }
-/** Independent, mutable v1 blocks: the way back to 0.1.0 and to schema v1 consumers. */
 export function answerSnapshotBlocks(snapshot) {
     if (!isRecord(snapshot) || !Array.isArray(snapshot.nodes))
         invalid("Snapshot must be an object with a nodes array");
