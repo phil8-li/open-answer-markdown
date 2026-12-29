@@ -246,7 +246,7 @@ console.log(parseAnswerMarkdown("# Plan\n\nCheck **latency**.").length)
 | `acceptReference`, `customFences` | as above | The stream asks again in later updates while the fence is open. |
 | `includeRanges` | `false` | Put an `AnswerSourceRange` on each block: `startOffset`, `endOffset` (exclusive), `startLine`, `endLine` (both from 1). It is not enumerable, so JSON and schema v1 do not have it. |
 | `legacyFences` | `false` | Close fences by [the rule of 0.1.0](MIGRATION.md#the-fence-rule) |
-| `extendedMarkdown` | `false` | Use the [link and table rules of documents](SYNTAX.md#links-and-tables-in-documents). `legacyFences: true` overrides this option. |
+| `extendedMarkdown` | `false` | Use the [link and table rules](SYNTAX.md#links-and-tables-in-documents) and [extended syntax](SYNTAX.md#more-syntax-in-documents) of documents (`***bold italic***`, `~~~` fences, empty list items and bare `http://`/`https://` links; one-line `$$x$$` stays documents-only). `legacyFences: true` overrides this option. |
 
 | `IncrementalAnswerMarkdownStream` | Input | Result |
 | --- | --- | --- |
@@ -278,7 +278,7 @@ An `AnswerMarkdownUpdate` has `patches`, `settledCount` (the first blocks that n
 | `AnswerContent`, `AnswerInline`, `AnswerDiffLine`, `AnswerEmbed` | The readers have the same names. `AnswerContent.Tone` and `AnswerContent.Footnote` are types of their own. |
 | `AnswerBlock` | An enum: `paragraph`, `heading`, `list`, `quote`, `code`, `table`, `divider`, `options`, `insights`, `chart`, `tools`, `context` |
 | `AnswerRun`, `AnswerOption`, `AnswerInsight`, `AnswerToolRun`, `AnswerChart`, `AnswerChartSeries` | Structs. `AnswerOption` has no `description`, `icon` and `accent`, and the block has no `prompt`: Swift drops them when it reads JSON. |
-| `parseAnswerMarkdown(_:options:acceptReference:)`, `AnswerMarkdownOptions(streaming:legacyFences:)` | The whole text on each call. Use `AnswerMarkdownOptions(extendedMarkdown: true)` for document link and table rules. There is no stream with patches, no `includeRanges` and no `customFences` here. |
+| `parseAnswerMarkdown(_:options:acceptReference:)`, `AnswerMarkdownOptions(streaming:legacyFences:extendedMarkdown:)` | The whole text on each call. Use `AnswerMarkdownOptions(extendedMarkdown: true)` for document link, table and extended syntax rules (bold italic, tilde fences, empty list items and bare links). There is no stream with patches, no `includeRanges` and no `customFences` here. |
 | `parseAnswerChart(_:)`, `answerBlockIsObject(_:)` | As above |
 | `writeAnswerMarkdown(_:)`, `reuseAnswerBlocks(_:_:)` | Two functions each: for `[AnswerBlock]` and for `[AnswerNode]`, and for `[AnswerBlock]` and for `AnswerSnapshot`. The text is the same as in TypeScript. |
 | `answerBlocksJSON(_:)` | The blocks as `[Any]` for `JSONSerialization` |

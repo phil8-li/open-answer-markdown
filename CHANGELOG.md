@@ -6,6 +6,7 @@ There are no tags and no npm releases. A version is a commit on `main`.
 
 ### Fixed
 
+- **Linear worst-case incremental parsing and copying up to 64 KB** in TypeScript and Swift for all adversarial inputs previously listed in [Limits](docs/LIMITS.md#costs-that-still-grow): repeated `[a`, unclosed `**`, backticks and `[` followed by unmatched marker runs or `$`, open link destinations followed by `*`, backticks, `$` or `\` (fixing cubic backslash scans), adjacent-block transitions (`intro\n- `, text after a table row before its first pipe, and bare `#\n` + text), and long runs of trailing spaces on open lines.
 - Documents in TypeScript and Swift keep balanced and escaped parentheses in links and hide pending destinations. Empty labels and unfinished destinations no longer interfere with a following link. A closing backtick restores the full code span across updates.
 - A link that fills a bold or italic span keeps its style while the closing stars arrive, including when the destination contains stars. A preceding code span or formula no longer exposes a pending destination. Whole-line bold links keep their heading level and any trailing colon.
 - Table cells accept escaped pipes, including in code spans. A header and separator with outer pipes can form a one-column table.
@@ -13,26 +14,26 @@ There are no tags and no npm releases. A version is a commit on `main`.
 
 ### Added
 
-- **Changes of version 2,** in both languages. With `changeVersion: 2`, a growing table row or list item sends its new text and not the whole row or item. For 16,384 characters in one cell, one at a time, that is 1.8 MB in place of 404 MB. `applyAnswerChange` and Swift `apply` read both versions, and the snapshots are the same. The default stays version 1, whose JSON is unchanged. [Changes of version 2](docs/API.md#changes-of-version-2) · [How to turn it on](docs/MIGRATION.md#send-changes-of-version-2)
-- **JSON Schema** for them: `@phil8-li/open-answer-markdown/schema/change-v2`.
-- **`writeAnswerMarkdown`** in TypeScript and Swift gives blocks or nodes as Markdown that is read as the same blocks. Both languages write the same text. [API](docs/API.md#write-and-reuse-blocks)
-- **`reuseAnswerBlocks`** in TypeScript and Swift puts the old blocks, or the old nodes with their keys, in the place of equal new ones. After one edit in 500 blocks, 499 stay the same objects.
-- **Rewindable local parse points** in both TypeScript (`src/answer-engine.ts`) and Swift (`Sources/AnswerMarkdown/`) for open table rows, open list items, open ATX headings, provisional whole-line bold (`**`) headings, open link destinations, and unclosed openers followed by completed inline spans. Cuts single-character open-row and unclosed-`**` parse work by >99.5% at 8 KB with 1.03x–1.20x doubling growth from 4 KB to 16 KB, while preserving all v1 block/change schemas, node keys, `acceptReference` filtering, and old snapshot immutability.
-- **Open-tail adversarial suite (`test-open-tail.mjs`)** and **independent alternating AB/BA offline benchmark (`scripts/bench-open-tail.mjs`)**, plus Swift regression tests in `Tests/AnswerMarkdownTests/DocumentTests.swift`.
-
+- **Changes of version 2,** in both languages. With `changeVersion: 2`, a growing table row or list item sends its new text and not the whole row or item. For 16,384 characters in one cell, one at a time, that is 1.77 MB in place of 404.5 MB (1.64 MB in place of 404.6 MB for a list item). `applyAnswerChange` and Swift `apply` read both versions, and the snapshots are the same. The default stays version 1, whose JSON is unchanged. [Changes of version 2](docs/API.md#changes-of-version-2) · [How to turn it on](docs/MIGRATION.md#send-changes-of-version-2)
+- **JSON Schema** for version 2 changes: `@phil8-li/open-answer-markdown/schema/change-v2`.
+- **`writeAnswerMarkdown`** in TypeScript and Swift serializes blocks or nodes back to Markdown that parses to the same blocks, lengthening fences around inner backticks and escaping pipes in table cells. Both languages write the same text. [API](docs/API.md#write-and-reuse-blocks)
+- **`reuseAnswerBlocks`** in TypeScript and Swift replaces equal new blocks (or snapshot nodes, preserving keys) with the previous objects so `===` and memoized views skip unchanged blocks. After one edit in 500 blocks, 499 keep the same object.
 - **More syntax in documents,** in both languages, and in the older block parser and the TypeScript stream with `extendedMarkdown: true`. Their defaults and `legacyFences` are unchanged. [Rules](docs/SYNTAX.md#more-syntax-in-documents)
   - `***a***` is one bold and italic run, without stars that stay in the text.
-  - In documents, a line that is only `$$x$$` is a formula block. It was a paragraph before.
-  - Fences of tildes, `~~~`, with the same closing rule and the same data tags as fences of backticks.
-  - A list mark without text is an empty item, `[{ text: "" }]`. It was a paragraph that cut the list in two. `finish` shows a last line that is only `-` as an item too.
-  - Bare `https://` and `http://` addresses are links, without the punctuation after them. The scheme and the host are not checked, as for all links.
+  - In documents, a line that is only `$$x$$` is a formula block (`code` with `lang: "math"`). Inline `$$x$$` remains plain text.
+  - Fences of tildes, `~~~`, with the same closing rule and data tags as fences of backticks.
+  - A list mark without text (`-`, `*`, `•`, or an ordered number in an open list / `0.` / `1.`) is an empty item, `[{ text: "" }]`, instead of splitting the list.
+  - Bare `https://` and `http://` addresses become links, excluding trailing sentence punctuation and unmatched closing parentheses. Links stay untrusted data.
+- **Rewindable local parse points** in TypeScript and Swift for open table rows, open list items, open headings, open link destinations, and unclosed openers, verified by `test-open-tail.mjs`, `test-limits-linear.mjs`, `test-syntax-extended.mjs`, `test-change-v2.mjs`, `test-codec-reuse.mjs`, `scripts/bench-open-tail.mjs`, and matching Swift suites.
+- **Verbatim README quick-start install check** inside `scripts/check-consumer.mjs` (`npm run test:integration`): extracts the first JavaScript block from `README.md`, installs the packed archive offline in an empty folder, runs `quickstart.mjs`, and checks its stdout against the README output block.
 
 ### Changed
 
+- **README Quick Start** explicitly distinguishes `answer.append(delta)` (new characters only) from `answer.sync(fullText)` and the 0.1.0 callable `stream(fullText)` (full text so far).
 - **Swift `Prose.tail` ownership:** detaches stored parse state before updating so growing open runs append in place without per-update array copies, and preserves open-run state across newlines.
 - **The shipped JavaScript has no comments.** `npm run build` keeps them in the type declarations, so editors still show them.
-- The validator, the engine, the receiver and the content readers now share one description of the block fields and the small text functions, in the internal file `src/answer-shape.ts`. Names, results, errors and their messages are the same.
-- **Compressed JS code budget** in `scripts/check-consumer.mjs` and `docs/TESTING.md` raised from `44,730` to `46,000` bytes (measured `45,562` bytes) for the rewindable local parse point checkpoints; archive budget remains `60,000` bytes.
+- The validator, the engine, the receiver, the writer, the reuse helper and the content readers share common block-shape and scanning helpers in the internal file `src/answer-shape.ts`. Public exports, results and errors are unchanged.
+- **Compressed JS code budget** in `scripts/check-consumer.mjs` and `docs/TESTING.md` is `46,000` bytes (measured `44,782` bytes with Node 24); archive budget remains `60,000` bytes.
 
 ## 0.2.0
 

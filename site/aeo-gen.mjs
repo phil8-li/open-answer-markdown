@@ -95,6 +95,7 @@ const docs = `- [Author website (${owner.name})](${owner.url})
 - [Performance](${source}docs/PERFORMANCE.md)
 - [Schema for blocks](${source}schema/answer-blocks.v1.json)
 - [Schema for snapshots and changes](${source}schema/answer-change.v1.json)
+- [Schema for changes of version 2](${source}schema/answer-change.v2.json)
 - [Shared examples](${source}Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](${source}docs/ARCHITECTURE.md)
 - [Testing](${source}docs/TESTING.md)
@@ -145,8 +146,8 @@ ${boundary}
 
 ## Compatibility and limitations
 
-- **Version & maturity:** \`v${version}\` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply \`v: 1\` changes).
-- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (59/59 Swift tests; Swift 6.1 in CI at commit \`e55dddd\`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
+- **Version & maturity:** \`v${version}\` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply \`v: 1\` and \`v: 2\` changes).
+- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (109/109 local Swift 6.4 tests; 59/59 Swift 6.1 in CI at commit \`e55dddd\`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
 - **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
 
 ## What does a full reparse cost?

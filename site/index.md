@@ -41,8 +41,8 @@ Treat every block as untrusted data. Check URL schemes and authorize document ac
 
 ## Compatibility and limitations
 
-- **Version & maturity:** `v0.2.0` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply `v: 1` changes).
-- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (59/59 Swift tests; Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
+- **Version & maturity:** `v0.2.0` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply `v: 1` and `v: 2` changes).
+- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (109/109 local Swift 6.4 tests; 59/59 Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
 - **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
 
 ## What does a full reparse cost?
@@ -82,6 +82,7 @@ For Swift 6 run `swift test` in the checkout instead of the npm commands. See th
 - [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
 - [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
 - [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
+- [Schema for changes of version 2](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v2.json)
 - [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
 - [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)

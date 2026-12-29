@@ -85,7 +85,7 @@ A revision counts the updates of one document object. After a restart of the ser
 
 ## A long row in small changes
 
-A change of version 1 has the whole table row or list item that grows. With `changeVersion: 2` it has only the new text. This program sends one long cell, one character at a time, and counts what goes over the wire:
+A change of version 1 has the whole table row or list item that grows. With `changeVersion: 2` (Swift: `changeVersion: .v2`), a growing open table cell or list item sends only its new text. This program sends one long cell, one character at a time, and counts what goes over the wire:
 
 ```js
 import { applyAnswerChange, createAnswerDocument, emptyAnswerSnapshot } from "@phil8-li/open-answer-markdown"
@@ -205,7 +205,7 @@ This sample was tested with React 19. The store holds the view of one answer. `m
 import { memo, useSyncExternalStore } from "react"
 import {
   applyAnswerChange, emptyAnswerSnapshot,
-  type AnswerChange, type AnswerNode, type AnswerRun, type AnswerSnapshot,
+  type AnswerChange, type AnswerChangeV2, type AnswerNode, type AnswerRun, type AnswerSnapshot,
 } from "@phil8-li/open-answer-markdown"
 
 export function createAnswerStore() {
@@ -222,7 +222,7 @@ export function createAnswerStore() {
     },
     get: () => view,
     reset: set, // a snapshot from the server
-    apply: (change: AnswerChange) => set(applyAnswerChange(view, change)),
+    apply: (change: AnswerChange | AnswerChangeV2) => set(applyAnswerChange(view, change)),
   }
 }
 
@@ -391,22 +391,28 @@ After `finish`, `sync` opens the document again. Call `finish` once more when th
 
 ## Edit one block of an answer
 
-A person edits one block, and the store keeps text. `writeAnswerMarkdown` makes the text. After the next load, `reuseAnswerBlocks` puts the old nodes back, so a view draws only the block that is new.
+A person edits one block, and the store keeps Markdown text. `writeAnswerMarkdown` serializes blocks or nodes back to Markdown (lengthening fences around inner backticks and escaping pipes in table cells). After the next load, `reuseAnswerBlocks` puts the old objects back for every unchanged block, so `===` or `React.memo` skips them.
 
 ```js
-import { parseAnswerDocument, reuseAnswerBlocks, writeAnswerMarkdown } from "@phil8-li/open-answer-markdown"
+import { answerSnapshotBlocks, parseAnswerDocument, reuseAnswerBlocks, writeAnswerMarkdown } from "@phil8-li/open-answer-markdown"
 
 const shown = parseAnswerDocument("# Trip\n\nTake a coat.\n\n| Day | Rain |\n| --- | --- |\n| Mon | 4 mm |")
 
-// Edit: change one block, and write all blocks as text for the store.
+// Edit: change one block, and write all blocks as Markdown for the store.
 const nodes = [...shown.nodes]
 nodes[1] = { ...nodes[1], block: { type: "p", runs: [{ text: "Take " }, { text: "boots", bold: true }, { text: "." }] } }
 const text = writeAnswerMarkdown(nodes)
 console.log(text)
 
 // Load: the parser makes new objects. The old ones come back where nothing changed.
-const next = reuseAnswerBlocks(shown, parseAnswerDocument(text))
+const parsed = parseAnswerDocument(text)
+const next = reuseAnswerBlocks(shown, parsed)
 console.log(next.nodes.map((node, i) => `${node.key} ${node === shown.nodes[i] ? "same" : "new"}`).join(", "))
+
+// Plain blocks work the same way (strict === identity for unchanged blocks).
+const oldBlocks = answerSnapshotBlocks(shown)
+const reused = reuseAnswerBlocks(oldBlocks, answerSnapshotBlocks(parsed))
+console.log("reused blocks:", reused.filter((block, i) => block === oldBlocks[i]).length, "of", reused.length)
 ```
 
 ```text
@@ -418,9 +424,13 @@ Take **boots**.
 | --- | --- |
 | Mon | 4 mm |
 0 same, 8 new, 22 same
+reused blocks: 2 of 3
 ```
 
-Code of your own that you can delete: a function that writes each type of block, a comparison with `JSON.stringify` for each block, a cache of rendered blocks by content, and a map from old to new keys. In Swift the two functions have the same names.
+What custom code each function lets you delete (both have the same names in Swift):
+
+- **`writeAnswerMarkdown`:** delete your hand-rolled block-to-Markdown serializer, backtick fence-length calculation, table pipe escaping, and list-marker formatting.
+- **`reuseAnswerBlocks`:** delete your custom block-diff or reconciler, per-block `JSON.stringify` equality checks, content-keyed render caches, and old-to-new node key maps.
 
 ## Store and open an answer
 

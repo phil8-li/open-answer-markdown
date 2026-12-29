@@ -35,7 +35,7 @@ For Swift 6, iOS 16 or macOS 13, add the package and the product `AnswerMarkdown
 
 ## Quick start
 
-Save this as `quickstart.mjs` and run `node quickstart.mjs`. One side parses. The other side gets small JSON messages and never sees the text.
+Save this as `quickstart.mjs` and run `node quickstart.mjs`. Pass **only the new characters** (the incremental delta) to `answer.append(delta)` — unlike `answer.sync(fullText)` or the older 0.1.0 callable `stream(fullText)`, which take the **full answer text so far**. One side parses; the other gets small JSON messages and never sees the text.
 
 ```js
 import { applyAnswerChange, createAnswerDocument, emptyAnswerSnapshot } from "@phil8-li/open-answer-markdown"
@@ -50,6 +50,7 @@ function send(change) {
   console.log(`revision ${view.revision}: ${blocks.join(", ")}`)
 }
 
+// append(delta) takes ONLY new characters, not the full text (unlike 0.1.0 stream(fullText)).
 for (const delta of ["# Fore", "cast\n\n- Ra", "in\n- Wind", "\n\n| Day | Rain |\n", "| --- | --- |\n| Mon | 3 mm |"]) {
   send(answer.append(delta))
 }
@@ -78,24 +79,24 @@ _ = answer.finish()
 for node in answer.snapshot.nodes { print(node.key, node.settled, node.block) }
 ```
 
-Next: [examples](docs/EXAMPLES.md) for a server, the DOM, React, SwiftUI, citations and tasks.
+Next: [examples](docs/EXAMPLES.md) for a server, version 2 changes, editing blocks, the DOM, React, SwiftUI, citations and tasks.
 
 ## The ideas
 
-- **Document.** `createAnswerDocument()` holds one answer. `append` takes new text, `sync` takes the full text after an edit, and `finish` reads the end as final.
+- **Document.** `createAnswerDocument()` holds one answer. `append(delta)` takes only new text, `sync(fullText)` takes the full text after an edit, and `finish()` reads the end as final.
 - **Node.** One block with a `key`. The key stays the same while the block grows, so use it as the list key of your view.
 - **Settled.** `settled: true` means that no later `append` changes this node. Other nodes can still change, also their type.
 - **Held text.** Text waits while its meaning is open, such as a table header without its separator line. So blocks do not appear, vanish and come back. `finish` shows everything.
 - **Change.** What one call changed, from revision `from` to `to`. A repeated change does nothing. A missing one throws `gap`: ask for a snapshot.
-- **Block.** Plain data with a `type`. [`readAnswerContent` and `readAnswerInline`](docs/API.md#content-readers) find callouts, citations, formulas, diffs and attachments in it.
+- **Block.** Plain data with a `type`. [`readAnswerContent` and `readAnswerInline`](docs/API.md#content-readers) find callouts, citations, formulas, diffs and attachments in it. [`writeAnswerMarkdown` and `reuseAnswerBlocks`](docs/API.md#write-and-reuse-blocks) serialize edited blocks and keep unchanged block objects.
 
-There is also a [stream that returns only blocks](docs/API.md#blocks-without-a-document), the API of version 0.1.0. It still works.
+There is also a [stream that returns only blocks](docs/API.md#blocks-without-a-document), the API of version 0.1.0 (its callable `stream(fullText)` takes full text; `stream.append(delta)` takes new text). It still works.
 
 ## Limits
 
 - **Every block is untrusted data.** Allow only the URL schemes that you want, check who may open a reference, and never execute `tools` or `options`. [Your duties](docs/LIMITS.md#what-your-app-must-do)
 - One answer has at most 16,777,216 UTF-16 units, unless you set another limit.
-- Most open lines and unclosed marks parse locally, though degenerate marker runs still grow. A change has the whole open table row or list item, unless you set [`changeVersion: 2`](docs/API.md#changes-of-version-2). [What still grows](docs/LIMITS.md#costs-that-still-grow)
+- Open lines, unclosed marks and bare addresses parse linearly. A change has the whole open table row or list item, unless you set [`changeVersion: 2`](docs/API.md#changes-of-version-2). [What still grows](docs/LIMITS.md#costs-that-still-grow)
 - Version 0.2.0 closes code fences by another rule than 0.1.0. Update all clients together, or [keep the old rule](docs/MIGRATION.md#the-fence-rule).
 - Nobody has measured it on a phone. [What was tested](docs/COMPATIBILITY.md) · [Numbers](docs/PERFORMANCE.md)
 

@@ -27,7 +27,7 @@ A list has one level. An item is one line: a second, indented line is a paragrap
 | `[a](https://example.com)` | `link: true` and `href` |
 | `[a](ref:doc-1)` | `ref: "doc-1"`, an ID for your app |
 
-The first complete span wins, from left to right. Documents also allow [emphasis around a link](#links-and-tables-in-documents).
+The first complete span wins, from left to right. Documents also read [emphasis around a link](#links-and-tables-in-documents), `***bold italic***` and bare `http://`/`https://` [addresses](#more-syntax-in-documents).
 
 An odd number of backslashes before a star, a backtick, a bracket or the closing parenthesis of a destination makes it plain text. The backslashes stay in the text, and nothing changes the Unicode form. The default block parser splits cells at every pipe, including after a backslash and inside backticks.
 

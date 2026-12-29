@@ -10,7 +10,7 @@ Run them from the root of the repository. TypeScript needs Node.js 22 or newer, 
 | `npm test` | Builds, then runs all `test*.mjs` files |
 | `npm run test:smoke` | Types, build and the 167 tests that 0.1.0 had |
 | `npm run test:regression` | The same as `npm test`. Builds and runs all test files. |
-| `npm run test:integration` | Packs the archive, installs it in an empty folder, compiles and runs two strict TypeScript programs, checks sizes and `dist/`, and exchanges answers, patches and snapshots with the 0.1.0 build |
+| `npm run test:integration` | Packs the archive, installs it offline in empty folders, compiles and runs two strict TypeScript programs (0.1.0 and 0.2.0 including v2 changes, writer and reuse), runs the verbatim `README.md` quick start and checks its output, checks sizes and `dist/`, and exchanges answers, patches and snapshots with the 0.1.0 build |
 | `npm run test:compatibility` | The integration check, then `swift test` with both generated corpora. Without a working `swift test` it prints `skipped` and the reason. |
 | `npm run test:performance` | The three [benchmarks](PERFORMANCE.md) |
 | `npm run test:stress` | 100,000 generated answers, whole and in pieces |

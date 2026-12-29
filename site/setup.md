@@ -99,6 +99,7 @@ Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markd
 - [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
 - [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
 - [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
+- [Schema for changes of version 2](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v2.json)
 - [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
 - [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)

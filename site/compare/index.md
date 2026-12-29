@@ -54,15 +54,15 @@ The package is not published on the npm registry. Install v0.2.0 from its pinned
 
 ### How closely do the TypeScript and Swift parsers match?
 
-Both implementations pass 139 shared fixtures and produced zero differences across 12,000 generated block documents and 10,000 incremental document runs on Node 22, 24, and 26. Each can apply JSON changes emitted by the other. Only TypeScript includes includeRanges, customFences on parseAnswerMarkdown, and v1 block patches.
+Both implementations pass 139 shared fixtures and additional shared syntax, change-v2, round-trip, and reuse suites, with zero differences across 12,000 generated block documents and 10,000 incremental document runs on Node 22, 24, and 26. Each applies v: 1 and v: 2 JSON changes emitted by the other and writes identical Markdown via writeAnswerMarkdown. Only TypeScript includes includeRanges, customFences on parseAnswerMarkdown, and v1 block patches.
 
 ### Can a client without the parser render streaming changes?
 
-Yes. A server can parse with createAnswerDocument() and send a snapshot followed by small JSON changes over your transport. Clients import applyAnswerChange to update their view state without bundling the parser.
+Yes. A server can parse with createAnswerDocument() (or changeVersion: 2 to send only new text inside long open table cells and list items) and send a snapshot followed by small JSON changes over your transport. Clients import applyAnswerChange to update their view state without bundling the parser.
 
 ### Which Node.js, Swift, and browser environments are verified?
 
-Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
+Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 (CI) and 6.4 (109 local tests) on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
 
 ### What are the document size limits and error codes?
 

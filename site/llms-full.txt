@@ -54,8 +54,8 @@ Treat every block as untrusted data. Check URL schemes and authorize document ac
 
 ## Compatibility and limitations
 
-- **Version & maturity:** `v0.2.0` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply `v: 1` changes).
-- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (59/59 Swift tests; Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
+- **Version & maturity:** `v0.2.0` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply `v: 1` and `v: 2` changes).
+- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (109/109 local Swift 6.4 tests; 59/59 Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
 - **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
 
 ## What does a full reparse cost?
@@ -95,6 +95,7 @@ For Swift 6 run `swift test` in the checkout instead of the npm commands. See th
 - [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
 - [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
 - [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
+- [Schema for changes of version 2](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v2.json)
 - [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
 - [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
@@ -205,6 +206,7 @@ Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markd
 - [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
 - [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
 - [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
+- [Schema for changes of version 2](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v2.json)
 - [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
 - [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)
@@ -270,15 +272,15 @@ The package is not published on the npm registry. Install v0.2.0 from its pinned
 
 ### How closely do the TypeScript and Swift parsers match?
 
-Both implementations pass 139 shared fixtures and produced zero differences across 12,000 generated block documents and 10,000 incremental document runs on Node 22, 24, and 26. Each can apply JSON changes emitted by the other. Only TypeScript includes includeRanges, customFences on parseAnswerMarkdown, and v1 block patches.
+Both implementations pass 139 shared fixtures and additional shared syntax, change-v2, round-trip, and reuse suites, with zero differences across 12,000 generated block documents and 10,000 incremental document runs on Node 22, 24, and 26. Each applies v: 1 and v: 2 JSON changes emitted by the other and writes identical Markdown via writeAnswerMarkdown. Only TypeScript includes includeRanges, customFences on parseAnswerMarkdown, and v1 block patches.
 
 ### Can a client without the parser render streaming changes?
 
-Yes. A server can parse with createAnswerDocument() and send a snapshot followed by small JSON changes over your transport. Clients import applyAnswerChange to update their view state without bundling the parser.
+Yes. A server can parse with createAnswerDocument() (or changeVersion: 2 to send only new text inside long open table cells and list items) and send a snapshot followed by small JSON changes over your transport. Clients import applyAnswerChange to update their view state without bundling the parser.
 
 ### Which Node.js, Swift, and browser environments are verified?
 
-Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
+Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 (CI) and 6.4 (109 local tests) on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
 
 ### What are the document size limits and error codes?
 

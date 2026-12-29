@@ -50,9 +50,11 @@ function hasGitCommit(sha) {
 const workDir = mkdtempSync(join(BASE_TMP, "oam-consumer-"))
 const packDir = join(workDir, "pack")
 const consumerDir = join(workDir, "consumer")
+const quickstartDir = join(workDir, "quickstart")
 const oldDir = join(workDir, "old")
 mkdirSync(packDir, { recursive: true })
 mkdirSync(consumerDir, { recursive: true })
+mkdirSync(quickstartDir, { recursive: true })
 mkdirSync(oldDir, { recursive: true })
 
 try {
@@ -323,6 +325,10 @@ const again: AnswerSnapshot = reuseAnswerBlocks(view, parseAnswerDocument(writeA
 check(again.nodes.length === nodes.length && again.nodes.every((node, i) => node === nodes[i]), "expected the old nodes after a round trip")
 const blocks = reuseAnswerBlocks(answerSnapshotBlocks(view), answerSnapshotBlocks(again))
 check(writeAnswerMarkdown(blocks).startsWith("> [!NOTE] Seen in [1]\\n\\n- [x] Ship"), "expected the text of the blocks")
+const edited = [...blocks]
+edited[2] = { type: "p", runs: [{ text: "Area updated." }] }
+const afterEdit = reuseAnswerBlocks(blocks, answerSnapshotBlocks(parseAnswerDocument(writeAnswerMarkdown(edited), options)))
+check(afterEdit.length === blocks.length && afterEdit[0] === blocks[0] && afterEdit[1] === blocks[1] && afterEdit[2] !== blocks[2] && afterEdit[3] === blocks[3], "expected unchanged blocks to keep reference identity after an edit")
 try {
   sender.append("more")
   check(false, "expected an error")
@@ -335,15 +341,23 @@ console.log("consumer-0.2.0: all 13 new exports and ./schema/change-v1 passed")
 check(schemaV2["x-schema-version"] === 2, "expected change schema v2")
 const newer: AnswerDocumentOptionsV2 = { acceptReference: options.acceptReference, changeVersion: 2 }
 const [older, longRow]: [AnswerDocument, AnswerDocument<AnswerChangeV2>] = [createAnswerDocument({ changeVersion: 1 }), createAnswerDocument(newer)]
-const table = "| a | b |\\n| --- | --- |\\n| 1 | " + "word ".repeat(200)
+const tableAndList = "| a | b |\\n| --- | --- |\\n| 1 | " + "word ".repeat(200) + "|\\n\\n- " + "item ".repeat(200)
 let views: AnswerSnapshot[] = [emptyAnswerSnapshot, emptyAnswerSnapshot]
-const placed: AnswerChangeOpV2[] = []
-for (const unit of table) {
-  const change: AnswerChangeV2 = longRow.append(unit)
-  for (const op of change.ops) if ("row" in op) placed.push(op)
+const placedRows: AnswerChangeOpV2[] = []
+const placedItems: AnswerChangeOpV2[] = []
+for (const unit of tableAndList) {
+  const change: AnswerChangeV2 = JSON.parse(JSON.stringify(longRow.append(unit)))
+  for (const op of change.ops) {
+    if ("row" in op) placedRows.push(op)
+    if ("item" in op) placedItems.push(op)
+  }
   views = [applyAnswerChange(views[0], older.append(unit)), applyAnswerChange(views[1], change)]
 }
-check(placed.length > 500 && JSON.stringify(views[0]) === JSON.stringify(views[1]), "both versions must give the same view")
+views = [
+  applyAnswerChange(views[0], older.finish()),
+  applyAnswerChange(views[1], JSON.parse(JSON.stringify(longRow.finish())) as AnswerChangeV2),
+]
+check(placedRows.length > 500 && placedItems.length > 500 && JSON.stringify(views[0]) === JSON.stringify(views[1]), "both versions must give the same view")
 console.log("changes of version 2: AnswerChangeV2, AnswerDocumentOptionsV2 and ./schema/change-v2 passed")
 `
   writeFileSync(join(consumerDir, "document.ts"), documentSource)
@@ -371,6 +385,46 @@ console.log("changes of version 2: AnswerChangeV2, AnswerDocumentOptionsV2 and .
   for (const file of ["consumer.js", "document.js"]) {
     console.log(run(process.execPath, [join(consumerDir, "out", file)], { cwd: consumerDir }).stdout.trim())
   }
+
+  // 5b. Extract the first JavaScript Quick Start block verbatim from README.md, install the packed
+  //     tarball into an empty temporary directory (offline, --ignore-scripts), run quickstart.mjs,
+  //     and verify its stdout matches the expected output block right below it in README.md.
+  const readme = readFileSync(join(ROOT, "README.md"), "utf8")
+  const readmeBlocks = [...readme.matchAll(/^(`{3,})(\w*)\n([\s\S]*?)^\1$/gm)].map((match) => ({
+    language: match[2],
+    text: match[3],
+    start: match.index,
+    end: match.index + match[0].length,
+  }))
+  const firstJsIndex = readmeBlocks.findIndex((block) => block.language === "js")
+  assert.ok(firstJsIndex >= 0, "README.md has no JavaScript quick-start block")
+  const quickstartCode = readmeBlocks[firstJsIndex].text
+  const outputBlock = readmeBlocks[firstJsIndex + 1]
+  assert.ok(
+    outputBlock &&
+      outputBlock.language === "text" &&
+      /^\s*(?:[^\n]{0,80}:\s*)?$/.test(readme.slice(readmeBlocks[firstJsIndex].end, outputBlock.start)),
+    "README.md must have an expected text output block immediately below its first JavaScript block",
+  )
+  run("npm", [
+    "install",
+    "--offline",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--prefix",
+    quickstartDir,
+    tarballPath,
+  ])
+  const quickstartFile = join(quickstartDir, "quickstart.mjs")
+  writeFileSync(quickstartFile, quickstartCode)
+  const quickstartOut = run(process.execPath, [quickstartFile], { cwd: quickstartDir }).stdout
+  assert.equal(
+    quickstartOut,
+    outputBlock.text,
+    "README.md verbatim quickstart.mjs output did not match the expected output block",
+  )
+  console.log("readme-quickstart: verbatim quickstart.mjs ran in an empty folder and matched README output")
 
   // 6. Old -> new -> old compatibility across all 139 fixtures + stored snapshot downgrade
   if (!hasGitCommit(BASELINE_COMMIT)) {
