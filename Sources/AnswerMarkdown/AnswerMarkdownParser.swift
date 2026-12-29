@@ -448,7 +448,7 @@ struct InlineReader {
     /// The last run is an open formula. Only its closer, or one of an opener before it, does more than make it longer.
     case formula(closer: UInt16, watch: Openers)
     /// A destination that is still arriving hides it.
-    case hidden(depth: Int)
+    case hidden(depth: Int, tick: Bool, star: Bool, paren: Bool, slash: Bool)
   }
 
   /// Openers without a closer. While none arrives, they are ordinary text for every span after them.
@@ -476,19 +476,26 @@ struct InlineReader {
     /// The first run is ordinary text, which joins ordinary text before it.
     var opensWithText = false
     var end = End.closed
+    /// Start offset of each run in `units` when `recordStarts` is true.
+    var starts: [Int] = []
+    /// Whether `scan` matched at least one complete span.
+    var hasSpan = false
   }
 
   /// `continues`: runs exist before this range, so an empty result is valid.
-  func runs(_ lo: Int, _ hi: Int, streaming: Bool, continues: Bool) -> Reading {
+  func runs(_ lo: Int, _ hi: Int, streaming: Bool, continues: Bool, recordStarts: Bool = false) -> Reading {
     guard hasMarker(lo, hi) else {
       if continues && lo == hi { return Reading(runs: []) }
-      return Reading(runs: [AnswerRun(text: units.string(lo, hi))], opensWithText: true)
+      return Reading(
+        runs: [AnswerRun(text: units.string(lo, hi))], opensWithText: true,
+        starts: recordStarts ? [lo] : [])
     }
-    var out = Output(last: lo)
+    var out = Output(last: lo, recordStarts: recordStarts)
     var end = End.closed
     if !streaming {
       scan(lo, hi, failed: { _, _ in false }, span: { add($0, to: &out) })
       if out.last < hi {
+        if recordStarts { out.starts.append(out.last) }
         out.runs.append(AnswerRun(text: units.string(out.last, hi)))
         end = .text
       }
@@ -499,17 +506,38 @@ struct InlineReader {
       if body > lo { end = heal(lo, body, isEnd: body == visible, into: &out) }
       if body < visible {
         if out.runs.isEmpty { out.opensWithMath = true }
+        if recordStarts { out.starts.append(body) }
         out.runs.append(AnswerRun(text: units.string(body, hi)))
         // Closing a destination can expose a style marker before the open formula.
         if visible < hi { watch.insert(.bracket) }
         end = .formula(closer: units[body] == 36 ? 36 : units[body + 1] == 40 ? 41 : 93, watch: watch)
       } else if visible < hi {
-        end = .hidden(depth: destination(visible + 1, hi).depth)
+        var hasTick = false
+        var hasOpenStar = false
+        var hasProtected = false
+        let firstBracket = units.find(91, lo, visible)
+        let hasTwoBrackets = firstBracket < visible && units.find(91, firstBracket + 1, visible) < visible
+        scan(lo, visible, failed: { at, why in
+          if why == .open {
+            if units[at] == 96 { hasTick = true }
+            else if units[at] == 42 { hasOpenStar = true }
+          }
+          return false
+        }, span: { span in
+          if span.kind == .code || span.kind == .math { hasProtected = true }
+        })
+        end = .hidden(
+          depth: destination(visible + 1, hi).depth, tick: hasTick,
+          star: hasOpenStar && hasProtected, paren: extended && hasProtected && hasTwoBrackets,
+          slash: units.isEscaped(hi, from: visible + 1))
       }
     }
-    if out.runs.isEmpty && !continues { out.runs.append(AnswerRun(text: "")) }
+    if out.runs.isEmpty && !continues {
+      if recordStarts { out.starts.append(lo) }
+      out.runs.append(AnswerRun(text: ""))
+    }
     let opensWithText = !out.opensWithMath && out.runs.first.map(isPlain) == true
-    return Reading(runs: out.runs, opensWithText: opensWithText, end: end)
+    return Reading(runs: out.runs, opensWithText: opensWithText, end: end, starts: out.starts, hasSpan: out.hasSpan)
   }
 
   /// An open formula hides every marker after it: from here the text is one raw run.
@@ -536,11 +564,19 @@ struct InlineReader {
     var runs: [AnswerRun] = []
     var last: Int
     var opensWithMath = false
+    var recordStarts = false
+    var starts: [Int] = []
+    var hasSpan = false
   }
 
   private func add(_ span: Span, to out: inout Output) {
-    if span.start > out.last { out.runs.append(AnswerRun(text: units.string(out.last, span.start))) }
+    out.hasSpan = true
+    if span.start > out.last {
+      if out.recordStarts { out.starts.append(out.last) }
+      out.runs.append(AnswerRun(text: units.string(out.last, span.start)))
+    }
     if span.kind == .math && out.runs.isEmpty { out.opensWithMath = true }
+    if out.recordStarts { out.starts.append(span.start) }
     out.runs.append(run(span))
     out.last = span.end
   }
@@ -606,23 +642,31 @@ struct InlineReader {
     let last = out.last
     guard last < hi else { return .closed }
     guard let opener = healOpener(last, hi) else {
+      if out.recordStarts { out.starts.append(last) }
       out.runs.append(AnswerRun(text: pendingLabel(last, hi)))
       return labelStaysOpen(last, hi) ? .text : .closed
     }
-    if opener.at > last { out.runs.append(AnswerRun(text: pendingLabel(last, opener.at))) }
+    if opener.at > last {
+      if out.recordStarts { out.starts.append(last) }
+      out.runs.append(AnswerRun(text: pendingLabel(last, opener.at)))
+    }
     var run = AnswerRun(text: "")
     var start = opener.at + 1
     var stop = hi
     switch opener.kind {
     case .code:
+      if out.recordStarts { out.starts.append(start) }
       if start == hi { return .closed }
       out.runs.append(AnswerRun(text: units.string(start, hi), code: true))
       return .text
     case .bold:
       run.bold = true
       start += 1
+      if out.recordStarts { out.starts.append(start) }
       while stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
-    default: run.italic = true
+    default:
+      run.italic = true
+      if out.recordStarts { out.starts.append(start) }
     }
     if units.trimmed(start, stop).isEmpty { return .closed }
     run.text = pendingLabel(start, stop)
@@ -825,9 +869,160 @@ struct InlineReader {
     guard let pending = pendingLink(lo, hi, firstOpener: true), !passesOpeners || pending.end < hi else { return hi }
     return pending.start
   }
+
+  func pendingLinkStart(_ lo: Int, _ hi: Int) -> Int? {
+    pendingLink(lo, hi)?.start
+  }
+
+  private func isPlainSeam(_ lo: Int, _ hi: Int, _ at: Int) -> Bool {
+    guard at > lo, at < hi else { return false }
+    let cur = units[at]
+    if isLowSurrogate(cur) || units.isEscaped(at, from: lo) { return false }
+    let prev = units[at - 1]
+    let prevInert = (prev != 96 && prev != 42 && prev != 91 && prev != 92) || units.isEscaped(at - 1, from: lo)
+    let curInert = cur != 96 && cur != 42 && cur != 93 && cur != 36 && cur != 40
+    return prevInert && curInert
+  }
+
+  private func isRunSeam(_ lo: Int, _ hi: Int, _ at: Int) -> Bool {
+    guard at - 4 >= lo, at + 4 <= hi else { return false }
+    let cur = units[at]
+    if isLowSurrogate(cur) || units.isEscaped(at, from: lo) { return false }
+    let ch = units[at - 4]
+    for i in (at - 3)..<(at + 4) where units[i] != ch { return false }
+    return true
+  }
+
+  private func findSeam(
+    _ lo: Int, _ hi: Int, start: Int, step: Int, low: Int, high: Int, test: (Int, Int, Int) -> Bool
+  ) -> Int {
+    var at = start
+    var tries = 0
+    while tries < 32 && at >= low && at <= high {
+      if test(lo, hi, at) { return at }
+      at += step
+      tries += 1
+    }
+    return -1
+  }
+
+  private func hasLinkPair(_ lo: Int, _ hi: Int) -> Bool {
+    guard units.find(91, lo, hi) < hi else { return false }
+    var i = units.find(93, lo, hi)
+    while i + 1 < hi {
+      if units[i + 1] == 40 { return true }
+      i = units.find(93, i + 1, hi)
+    }
+    return false
+  }
+
+  private func hasUnclosedBracket(_ lo: Int, _ hi: Int) -> Bool {
+    var open = false
+    var i = units.find(91, lo, hi)
+    while i < hi {
+      let ch = units[i]
+      if (ch == 91 || ch == 93) && !units.isEscaped(i, from: lo) {
+        open = ch == 91
+      }
+      i += 1
+    }
+    return open
+  }
+
+  /// The context that `lo..<hi` needs, and the range `low..<high` that can be cut out while keeping inline reads identical.
+  func shorten(_ lo: Int, _ hi: Int) -> (low: Int, high: Int, run: Int)? {
+    if hasLinkPair(lo, hi) { return nil }
+    var openers: [Int: Int] = [:]
+    var hasAnySpan = false
+    scan(lo, hi, failed: { at, why in
+      if why == .open || why == .openMath {
+        let key: Int
+        if why == .openMath {
+          key = units[at] == 36 ? 0 : units[at + 1] == 40 ? 1 : 2
+        } else {
+          key = Int(units[at])
+        }
+        if openers[key] == nil { openers[key] = at }
+      }
+      return false
+    }, span: { _ in
+      hasAnySpan = true
+    })
+    if hasAnySpan { return nil }
+    var keep = Array(openers.values)
+    if let heal = healOpener(lo, hi) { keep.append(heal.at) }
+    keep.sort()
+    let pending = pendingLink(lo, hi)?.start
+    var end = hi - 4
+    for key in 0...2 {
+      if let at = openers[key] { end = min(end, at) }
+    }
+    let near = keep.filter { $0 + 3 < end }
+    for at in keep.dropFirst(near.count) { end = min(end, at) }
+    let lowStart: Int = near.last.map({ $0 + 2 }) ?? (lo + 1)
+    var low = -1
+    var high = -1
+    var plainEnd = end
+    // Prefer an even cut inside one contiguous run of a single unit so mark parity cannot flip.
+    let runHigh = findSeam(lo, hi, start: end, step: -1, low: lowStart + 1, high: end, test: isRunSeam)
+    if runHigh > 0 {
+      let ch = units[runHigh]
+      var runStart = runHigh - 4
+      while runStart > lo && units[runStart - 1] == ch { runStart -= 1 }
+      var runLow = max(lowStart, runStart + 4)
+      if ch == 92 && runLow < runHigh && units.isEscaped(runLow, from: lo) { runLow += 1 }
+      var adjHigh = runHigh
+      if runLow < adjHigh && ((adjHigh - runLow) & 1) == 1 {
+        if isRunSeam(lo, hi, adjHigh - 1) { adjHigh -= 1 }
+        else if runLow + 1 < adjHigh && isRunSeam(lo, hi, runLow + 1) { runLow += 1 }
+        else { adjHigh = -1 }
+      }
+      let pendingSafe = pending == nil || pending! < runLow || pending! >= adjHigh
+      if runLow - lo <= 64 && adjHigh > runLow && isRunSeam(lo, hi, runLow) && pendingSafe {
+        low = runLow
+        high = adjHigh
+      } else {
+        plainEnd = min(plainEnd, runStart)
+      }
+    }
+    if high <= low {
+      low = findSeam(lo, hi, start: lowStart, step: 1, low: lo + 1, high: plainEnd, test: isPlainSeam)
+      if low < 0 || low - lo > 64 { return nil }
+      var limit = plainEnd
+      if let pending, pending >= low { limit = min(limit, pending) }
+      high = findSeam(lo, hi, start: limit, step: -1, low: low + 1, high: limit, test: isPlainSeam)
+      if high <= low { return nil }
+      if hasOddBackticks(low, high, from: low) { return nil }
+      if hasUnclosedBracket(lo, low) && units.find(93, low, high) < high { return nil }
+    }
+    let read = runs(lo, hi, streaming: true, continues: false, recordStarts: true)
+    let run: Int? = read.starts.last(where: { $0 <= low })
+    let nextStart: Int = read.starts.first(where: { $0 > low }) ?? high
+    guard let run, nextStart >= high else { return nil }
+    return (low, high, run)
+  }
 }
 
 // MARK: - Inline text that still arrives
+
+/// Read and copy counts for incremental parsing work.
+struct ParseWork: Sendable {
+  var read = 0
+  var copied = 0
+}
+
+private func isPlainRun(_ run: AnswerRun) -> Bool {
+  !run.bold && !run.italic && !run.code && !run.link && run.ref == nil
+}
+
+private func sameRunStyle(_ a: AnswerRun, _ b: AnswerRun) -> Bool {
+  a.link == b.link && a.bold == b.bold && a.italic == b.italic && a.code == b.code && sameText(a.href, b.href)
+    && sameText(a.ref, b.ref)
+}
+
+private func sameRunList(_ a: [AnswerRun], _ b: [AnswerRun]) -> Bool {
+  a.elementsEqual(b) { sameText($0.text, $1.text) && sameRunStyle($0, $1) }
+}
 
 /// New runs of a node: `text` units of run number `keep` are final, and the first new run goes on with them when `joins`.
 struct RunsChange {
@@ -839,8 +1034,9 @@ struct RunsChange {
 
 /// The inline text of an open block, item or cell, without the part that is final.
 ///
-/// An update reads as little as the new units allow: nothing for ordinary text in the last run, the text after the last
-/// span when an opener before it has no closer yet, and else all of `tail`.
+/// An update reads as little as the new units allow: nothing for ordinary text in the last run, a short form when
+/// unclosed markers have no complete span, the text after the last span when an opener before it has no closer yet,
+/// and else all of `tail`.
 struct OpenText: Sendable {
   private(set) var tail: [UInt16] = []
   /// Where reading starts: runs that are final, and the final part of the ordinary run after them.
@@ -848,6 +1044,8 @@ struct OpenText: Sendable {
   /// A later start. It holds until one of its openers closes.
   private var ahead: Point?
   private var open: OpenRun?
+  /// A short form of a long unclosed tail without complete spans.
+  private var shortForm: Short?
 
   /// Up to this length a read of `tail` is as fast as the bookkeeping.
   static let short = 256
@@ -880,32 +1078,75 @@ struct OpenText: Sendable {
     let stopsAtStar: Bool
   }
 
+  /// A long rest without a complete span, kept in a short form that later text reads in the same way.
+  private struct Short: Sendable {
+    var units: [UInt16]
+    var at: Int
+    var run: Int
+    var context: [UInt16]
+    var text: Kept
+    var joined: Bool
+    var fed: Int
+    let stopsAtStar: Bool
+    let prefixRuns: [AnswerRun]
+    let opensWithText: Bool
+    /// Nil when trailing markers hide the whole run (for example `[` + repeated `*`).
+    let runStyle: AnswerRun?
+  }
+
   var isEmpty: Bool { tail.isEmpty && !base.hasRuns }
   var count: Int { tail.count }
 
-  mutating func addSpace() { tail.append(32) }
+  mutating func addSpace(_ work: inout ParseWork) {
+    tail.append(32)
+    work.copied += 1
+  }
 
   mutating func add(_ units: AnswerUnits, _ range: Range<Int>) {
+    var ignored = ParseWork()
+    add(units, range, work: &ignored)
+  }
+
+  mutating func add(_ units: AnswerUnits, _ range: Range<Int>, work: inout ParseWork) {
     var start = range.lowerBound
     if isEmpty { while start < range.upperBound && isJSTrimWhitespace(units[start]) { start += 1 } }
-    tail.append(contentsOf: units[start..<range.upperBound])
+    let slice = units[start..<range.upperBound]
+    tail.append(contentsOf: slice)
+    work.read += range.count
+    work.copied += slice.count
   }
 
   // Inside a cell every pipe is escaped. Its backslash may be in the previous piece.
-  mutating func addCell(_ units: AnswerUnits, _ range: Range<Int>) {
+  mutating func addCell(_ units: AnswerUnits, _ range: Range<Int>, work: inout ParseWork) {
     var start = range.lowerBound
     for i in range where units[i] == 124 {
-      add(units, start..<i)
+      add(units, start..<i, work: &work)
       if i == range.lowerBound { reset() }
       tail.removeLast()
       tail.append(124)
+      work.copied += 1
       start = i + 1
     }
-    add(units, start..<range.upperBound)
+    add(units, start..<range.upperBound, work: &work)
+  }
+
+  mutating func addCell(_ units: AnswerUnits, _ range: Range<Int>) {
+    var ignored = ParseWork()
+    addCell(units, range, work: &ignored)
   }
 
   /// Takes back what was added after `count`. No `grow` was in between.
-  mutating func remove(after count: Int) { tail.removeSubrange(count...) }
+  mutating func remove(after count: Int) {
+    tail.removeSubrange(count...)
+    if let shortForm, shortForm.fed > count { self.shortForm = nil }
+  }
+
+  /// Drops an ATX heading marker (`# `, `## `, `### `) once the paragraph has become a heading.
+  mutating func stripPrefix(_ count: Int, work: inout ParseWork) {
+    tail.removeFirst(count)
+    work.copied += tail.count
+    reset()
+  }
 
   /// The whole text can still become a heading: `**` around all of it, or `#` alone on the first line.
   /// Only for a text without a final part.
@@ -929,17 +1170,32 @@ struct OpenText: Sendable {
 
   /// Reads the text without a change of this state.
   func read(math: Bool, streaming: Bool, extended: Bool = true) -> RunsChange {
-    tail.withUnsafeBufferPointer { read($0, from: base, math: math, streaming: streaming, extended: extended).change }
+    var ignored = ParseWork()
+    return read(math: math, streaming: streaming, extended: extended, work: &ignored)
+  }
+
+  func read(math: Bool, streaming: Bool, extended: Bool = true, work: inout ParseWork) -> RunsChange {
+    tail.withUnsafeBufferPointer { units in
+      let hi = max(base.at, units.trimmedEnd(0, units.count))
+      work.read += hi - base.at
+      work.copied += hi - base.at
+      return read(units, from: base, math: math, streaming: streaming, extended: extended).change
+    }
   }
 
   /// What a read after `grow` starts from.
-  enum Start { case open, ahead, base }
+  enum Start { case open, short, ahead, base }
 
   /// The shortest read that is right for the text as it is now.
   func start() -> Start {
     tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
       if let open, extends(open, units, hi) { return .open }
+      if let shortForm, shortForm.fed <= hi,
+        !(shortForm.stopsAtStar && (shortForm.fed..<hi).contains(where: { units[$0] == 42 }))
+      {
+        return .short
+      }
       if let ahead, !(ahead.at..<max(ahead.at, hi)).contains(where: {
         ahead.openers.canClose(with: units[$0]) && !units.isEscaped($0, from: ahead.at)
       }) { return .ahead }
@@ -948,53 +1204,101 @@ struct OpenText: Sendable {
   }
 
   /// The same as `read` for a text that is still arriving, but from `start`.
-  func readOpen(from start: Start, heals: Bool) -> RunsChange {
+  func readOpen(from start: Start, heals: Bool, work: inout ParseWork) -> RunsChange {
     tail.withUnsafeBufferPointer { units in
-      if case .open = start, let open { return extended(open, units) }
+      let hi = units.trimmedEnd(0, units.count)
+      if case .open = start, let open {
+        work.read += max(0, hi - open.end)
+        if case .hidden = open.kind {} else { work.copied += max(0, hi - open.end) }
+        return extended(open, units)
+      }
+      if case .short = start, let shortForm, heals {
+        var copy = shortForm
+        if let change = viewShort(&copy, units, hi, work: &work, shortenIfLong: false) { return change }
+      }
       var point = base
       if case .ahead = start, let ahead { point = ahead }
+      work.read += max(0, hi - point.at)
+      work.copied += max(0, hi - point.at)
       return read(units, from: point, math: true, streaming: heals).change
     }
   }
 
   /// Reads the text and keeps what the next read does not need to see again. `keepsAll`: nothing becomes final.
   mutating func grow(from start: Start, heals: Bool, keepsAll: Bool = false) -> RunsChange {
+    var ignored = ParseWork()
+    return grow(from: start, heals: heals, keepsAll: keepsAll, work: &ignored)
+  }
+
+  /// Reads the text and keeps what the next read does not need to see again. `keepsAll`: nothing becomes final.
+  mutating func grow(from start: Start, heals: Bool, keepsAll: Bool = false, work: inout ParseWork) -> RunsChange {
+    var effectiveStart = start
+    if case .short = effectiveStart {
+      if heals, var active = shortForm {
+        let result = tail.withUnsafeBufferPointer { units -> RunsChange? in
+          let hi = units.trimmedEnd(0, units.count)
+          return viewShort(&active, units, hi, work: &work, shortenIfLong: true)
+        }
+        if let result {
+          shortForm = active
+          open = nil
+          return result
+        }
+      }
+      shortForm = nil
+      effectiveStart = .base
+    }
     let known = open
     var (point, run) = (base, OpenRun?.none)
-    if case .ahead = start, let ahead { point = ahead }
+    if case .ahead = effectiveStart, let ahead { point = ahead }
     let change = tail.withUnsafeBufferPointer { units -> RunsChange in
       let hi = units.trimmedEnd(0, units.count)
-      if case .open = start, let known {
+      if case .open = effectiveStart, let known {
         var next = known
         next.end = max(known.end, hi)
-        if case .hidden(let depth) = known.kind {
-          let reader = InlineReader(units: units, math: true)
-          // Recheck a trailing escape with the first character of the next piece.
-          if hi > known.end && units[hi - 1] == 92 { next.end -= 1 }
-          next.kind = .hidden(depth: reader.destination(known.end, hi, depth: depth).depth)
-        } else { next.text.add(units, known.end..<next.end) }
+        work.read += next.end - known.end
+        if case .hidden(var depth, let tick, let star, let paren, var slash) = known.kind {
+          for i in known.end..<next.end {
+            let unit = units[i]
+            if slash { slash = false }
+            else if unit == 92 { slash = true }
+            else if unit == 40 { depth += 1 }
+            else if unit == 41 { depth -= 1 }
+          }
+          next.kind = .hidden(depth: depth, tick: tick, star: star, paren: paren, slash: slash)
+        } else {
+          next.text.add(units, known.end..<next.end)
+          work.copied += next.end - known.end
+        }
         run = next
         return extended(known, units)
       }
+      work.read += max(0, hi - point.at)
+      work.copied += max(0, hi - point.at)
       let read = read(units, from: point, math: true, streaming: heals)
       if hi - point.at > Self.short { run = openRun(after: read.change, read.end, from: point, units, hi, stopsAtStar: keepsAll) }
       return read.change
     }
     open = run
-    if case .open = start { return change }
-    if case .base = start {
+    if case .open = effectiveStart { return change }
+    shortForm = nil
+    if case .base = effectiveStart {
       ahead = nil
-      if !keepsAll { commit() }
+      if !keepsAll { commit(work: &work) }
     }
-    if tail.count > Self.short { moveAhead() }
+    if tail.count > Self.short { moveAhead(work: &work) }
+    if open == nil && ahead == nil && heals && tail.count > Self.short {
+      shortForm = makeShort(stopsAtStar: keepsAll, work: &work)
+    }
     return change
   }
 
   /// Moves what is final out of `tail`.
-  mutating func commit() {
+  mutating func commit(work: inout ParseWork) {
     var next = base
     let end = tail.withUnsafeBufferPointer { units -> Int in
       let hi = units.trimmedEnd(0, units.count)
+      work.read += hi
       let decided = InlineReader(units: units, math: true).decided(0, hi, afterText: next.text.units > 0)
       next.move(by: decided, in: units)
       return decided.end
@@ -1002,28 +1306,186 @@ struct OpenText: Sendable {
     next.at = 0
     base = next
     ahead = nil
-    tail.removeFirst(end)
-    open?.end -= end
+    shortForm = nil
+    if end > 0 {
+      tail.removeFirst(end)
+      work.copied += tail.count
+      open?.end -= end
+    }
   }
 
   /// Forgets every short cut: the next read sees all of `tail`.
   mutating func reset() {
     ahead = nil
     open = nil
+    shortForm = nil
   }
 
-  var hasShortcut: Bool { ahead != nil || open != nil }
+  var hasShortcut: Bool { ahead != nil || open != nil || shortForm != nil }
 
-  private mutating func moveAhead() {
+  private mutating func moveAhead(work: inout ParseWork) {
     var next = ahead ?? base
     let from = next.at
     tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
       if hi <= from { return }
+      work.read += hi - from
       let decided = InlineReader(units: units, math: true).decided(from, hi, afterText: next.text.units > 0, passesOpeners: true)
       next.move(by: decided, in: units)
     }
     if next.at > from { ahead = next }
+  }
+
+  private func makeShort(stopsAtStar: Bool, work: inout ParseWork) -> Short? {
+    tail.withUnsafeBufferPointer { units in
+      let hi = units.trimmedEnd(0, units.count)
+      guard hi > Self.short else { return nil }
+      let reader = InlineReader(units: units, math: true)
+      work.read += hi
+      guard let cut = reader.shorten(0, hi) else { return nil }
+      let fullRead = reader.runs(0, hi, streaming: true, continues: false, recordStarts: true)
+      if case .hidden = fullRead.end { return nil }
+      guard !fullRead.hasSpan else { return nil }
+      let nextUnits = Array(units[0..<cut.low]) + Array(units[cut.high..<hi])
+      work.copied += nextUnits.count
+      let read = nextUnits.withUnsafeBufferPointer { buf in
+        InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+      }
+      if case .hidden = read.end { return nil }
+      guard !read.hasSpan, fullRead.runs.count == read.runs.count, fullRead.opensWithText == read.opensWithText,
+        let at = read.starts.firstIndex(of: cut.run), fullRead.starts.firstIndex(of: cut.run) == at
+      else { return nil }
+      guard sameRunList(Array(fullRead.runs[0..<at]), Array(read.runs[0..<at])) else { return nil }
+      if at == read.runs.count {
+        return Short(
+          units: nextUnits, at: cut.low, run: cut.run, context: [],
+          text: Kept(), joined: false, fed: hi, stopsAtStar: stopsAtStar,
+          prefixRuns: read.runs, opensWithText: read.opensWithText, runStyle: nil)
+      }
+      guard sameRunStyle(fullRead.runs[at], read.runs[at]) else { return nil }
+      if at + 1 < read.runs.count {
+        guard sameRunList(Array(fullRead.runs[(at + 1)...]), Array(read.runs[(at + 1)...])) else { return nil }
+      }
+      let bodyEnd: Int = at + 1 < fullRead.starts.count ? fullRead.starts[at + 1] : hi
+      let hiddenStart: Int = reader.pendingLinkStart(0, bodyEnd) ?? -1
+      let shift = hiddenStart >= cut.run && hiddenStart < cut.low && !read.runs[at].code ? 1 : 0
+      let context: [UInt16] = shift == 1
+        ? Array(units[cut.run..<hiddenStart]) + Array(units[(hiddenStart + 1)..<cut.low])
+        : Array(units[cut.run..<cut.low])
+      let cutSlice = Array(units[cut.low..<cut.high])
+      let fullUTF16 = Array(fullRead.runs[at].text.utf16)
+      let shortUTF16 = Array(read.runs[at].text.utf16)
+      guard fullUTF16.count - shortUTF16.count == cutSlice.count,
+        shortUTF16.starts(with: context), fullUTF16.starts(with: context),
+        Array(fullUTF16[context.count..<(context.count + cutSlice.count)]) == cutSlice,
+        Array(fullUTF16[(context.count + cutSlice.count)...]) == Array(shortUTF16[context.count...])
+      else { return nil }
+      var shown = Kept()
+      if shift == 1 {
+        shown.add(units, cut.run..<hiddenStart)
+        shown.add(units, (hiddenStart + 1)..<cut.high)
+      } else {
+        shown.add(units, cut.run..<cut.high)
+      }
+      let joined = at == 0 && cut.run == 0 && base.text.units > 0 && read.opensWithText
+      if joined {
+        shown.units += base.text.units
+        shown.bytes += base.text.bytes
+      }
+      guard shown.units > 0 else { return nil }
+      return Short(
+        units: nextUnits, at: cut.low, run: cut.run, context: context,
+        text: shown, joined: joined, fed: hi, stopsAtStar: stopsAtStar,
+        prefixRuns: Array(read.runs[0..<at]), opensWithText: read.opensWithText, runStyle: read.runs[at])
+    }
+  }
+
+  private func viewShort(
+    _ short: inout Short, _ units: AnswerUnits, _ hi: Int, work: inout ParseWork, shortenIfLong: Bool
+  ) -> RunsChange? {
+    if hi > short.fed {
+      short.units.append(contentsOf: units[short.fed..<hi])
+      work.copied += hi - short.fed
+      short.fed = hi
+    }
+    work.read += short.units.count
+    let read = short.units.withUnsafeBufferPointer { buf in
+      InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+    }
+    if read.hasSpan { return nil }
+    if case .hidden = read.end { return nil }
+    guard read.opensWithText == short.opensWithText, let at = read.starts.firstIndex(of: short.run) else { return nil }
+    let shift = base.text.units > 0 && !read.opensWithText ? 1 : 0
+    let change: RunsChange
+    var looseUTF16: [UInt16] = []
+    if at == read.runs.count {
+      guard short.runStyle == nil, sameRunList(read.runs, short.prefixRuns) else { return nil }
+      let keepRun = base.runs + shift + at
+      change = RunsChange(keep: keepRun, text: Kept(), runs: [], joins: false)
+    } else {
+      guard let style = short.runStyle, sameRunStyle(read.runs[at], style),
+        sameRunList(Array(read.runs[0..<at]), short.prefixRuns)
+      else { return nil }
+      let runText = read.runs[at].text
+      let runUTF16 = runText.utf16
+      guard runUTF16.count >= short.context.count else { return nil }
+      var idx = runUTF16.startIndex
+      for expected in short.context {
+        if runUTF16[idx] != expected { return nil }
+        idx = runUTF16.index(after: idx)
+      }
+      let loose = String(runText[idx...])
+      if shortenIfLong && short.units.count >= 128 { looseUTF16 = Array(loose.utf16) }
+      work.copied += loose.utf16.count
+      let keepRun = base.runs + shift + at
+      var outRuns: [AnswerRun] = [AnswerRun(text: loose)]
+      if at + 1 < read.runs.count { outRuns.append(contentsOf: read.runs[(at + 1)...]) }
+      change = RunsChange(keep: keepRun, text: short.text, runs: outRuns, joins: true)
+    }
+    if shortenIfLong && short.units.count >= 128 {
+      let cut = short.units.withUnsafeBufferPointer { buf in
+        InlineReader(units: buf, math: true).shorten(0, buf.count)
+      }
+      if let cut, cut.run == short.run, cut.high > short.at, cut.low >= short.at {
+        let more = Array(short.units[short.at..<cut.low])
+        if !more.contains(91) {
+          let kept = Array(short.units[0..<cut.low]) + Array(short.units[cut.high...])
+          let keptRead = kept.withUnsafeBufferPointer { buf in
+            InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+          }
+          let isHidden: Bool
+          if case .hidden = keptRead.end { isHidden = true } else { isHidden = false }
+          if !isHidden && !keptRead.hasSpan && keptRead.runs.count == read.runs.count && keptRead.opensWithText == short.opensWithText,
+            let keptAt = keptRead.starts.firstIndex(of: short.run), keptAt == at
+          {
+            if let style = short.runStyle {
+              if keptAt < keptRead.runs.count && sameRunStyle(keptRead.runs[keptAt], style) {
+                let added = Array(short.units[short.at..<cut.high])
+                let nextCtx = short.context + more
+                let keptUTF16 = Array(keptRead.runs[keptAt].text.utf16)
+                if keptUTF16.starts(with: nextCtx) && looseUTF16.starts(with: added)
+                  && Array(looseUTF16[added.count...]) == Array(keptUTF16[nextCtx.count...])
+                {
+                  short.context = nextCtx
+                  let startAt = short.at
+                  short.units.withUnsafeBufferPointer { buf in
+                    short.text.add(buf, startAt..<cut.high)
+                  }
+                  short.units = kept
+                  short.at = cut.low
+                  work.copied += short.units.count
+                }
+              }
+            } else if keptAt == keptRead.runs.count {
+              short.units = kept
+              short.at = cut.low
+              work.copied += short.units.count
+            }
+          }
+        }
+      }
+    }
+    return change
   }
 
   private func read(
@@ -1042,10 +1504,12 @@ struct OpenText: Sendable {
     var kind = end
     switch end {
     case .closed: return nil
-    case .formula(let closer, let watch): kind = .formula(closer: closer, watch: watch.union(point.openers))
+    case .formula(let closer, let watch):
+      if units[hi - 1] == (closer == 36 ? 36 : 92) { return nil }
+      kind = .formula(closer: closer, watch: watch.union(point.openers))
     case .text:
       if isInlineUnit(units[hi - 1]) && !(units[hi - 1] == 91 && units[hi - 2] == 91) { return nil }
-    case .hidden: if endsHiding(units[hi - 1]) { return nil }
+    case .hidden: break
     }
     var text = Kept(units: last.text.utf16.count, bytes: last.text.utf8.count)
     if change.joins && change.runs.count == 1 {
@@ -1057,31 +1521,37 @@ struct OpenText: Sendable {
     return OpenRun(index: count - 1, text: text, end: hi, kind: kind, stopsAtStar: stopsAtStar)
   }
 
-  /// Recheck code spans, formulas and escapes around a hidden destination.
-  private func endsHiding(_ unit: UInt16) -> Bool { unit == 96 || unit == 36 || unit == 92 }
-
   /// No unit after `open.end` does more than make the last run longer.
   private func extends(_ open: OpenRun, _ units: AnswerUnits, _ hi: Int) -> Bool {
-    var depth = 0
-    if case .hidden(let initial) = open.kind { depth = initial }
+    if case .hidden(var depth, let tick, let star, let paren, var slash) = open.kind {
+      for i in open.end..<max(open.end, hi) {
+        let unit = units[i]
+        if tick && unit == 96 { return false }
+        if (star || open.stopsAtStar) && unit == 42 { return false }
+        if slash {
+          slash = false
+          continue
+        }
+        if unit == 92 {
+          slash = true
+        } else if unit == 40 {
+          depth += 1
+        } else if unit == 41 {
+          if paren || depth == 0 { return false }
+          depth -= 1
+        }
+      }
+      return true
+    }
     for i in open.end..<max(open.end, hi) {
       let unit = units[i]
       if !isInlineUnit(unit) { continue }
       switch open.kind {
-      case .closed: return false
+      case .closed, .hidden: return false
       case .text:
         if unit != 91 || i == 0 || units[i - 1] != 91 { return false }
       case .formula(let closer, let watch):
         if watch.canClose(with: unit) || (unit == closer && units[i - 1] == (closer == 36 ? 36 : 92)) { return false }
-      case .hidden:
-        if unit == 92 && (i + 1 == hi || units[i + 1] == 40 || units[i + 1] == 41) { continue }
-        if endsHiding(unit) || (unit == 42 && open.stopsAtStar) { return false }
-        if i > open.end && units[i - 1] == 92 { continue }
-        if unit == 40 { depth += 1 }
-        if unit == 41 {
-          if depth == 0 { return false }
-          depth -= 1
-        }
       }
     }
     return true
@@ -1112,11 +1582,11 @@ struct OpenLine: Sendable {
   /// Another open block is before the line, and the first pipe can make the line a row of it.
   var waitsForPipe = false
 
-  init(_ units: AnswerUnits, _ place: Place, _ text: Range<Int>, waitsForPipe: Bool = false) {
+  init(_ units: AnswerUnits, _ place: Place, _ text: Range<Int>, waitsForPipe: Bool = false, work: inout ParseWork) {
     self.place = place
     self.at = text.upperBound
     self.waitsForPipe = waitsForPipe
-    if case .cell = place { self.text.addCell(units, text) } else { self.text.add(units, text) }
+    if case .cell = place { self.text.addCell(units, text, work: &work) } else { self.text.add(units, text, work: &work) }
   }
 
   enum Growth {
@@ -1127,8 +1597,9 @@ struct OpenLine: Sendable {
   }
 
   /// Reads the units up to `end`. After `none` this state is not valid any more.
-  mutating func grow(_ units: AnswerUnits, to end: Int) -> Growth {
+  mutating func grow(_ units: AnswerUnits, to end: Int, work: inout ParseWork) -> Growth {
     var lastPipe = -1
+    work.read += max(0, end - at)
     for i in at..<end {
       let unit = units[i]
       if unit == 10 { return .none }
@@ -1141,11 +1612,11 @@ struct OpenLine: Sendable {
     let stop = units.trimmedEnd(at, end)
     if stop == at { return .unchanged }
     if case .cell(let row, let first, let start) = place, lastPipe >= 0 {
-      return .changed(Draft(start: -1, content: closeCells(units, row: row, first: first, start: start, lastPipe: lastPipe, stop: stop)))
+      return .changed(Draft(start: -1, content: closeCells(units, row: row, first: first, start: start, lastPipe: lastPipe, stop: stop, work: &work)))
     }
-    if case .cell = place { text.addCell(units, at..<stop) } else { text.add(units, at..<stop) }
+    if case .cell = place { text.addCell(units, at..<stop, work: &work) } else { text.add(units, at..<stop, work: &work) }
     at = stop
-    let change = text.grow(from: text.start(), heals: true)
+    let change = text.grow(from: text.start(), heals: true, work: &work)
     switch place {
     case .cell(let row, let cell, _): return .changed(Draft(start: -1, content: .cell(row: row, cell: cell, change)))
     case .item(let item): return .changed(Draft(start: -1, content: .item(item, change)))
@@ -1154,11 +1625,13 @@ struct OpenLine: Sendable {
   }
 
   private mutating func closeCells(
-    _ units: AnswerUnits, row: Int, first: Int, start: Int, lastPipe: Int, stop: Int
+    _ units: AnswerUnits, row: Int, first: Int, start: Int, lastPipe: Int, stop: Int, work: inout ParseWork
   ) -> Draft.Content {
     let inline = InlineReader(units: units, math: true)
     var cells: [[AnswerRun]] = []
     var from = start
+    work.read += max(0, stop - start)
+    work.copied += max(0, stop - start)
     while from <= lastPipe {
       let pipe = units.findOpen(124, from, stop, from: from)
       cells.append(inline.cell(units.trimmed(from, pipe), streaming: false))
@@ -1168,8 +1641,8 @@ struct OpenLine: Sendable {
     text = OpenText()
     at = stop
     if from < stop {
-      text.addCell(units, from..<stop)
-      cells.append(text.grow(from: .base, heals: true).runs)
+      text.addCell(units, from..<stop, work: &work)
+      cells.append(text.grow(from: .base, heals: true, work: &work).runs)
     }
     return .cells(row: row, keep: first, cells)
   }
@@ -1211,11 +1684,13 @@ struct Resume: Sendable {
   var context = Context.none
 }
 
-/// An open paragraph or quote. Its lines are one text, joined with spaces.
+/// An open paragraph, quote, or joined ATX heading (`#\n` + text). Its lines are one text, joined with spaces.
 struct Prose: Sendable {
   let quote: Bool
   let start: Int
   let indent: Int
+  /// Non-zero when `#`, `##` or `###` on its own line has joined with following text to form an ATX heading.
+  var headingLevel = 0
   var text = OpenText()
   /// `text` has every unit of a paragraph, because together they can still become a heading.
   var isWhole: Bool
@@ -1425,6 +1900,7 @@ struct BlockReader {
   private(set) var fastIsGuarded = false
   /// The last line of the last block, when new text in it needs no parse from the start of the line.
   private(set) var openLine: OpenLine?
+  private(set) var work = ParseWork()
 
   /// Ends the parse at the first boundary with this property. Set for a rewrite only.
   var stopsAt: ((Int) -> Bool)?
@@ -1461,6 +1937,7 @@ struct BlockReader {
   mutating func read(from resume: inout Resume) -> Bool {
     firstNode = resume.node
     var at = resume.offset
+    work.read += max(0, end - at)
     switch resume.context {
     case .none: break
     case .rows(let keep):
@@ -1539,6 +2016,7 @@ struct BlockReader {
         if isStopped { return true }
         keepOpenHeading(line, hasPipe: hasPipe)
         if let heading = heading(units, line.lo, line.hi, streaming: extended && streaming && !line.complete) {
+          work.copied += line.hi - line.lo
           drafts.append(Draft(start: line.start, content: .block(heading), indent: indent(line)))
         }
         if line.complete && !hasPipe { settle(line.next, proof: line.next) }
@@ -1700,6 +2178,7 @@ struct BlockReader {
       let line = self.line(at)
       if units.find(124, line.lo, line.hi) == line.hi { break }
       rows.append(cells(line, healLast: isTail(line)))
+      work.copied += line.hi - line.lo
       last = at
       at = line.next
     }
@@ -1746,7 +2225,7 @@ struct BlockReader {
       cell += 1
       start = pipe + 1
     }
-    openLine = OpenLine(units, .cell(row: number, cell: cell, start: start), start..<line.hi)
+    openLine = OpenLine(units, .cell(row: number, cell: cell, start: start), start..<line.hi, work: &work)
   }
 
   /// A line break other than LF inside the text would make the line a paragraph, so a line that has one is not kept.
@@ -1756,13 +2235,13 @@ struct BlockReader {
       // A line of markers alone can become a divider.
       text.contains(where: { units[$0] != marker && units[$0] != 32 })
     else { return }
-    openLine = OpenLine(units, .item(number), text, waitsForPipe: waitsForPipe(line))
+    openLine = OpenLine(units, .item(number), text, waitsForPipe: waitsForPipe(line), work: &work)
   }
 
   private mutating func keepOpenHeading(_ line: Line, hasPipe: Bool) {
     guard isLongAndOpen(line), let (_, start) = headingText(units, line.lo, line.hi), !units.hasLineBreak(start, end)
     else { return }
-    openLine = OpenLine(units, .heading, start..<line.hi, waitsForPipe: waitsForPipe(line))
+    openLine = OpenLine(units, .heading, start..<line.hi, waitsForPipe: waitsForPipe(line), work: &work)
   }
 
   private func waitsForPipe(_ line: Line) -> Bool {
@@ -1775,6 +2254,7 @@ struct BlockReader {
     let inline = InlineReader(units: units, math: document, extended: extended)
     let last = list.items.count - 1
     let items = list.items.enumerated().map { inline.runs($1, streaming: open && streaming && $0 == last) }
+    for item in list.items { work.copied += item.count }
     if open && last >= 0 { keepOpenItem(line(list.lastItem), list.items[last], number: list.keep + last) }
     if node == lastBoundary.nodes && list.keep + last > 0 && last >= 0 {
       let context = Resume.Context.items(ordered: list.ordered, keep: list.keep + last)
@@ -1793,8 +2273,8 @@ struct BlockReader {
       let feed = units.find(10, at, end)
       let text = units.trimmed(at, feed)
       if !text.isEmpty {
-        if prose.quote && units.hasLineBreak(at, text.upperBound) { return nil }
-        prose.text.add(units, at..<text.upperBound)
+        if (prose.quote || prose.headingLevel > 0) && units.hasLineBreak(at, text.upperBound) { return nil }
+        prose.text.add(units, at..<text.upperBound, work: &work)
         if !prose.quote || prose.firstLine, units.find(124, at, text.upperBound) < text.upperBound { prose.pipe = true }
         prose.at = text.upperBound
       }
@@ -1803,7 +2283,7 @@ struct BlockReader {
         return end + 1
       }
       let whole = units.trimmed(prose.lineStart, feed)
-      if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound, extended: extended) != nil { return nil }
+      if !prose.quote && prose.headingLevel == 0 && boldEnd(units, whole.lowerBound, whole.upperBound, extended: extended) != nil { return nil }
       if feed == end {
         flushProse(&prose, fresh: fresh, isOpen: false)
         return end + 1
@@ -1837,6 +2317,7 @@ struct BlockReader {
           afterParagraph = true
           break
         }
+        if prose.headingLevel > 0 && units.hasLineBreak(line.lo, line.hi) { return nil }
         text = line.lo
       }
       let isFirst = prose.firstLine
@@ -1844,8 +2325,8 @@ struct BlockReader {
       if isStopped { return line.start }
       let undecided = prose.quote ? !line.complete && line.hi - line.lo == 1 : isUndecided(line, afterPipe: prose.pipe)
       let before = undecided ? Prose.Before(count: prose.text.count, lineStart: prose.lineStart, pipe: prose.pipe) : nil
-      if !prose.text.isEmpty { prose.text.addSpace() }
-      prose.text.add(units, text..<max(text, line.hi))
+      if !prose.text.isEmpty { prose.text.addSpace(&work) }
+      prose.text.add(units, text..<max(text, line.hi), work: &work)
       prose.pipe = pipe && (!prose.quote || isFirst)
       prose.lineStart = line.start
       if !line.complete {
@@ -1877,27 +2358,33 @@ struct BlockReader {
       if case .base = start {
         content = readWhole(prose, fresh: fresh, canBeBold: canBeBold, streaming: true)
       } else {
-        content = .runs(prose.text.readOpen(from: start, heals: true))
+        content = .runs(prose.text.readOpen(from: start, heals: true, work: &work))
       }
       prose.text.remove(after: before.count)
       prose.lineStart = before.lineStart
       prose.pipe = before.pipe
       prose.insideLine = false
       if prose.isWhole && !prose.text.hasShortcut { prose.isWhole = prose.text.canBeHeading }
-      if !prose.isWhole && !prose.text.hasShortcut { prose.text.commit() }
+      if !prose.isWhole && !prose.text.hasShortcut { prose.text.commit(work: &work) }
     } else if case .base = start {
       let wasWhole = prose.isWhole
       if wasWhole { prose.isWhole = prose.text.canBeHeading }
-      if prose.isWhole && isHeading(prose.text) {
-        // Nothing can be kept for a text that is a heading now, or with its newline.
+      if prose.isWhole, let atx = atxHeading(prose.text) {
+        prose.text.stripPrefix(atx.start, work: &work)
+        prose.headingLevel = atx.level
+        prose.isWhole = false
+        let change = prose.text.grow(from: .base, heals: true, keepsAll: false, work: &work)
+        content = .block(.heading(level: atx.level, runs: change.runs))
+      } else if prose.isWhole && isBoldHeading(prose.text) {
+        // Nothing can be kept for a text that is a bold heading now, or with its newline.
         prose.text.reset()
         content = readWhole(prose, fresh: fresh, canBeBold: canBeBold, streaming: true)
       } else {
-        let change = prose.text.grow(from: .base, heals: true, keepsAll: prose.isWhole)
+        let change = prose.text.grow(from: .base, heals: true, keepsAll: prose.isWhole, work: &work)
         content = fresh || wasWhole ? .block(block(prose, change.runs)) : .runs(change)
       }
     } else {
-      content = .runs(prose.text.grow(from: start, heals: true, keepsAll: prose.isWhole))
+      content = .runs(prose.text.grow(from: start, heals: true, keepsAll: prose.isWhole, work: &work))
     }
     if !prose.text.isEmpty && !(prose.isWhole && prose.text.tail.first != 42) && !(prose.isWhole && prose.text.count <= 2) {
       fast = Resume(offset: prose.at, node: node, context: .prose(prose))
@@ -1907,26 +2394,36 @@ struct BlockReader {
   }
 
   private func block(_ prose: Prose, _ runs: [AnswerRun]) -> AnswerBlock {
-    prose.quote ? .quote(runs: runs) : .paragraph(runs: runs)
+    if prose.headingLevel > 0 { return .heading(level: prose.headingLevel, runs: runs) }
+    return prose.quote ? .quote(runs: runs) : .paragraph(runs: runs)
   }
 
-  private func isHeading(_ text: OpenText) -> Bool {
+  private func atxHeading(_ text: OpenText) -> (level: Int, start: Int)? {
     text.tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
-      return boldEnd(units, 0, hi, extended: extended) != nil || headingText(units, 0, hi) != nil
+      return headingText(units, 0, hi)
+    }
+  }
+
+  private func isBoldHeading(_ text: OpenText) -> Bool {
+    text.tail.withUnsafeBufferPointer { units in
+      let hi = units.trimmedEnd(0, units.count)
+      return boldEnd(units, 0, hi, extended: extended) != nil
     }
   }
 
   /// The block or the runs of a text that is read from its first unit that is not final.
-  private func readWhole(_ prose: Prose, fresh: Bool, canBeBold: Bool, streaming: Bool) -> Draft.Content {
+  private mutating func readWhole(_ prose: Prose, fresh: Bool, canBeBold: Bool, streaming: Bool) -> Draft.Content {
     if prose.isWhole {
       let heading = prose.text.tail.withUnsafeBufferPointer { units -> AnswerBlock? in
         let hi = units.trimmedEnd(0, units.count)
+        work.read += hi
+        work.copied += hi
         return canBeBold || boldEnd(units, 0, hi, extended: extended) == nil ? self.heading(units, 0, hi, streaming: streaming) : nil
       }
       if let heading { return .block(heading) }
     }
-    let change = prose.text.read(math: document, streaming: streaming, extended: extended)
+    let change = prose.text.read(math: document, streaming: streaming, extended: extended, work: &work)
     return fresh || prose.isWhole ? .block(block(prose, change.runs)) : .runs(change)
   }
 

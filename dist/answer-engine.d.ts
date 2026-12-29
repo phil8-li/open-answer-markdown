@@ -58,6 +58,7 @@ type Reader = Reading & {
      * into a checkpoint, so the host is asked once. */
     leave?: () => boolean;
     verdict?: Verdict;
+    fenced?: boolean;
 };
 export declare const reading: () => Reading;
 /** Read complete blocks from `text`, which starts at `offset` on `firstLine`. This is the oracle for the engine below. */
@@ -147,6 +148,9 @@ type Inline = {
         runs: AnswerRun[];
         depth: number;
         slash: boolean;
+        tick: boolean;
+        star: boolean;
+        paren: boolean;
     };
     /** Before a provisional span: a possible closer reopens this suffix, never a previous block. */
     back?: {
@@ -157,6 +161,7 @@ type Inline = {
     };
     /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
     closer?: string;
+    short?: Short;
     /** A long rest whose last run only gets longer while ordinary characters arrive. */
     open?: {
         before: AnswerRun[];
@@ -165,6 +170,21 @@ type Inline = {
         streaming: boolean;
         lead?: Lead;
     };
+};
+/** A long rest without a complete span, in a short form that later text reads in the same way. */
+type Short = {
+    /** The openers with the text around them, and then everything from `at` on as it was written. */
+    source: string;
+    at: number;
+    /** Start of the run that has `at`, what it shows of the context, and what it shows in the place of that. */
+    run: number;
+    context: string;
+    text: Text;
+    /** `text` has the final text before the rest too. */
+    joined: boolean;
+    /** Runs before the cut run, and the style of the cut run (undefined when trailing marks hide it). */
+    prefix: AnswerRun[];
+    style?: AnswerRun;
 };
 type Position = {
     /** Offset and line where the block starts. */
@@ -244,7 +264,15 @@ type FenceData = {
     dropped: number;
     withheld: number;
 };
-type Cache = RowCache | ProseCache | FenceCache;
+type Cache = (RowCache | ProseCache | FenceCache) & {
+    /** The open line in `pending` is a block of its own: its checkpoint, and the block before it as it was shown. */
+    after?: {
+        cache: Cache;
+        raw: Text;
+        blocks: AnswerBlock[];
+        facts: BlockFacts[];
+    };
+};
 /** Finds the end of one JSON value without a parse, so an open chart is parsed once and not for each update. */
 type JSONEnd = {
     depth: number;
@@ -267,8 +295,12 @@ type Hold = {
     header: number;
     /** Offset of the unfinished line, and its text. A long ordinary line keeps only `linePipe`. */
     line: number;
-    text: string;
+    text: Text;
     long: boolean;
+    /** Past HOLD, checked once and kept in `text` because it may still become a fence, formula, separator or header. */
+    keep: boolean;
+    /** Once released for display, the current line cannot be held again before its newline. */
+    released: boolean;
     linePipe: boolean;
     /** Offset of the first unit that is not shown, and the text from there. */
     shown: number;
@@ -304,6 +336,14 @@ export type State = {
     openWithheld: number;
     /** Only in a document: the answer of the host about a line of the region that has no newline yet. */
     verdict: Verdict | undefined;
+    /** White space at the end of the open line. No block shows it until more text follows. */
+    spaces: string;
+    /** What the region shows, while such white space cannot change it. */
+    open: (Reading & {
+        g: Grammar;
+        /** The open line is a divider of this mark. */
+        mark: string;
+    }) | undefined;
 };
 export type Step = Reading & {
     state: State;
@@ -311,6 +351,8 @@ export type Step = Reading & {
     finals: number;
     /** Units read to make this step. */
     work: number;
+    /** Units copied or flattened to make this step. */
+    copied: number;
     stopped: boolean;
 };
 export declare const newState: (g: Grammar) => State;
