@@ -520,7 +520,7 @@ test("short and generated texts have the same blocks and marks after they were w
   grow("", 4)
   // Bold links under a marker, with stars at each place where a line can end.
   const words = ["**", "**:", "**b", "b**", "b**:", "**[b", "b\\**", "-"]
-  for (const start of ["42.\n", "-\n"]) for (const end of ["", ":"]) for (const target of ["", "ref:"]) for (const one of words) for (const two of words) {
+  for (const start of ["42.\n", "-\n", "42.\n-\n"]) for (const end of ["", ":"]) for (const target of ["", "ref:"]) for (const one of words) for (const two of words) {
     for (const first of [" ", "\n"]) for (const second of [" ", "\n"]) for (const third of [" ", "\n"]) {
       for (const middle of ["](TARGET", " ](TARGET", "](TARGETb "]) {
         const link = middle.replace("TARGET", target)

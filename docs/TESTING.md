@@ -63,7 +63,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `change-v2-cases.json` | 69 | The same for changes of version 2 |
 | `content-cases.json` | 146 | Blocks to content |
 | `roundtrip-cases.json` | 28 | Text to blocks, to text, to the same blocks |
-| `write-cases.json` | 46 | Text to blocks, and the exact text that both languages write |
+| `write-cases.json` | 47 | Text to blocks, and the exact text that both languages write |
 | `reuse-cases.json` | 13 | Two texts, and which nodes and keys of the first stay |
 
 ## Budgets

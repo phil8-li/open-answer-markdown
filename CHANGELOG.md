@@ -24,6 +24,7 @@ There are no tags and no npm releases. A version is a commit on `main`.
   - `***a***` is one bold and italic run, without stars that stay in the text.
   - In documents, a line that is only `$$x$$` is a formula block. It was a paragraph before.
   - Fences of tildes, `~~~`, with the same closing rule and the same data tags as fences of backticks.
+  - A list mark without text is an empty item, `[{ text: "" }]`. It was a paragraph that cut the list in two. `finish` shows a last line that is only `-` as an item too.
 
 ### Changed
 

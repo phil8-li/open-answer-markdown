@@ -420,6 +420,8 @@ const QUOTE_RE = /^>\s?(.*)$/;
 const isDivider = (line) => DIVIDER_RE.test(line);
 const ITEM = /^(?:\d+[.)]|[-*•])\s+(?=\S.*$)/;
 const itemMarker = (line) => ITEM.exec(line)?.[0];
+const anyMarker = (line, complete, ordered, g) => itemMarker(line) ??
+    (g.extended && (complete || !g.streaming) ? (ordered ? /^(?:[-*•]|\d+[.)])$/ : /^(?:[-*•]|0*[01][.)])$/).exec(line)?.[0] : undefined);
 const isOrdered = (marker) => /^\d/.test(marker);
 const fenceMarks = (line, { legacyFences, extended }) => (legacyFences ? /^```/ : extended ? /^([`~])\1\1+(?!\1|[^]*\1)/ : /^`{3,}(?=[^`]*$)/).exec(line)?.[0] ?? "";
 const isOnly = (line, marks) => !line.replaceAll(marks[0], "");
@@ -805,7 +807,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             }, first, i);
             continue;
         }
-        const marker = itemMarker(line);
+        const marker = paragraph.length ? itemMarker(line) : anyMarker(line, complete, list?.ordered, g);
         if (marker) {
             flushParagraph();
             const ordered = isOrdered(marker);
@@ -1462,7 +1464,7 @@ function extendRows(cache, input, update) {
             const raw = text.slice(at, stop);
             const line = raw.trim();
             const pipe = line.includes("|");
-            const marker = kind === "list" && !isDivider(line) ? itemMarker(line) : null;
+            const marker = kind === "list" && !isDivider(line) ? anyMarker(line, newline >= 0, cache.ordered, g) : null;
             if (marker) {
                 if (isOrdered(marker) !== cache.ordered)
                     break;
@@ -2054,7 +2056,7 @@ function openBlock(text, offset, line, update, left = false) {
     if (!quote && !level) {
         if (isDivider(first))
             return;
-        const marker = itemMarker(first);
+        const marker = anyMarker(first, complete, undefined, g);
         if (marker)
             return rows(0, { kind: "list", ordered: isOrdered(marker), header: [] });
         if (startsBlock(first, complete, g))

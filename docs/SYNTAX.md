@@ -58,6 +58,7 @@ These rules are on where the [link and table rules](#links-and-tables-in-documen
 - **Bold and italic.** `***a***` gives one run with `bold` and `italic`. A link that fills it is one link run with both. The opening mark is exactly three stars, and the text starts right after it. If the next star starts only one or two stars, the first star is text: `***a** b` gives `*` and bold `a`. While text arrives, `***a`, `***a*` and `***a**` show `a` in both styles.
 - **A formula on one line,** only in documents. A line that is only `$$x$$` is the same block as the lines `$$`, `x` and `$$`: `code` with `lang: "math"`. It ends an open paragraph. Inside a sentence, an item, a quote, a cell or a heading, `$$x$$` stays a part of the text. If the line has a pipe and a separator line follows, it is the header of a table.
 - **Fences of tildes.** `~~~` works as three backticks do, for [code and for the data tags](#fences): three or more tildes, closed by a line that has only tildes, at least as many. One kind of fence does not close with the other. If the opening line has one more tilde after the first ones, as in `~~~a~~~`, it is text. A backtick is allowed there. `~~a~~` stays text.
+- **Empty items.** A complete line that is only `-`, `*` or `•` is an item with the text `""`. A number alone, `2.` or `2)`, is one when an ordered list is open directly before it, or when the number is 0 or 1. Else it stays text, because `42.` can be an answer. Under an open paragraph such a line belongs to the paragraph.
 
 ## Fences
 

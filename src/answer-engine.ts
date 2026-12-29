@@ -444,6 +444,9 @@ const isDivider = (line: string) => DIVIDER_RE.test(line)
 
 const ITEM = /^(?:\d+[.)]|[-*•])\s+(?=\S.*$)/
 const itemMarker = (line: string) => ITEM.exec(line)?.[0]
+/** The mark of an item, also of one without text: a bullet alone, or a number alone when it is 0 or 1 or goes on with an ordered list. */
+const anyMarker = (line: string, complete: boolean, ordered: boolean | undefined, g: Grammar) => itemMarker(line) ??
+  (g.extended && (complete || !g.streaming) ? (ordered ? /^(?:[-*•]|\d+[.)])$/ : /^(?:[-*•]|0*[01][.)])$/).exec(line)?.[0] : undefined)
 const isOrdered = (marker: string) => /^\d/.test(marker)
 
 /** The backticks or tildes that open a fence on this trimmed line, or "". No other such mark can follow them. */
@@ -891,7 +894,7 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
       }, first, i)
       continue
     }
-    const marker = itemMarker(line)
+    const marker = paragraph.length ? itemMarker(line) : anyMarker(line, complete, list?.ordered, g)
     if (marker) {
       flushParagraph()
       const ordered = isOrdered(marker)
@@ -1708,7 +1711,7 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
     const raw = text.slice(at, stop)
     const line = raw.trim()
     const pipe = line.includes("|")
-    const marker = kind === "list" && !isDivider(line) ? itemMarker(line) : null
+    const marker = kind === "list" && !isDivider(line) ? anyMarker(line, newline >= 0, cache.ordered, g) : null
     if (marker) {
       if (isOrdered(marker) !== cache.ordered) break
       if (pipe && newline >= 0 && tableStart(line, lineAt(text, newline + 1).trim(), g)) {
@@ -2362,7 +2365,7 @@ function openBlock(text: string, offset: number, line: number, update: Update, l
   let retry: ProseCache["retry"]
   if (!quote && !level) {
     if (isDivider(first)) return
-    const marker = itemMarker(first)
+    const marker = anyMarker(first, complete, undefined, g)
     if (marker) return rows(0, { kind: "list", ordered: isOrdered(marker), header: [] })
     if (startsBlock(first, complete, g)) return
     if (first.startsWith("**")) {

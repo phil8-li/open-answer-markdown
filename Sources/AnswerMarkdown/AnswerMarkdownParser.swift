@@ -2096,8 +2096,10 @@ struct BlockReader {
     return Line(start: start, lo: text.lowerBound, hi: text.upperBound, end: last, next: feed + 1, complete: complete)
   }
 
-  private func kind(_ line: Line) -> LineKind {
+  /// `joins`: a paragraph is open before the line, so a list mark without text is text of it.
+  private func kind(_ line: Line, joins: Bool = false) -> LineKind {
     let (lo, hi) = (line.lo, line.hi)
+    let canBeEmpty = extended && !joins && (line.complete || !streaming)
     let first = units[lo]
     switch first {
     case 96, 126:
@@ -2108,6 +2110,7 @@ struct BlockReader {
     case 45, 42, 95, 0x2022:
       if first != 0x2022 && isDivider(lo, hi) { return .divider }
       if first != 95, let text = itemText(lo + 1, hi) { return .item(ordered: false, text: text) }
+      if first != 95 && hi == lo + 1 && canBeEmpty { return .item(ordered: false, text: hi) }
       // The next character can end a bold line or go on with it, so it waits for its newline.
       if first == 42 && !(provisional && !line.complete) && boldEnd(units, lo, hi, extended: extended) != nil { return .heading }
     case 62:
@@ -2118,6 +2121,12 @@ struct BlockReader {
       while i < hi && isDigit(units[i]) { i += 1 }
       if i < hi, units[i] == 46 || units[i] == 41, let text = itemText(i + 1, hi) {
         return .item(ordered: true, text: text)
+      }
+      // A number alone is an answer more often than an item, so it needs an open list, or it is 0 or 1.
+      if canBeEmpty && i == hi - 1 && (units[i] == 46 || units[i] == 41)
+        && (list?.ordered == true || (units[i - 1] <= 49 && (lo..<i - 1).allSatisfy { units[$0] == 48 }))
+      {
+        return .item(ordered: true, text: hi)
       }
     case 35:
       if headingText(units, lo, hi) != nil { return .heading }
@@ -2359,12 +2368,13 @@ struct BlockReader {
       }
       if prose.pipe && isSeparator(line, after: self.line(prose.lineStart)) { return nil }
       let text: Int
+      let isFirst = prose.firstLine
       let pipe = units.find(124, line.lo, line.hi) < line.hi
       if prose.quote {
         guard case .quote(let start) = kind(line) else { break }
         text = start
       } else {
-        guard case .text = kind(line) else {
+        guard case .text = kind(line, joins: !isFirst) else {
           afterParagraph = true
           break
         }
@@ -2375,7 +2385,6 @@ struct BlockReader {
         if prose.headingLevel > 0 && units.hasLineBreak(line.lo, line.hi) { return nil }
         text = line.lo
       }
-      let isFirst = prose.firstLine
       if isFirst && line.complete { settle(prose.start, proof: line.next) }
       if isStopped { return line.start }
       let undecided = prose.quote ? !line.complete && line.hi - line.lo == 1 : isUndecided(line, afterPipe: prose.pipe)
