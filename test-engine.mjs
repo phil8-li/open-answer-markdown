@@ -141,6 +141,12 @@ test("a throwing policy leaves the stream as it was, also inside a long fence", 
   const stream = createAnswerMarkdownStream({ streaming: true, acceptReference: () => { if (failing) throw new Error("offline"); return true } })
   let text = "```context\n" + "doc-1\n".repeat(200)
   const visible = applyAnswerBlockPatches([], stream.append(text).patches)
+  // A patch with a value missing throws and leaves the blocks as they were.
+  for (const block of [null, { type: "p" }, { type: "list", items: [null] }, { type: "table", header: [], rows: [null] }, { type: "context" }]) {
+    const count = visible.length
+    assert.throws(() => applyAnswerBlockPatches(visible, [{ op: "append", index: count, block }]), TypeError)
+    assert.equal(visible.length, count)
+  }
   const before = stream.stats()
   failing = true
   for (let i = 0; i < 3; i++) assert.throws(() => stream.append("doc-2\ndoc-3\n"), /offline/)
