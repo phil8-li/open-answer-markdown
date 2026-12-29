@@ -47,7 +47,7 @@ final class SyntaxExtendedTests: XCTestCase {
 
   private func activeGroups() -> [String] {
     // The rules that exist so far.
-    ["bold-italic"]
+    ["bold-italic", "display-math"]
   }
 
   private func loadCases() throws -> [[String: Any]] {

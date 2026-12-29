@@ -218,10 +218,12 @@ type RowCache = Position & {
 type ProseCache = Position & {
     kind: "p" | "quote" | "heading";
     level?: number;
-    /** A star can still make the whole paragraph, or just this line, a heading. */
-    bold?: "paragraph" | {
-        before: ProseCache;
-        more: Text;
+    /** New text with one of `marks` can give an open line another meaning: a star makes it a heading, a line end makes it a formula.
+     * Then the text is read again from the state before the line, or the whole paragraph is when there is none. */
+    retry?: {
+        marks: string[];
+        before?: ProseCache;
+        more?: Text;
     };
     inline: Inline;
     /** Text exists, so a space joins the next line. */

@@ -54,6 +54,8 @@ export declare const BREAK: RegExp;
 export declare const isBoldLine: (line: string, star?: number) => boolean;
 /** What ends the formula that starts at `at`, if one does. */
 export declare function formulaCloser(text: string, at: number): string | undefined;
+/** A line that is only `$$x$$`. */
+export declare const isFormulaLine: (line: string) => boolean;
 /** A line without the CR of its CRLF. */
 export declare const withoutCR: (line: string) => string;
 export {};

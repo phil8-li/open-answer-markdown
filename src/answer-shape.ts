@@ -181,5 +181,9 @@ export function formulaCloser(text: string, at: number): string | undefined {
   return opener === "$$" ? opener : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined
 }
 
+/** A line that is only `$$x$$`. */
+export const isFormulaLine = (line: string) =>
+  line.startsWith("$$") && nextDelimiter(line, "$$", 2) === line.length - 2 && !!line.slice(2, -2).trim()
+
 /** A line without the CR of its CRLF. */
 export const withoutCR = (line: string) => (line.endsWith("\r") ? line.slice(0, -1) : line)

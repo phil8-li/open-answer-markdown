@@ -1,4 +1,4 @@
-import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, nextDelimiter } from "./answer-shape.js";
+import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.js";
 const MARKERS = /^(?:(?:[-*•]|\d+[.)]|#{1,3}) (?=\S))+/;
 const DIVIDER = /^([-*_])(?: *\1){2,}$/;
 const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$)/g;
@@ -50,6 +50,10 @@ function paragraph(runs) {
     const lines = start.replaceAll(" ", "\n");
     if (DIVIDER.test(rest))
         return lines + rest.replace(/(\S) (?=\S)/g, "$1\n");
+    if (isFormulaLine(rest))
+        for (const { index } of rest.matchAll(JOINT))
+            if (index > 1)
+                return `${lines}${rest.slice(0, index + 1)}\n${rest.slice(index + 2)}`;
     if (!start)
         return text;
     const spaced = (space) => inline(runs.map((run) => (run.ref === undefined ? run : { ...run, ref: run.ref + space })));

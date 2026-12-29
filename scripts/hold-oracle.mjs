@@ -4,6 +4,9 @@ const SEPARATOR = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/
 const OPENER = /^(`{3,})([^`]*)$/
 // A line that only starts something: bullet, number, heading marks, backticks, math, divider, task box, quote or callout.
 const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/
+// A line that starts with `$$`, up to the first closing `$$`. While that is missing or at the end, the line can still be a formula block.
+const FORMULA = /^\$\$(?:\\[^]|[^\\])*?\$\$/
+const mayBeFormula = (line) => line.startsWith("$$") && (FORMULA.exec(line)?.[0] ?? line) === line
 export const MAX_HELD = 1024 // A longer line is shown at once, except a context ID.
 
 export function shownLength(source) {
@@ -40,7 +43,7 @@ export function shownLength(source) {
     }
     header = short && line.startsWith("|") ? start : -1 // Can be a table header: wait for the next line.
     table = false; before = line
-    if (last && short && (header >= 0 || !line || STARTS.test(line))) end = start
+    if (last && short && (header >= 0 || !line || STARTS.test(line) || mayBeFormula(line))) end = start
   }
   return end
 }

@@ -112,13 +112,16 @@ private func trimmedEnd(_ text: String) -> String {
 /// The lines of a paragraph were joined with a space, and the joined line can start another block. Then the line ends go back.
 private func paragraph(_ runs: [AnswerRun]) -> String {
   let text = inline(runs)
-  // A bullet, a number, a heading mark or an underscore. `•` starts with 0xE2.
-  guard let first = text.utf8.first, [35, 42, 45, 95, 0xE2].contains(first) || (first >= 48 && first <= 57) else { return text }
+  // A bullet, a number, a heading mark, an underscore or a formula. `•` starts with 0xE2.
+  guard let first = text.utf8.first, [35, 36, 42, 45, 95, 0xE2].contains(first) || (first >= 48 && first <= 57) else { return text }
   return text.withAnswerUnits { units in
     let start = units.hasLineBreak(0, units.count) ? 0 : units.markersEnd()
     var cuts = Set((0..<start).filter { units[$0] == 32 })
     if units.isDivider(from: start) {
       for at in start..<units.count where units.isSingleSpace(at, from: start) { cuts.insert(at) }
+    } else if units.isFormulaLine(start, units.count) {
+      // The first line has more than `$$`, which would open a formula of more lines.
+      if let at = (start + 3..<max(start + 3, units.count)).first(where: { units.isJoint($0, from: start) }) { cuts.insert(at) }
     } else if start > 0 {
       var lines = splitBold(units, from: start)
       if lines == "" { lines = inline(spaced(runs, " ")).withAnswerUnits { splitBold($0, from: start) } }

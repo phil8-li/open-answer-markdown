@@ -56,6 +56,7 @@ Documents always use the following rules. To use them with `parseAnswerMarkdown`
 These rules are on where the [link and table rules](#links-and-tables-in-documents) are: always in documents, and with `extendedMarkdown: true` in `parseAnswerMarkdown` and the TypeScript stream. The [shared examples](../Tests/AnswerMarkdownTests/syntax-extended-cases.json) also have text that each rule must leave alone.
 
 - **Bold and italic.** `***a***` gives one run with `bold` and `italic`. A link that fills it is one link run with both. The opening mark is exactly three stars, and the text starts right after it. If the next star starts only one or two stars, the first star is text: `***a** b` gives `*` and bold `a`. While text arrives, `***a`, `***a*` and `***a**` show `a` in both styles.
+- **A formula on one line,** only in documents. A line that is only `$$x$$` is the same block as the lines `$$`, `x` and `$$`: `code` with `lang: "math"`. It ends an open paragraph. Inside a sentence, an item, a quote, a cell or a heading, `$$x$$` stays a part of the text. If the line has a pipe and a separator line follows, it is the header of a table.
 
 ## Fences
 
@@ -117,8 +118,8 @@ This is not the shape of the block: an object with `items` around the array has 
 
 `createAnswerDocument` and Swift `AnswerDocument` read the same syntax, with these differences from `parseAnswerMarkdown`:
 
-- **Formulas.** `\(a\)`, `\[a\]` and `$$a$$` inside a text are one plain run with their marks, so a star in a formula is not italics. A line that is only `$$` or `\[` opens a block that ends at `$$` or `\]`: `code` with `lang: "math"`. One `$` is a dollar.
-- **Held text.** Before `finish`, the end of the text waits while its meaning is open: a list mark without text, a line with only `#` or backticks, an opening line of a fence, a line that starts with `|` until the next line says if it is a table, the line below a table until it has a `|` or ends, half of a callout or task mark, and an ID in a `context` fence until its line is complete. A line over 1,024 UTF-16 units does not wait, except an ID.
+- **Formulas.** `\(a\)`, `\[a\]` and `$$a$$` inside a text are one plain run with their marks, so a star in a formula is not italics. A line that is only `$$` or `\[` opens a block that ends at `$$` or `\]`: `code` with `lang: "math"`. So does a line that is only [`$$a$$`](#more-syntax-in-documents). One `$` is a dollar.
+- **Held text.** Before `finish`, the end of the text waits while its meaning is open: a list mark without text, a line with only `#` or backticks, an opening line of a fence, a line that starts with `|` until the next line says if it is a table, the line below a table until it has a `|` or ends, a line that starts with `$$` until text follows its second `$$` or it ends, half of a callout or task mark, and an ID in a `context` fence until its line is complete. A line over 1,024 UTF-16 units does not wait, except an ID.
 - **A bold line** becomes a heading only when the line is complete.
 - **A fence with no valid line** is code, as above.
 - **Half of a surrogate pair** becomes U+FFFD when it cannot get its other half.
@@ -131,7 +132,7 @@ This is not the shape of the block: an object with `items` around the array has 
 | --- | --- | --- | --- |
 | Citation | `[` one to three digits `]`, so `[0]` to `[999]`, also `[01]`; or `[^id]` with 1 to 64 of `A-Z a-z 0-9 _ -` | `readAnswerInline` | The same text |
 | Formula in a text | `\(a\)`, `\[a\]`, `$$a$$` | `readAnswerInline` | The text with its marks |
-| Formula block | Lines `$$` and `$$`, or `\[` and `\]`, or a fence `math` | `readAnswerContent` | `code` |
+| Formula block | Lines `$$` and `$$`, or `\[` and `\]`, or a line that is only `$$a$$`, or a fence `math` | `readAnswerContent` | `code` |
 | Callout | A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` | `readAnswerContent` | `quote` |
 | Footnotes | A paragraph that starts with `[^id]:` | `readAnswerContent` | `p` |
 | Diff | A fence `diff` | `readAnswerContent` | `code` |

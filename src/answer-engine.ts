@@ -3,7 +3,7 @@ import type { AnswerFenceParser, AnswerMarkdownOptions } from "./answer-markdown
 import type { AnswerItemMark } from "./answer-document-types.ts"
 import type { AnswerBlock, AnswerRun, AnswerOption, AnswerInsight, AnswerToolRun } from "./types.ts"
 import {
-  BREAK, MAX_KIND_DEPTH, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isBoldLine, isBuiltIn, isRecord, nextDelimiter,
+  BREAK, MAX_KIND_DEPTH, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isBoldLine, isBuiltIn, isFormulaLine, isRecord, nextDelimiter,
   sameTree, splitsSurrogatePair,
 } from "./answer-shape.ts"
 import { validateAnswerBlocks } from "./schema.ts"
@@ -458,18 +458,21 @@ const closesFormula = (line: string) => line === "$$" || line === "\\]"
 /** This line ends the fence or the formula. */
 const closes = ({ width }: FenceInfo, raw: string, g: Grammar) => (width ? closesFence(raw, width, g.legacyFences) : closesFormula(raw.trim()))
 const opensFormula = (line: string) => line === "$$" || line === "\\["
+/** More text can make this line `$$x$$`, or go on after it. */
+const mayBeFormula = (line: string) => line.startsWith("$$") && [-1, line.length - 2].includes(nextDelimiter(line, "$$", 2))
+const isFormula = (line: string, complete: boolean, g: Grammar) => g.document && (complete || !g.streaming) && isFormulaLine(line)
 
 // Tables need one more line.
 const startsBlock = (line: string, complete: boolean, g: Grammar) =>
   fenceWidth(line, g.legacyFences) > 0 || QUOTE_RE.test(line) || atxLevel(line) > 0 || isDivider(line) || !!itemMarker(line) ||
-  (g.document && complete && opensFormula(line)) || ((complete || !provisional(g)) && isWholeBold(line, g))
+  (g.document && complete && opensFormula(line)) || isFormula(line, complete, g) || ((complete || !provisional(g)) && isWholeBold(line, g))
 
 const UNDECIDED = /^(?:`{1,2}$|>|#{1,3}(?:\s|$)|([-*_])(?: *\1)*$|[-*•](?:\s|$)|\d+(?:$|[.)](?:\s|$)))/
 
 // Could more text change startsBlock?
 function isUndecided(line: string, afterPipe: boolean, g: Grammar): boolean {
   if ((afterPipe && /^[|:\-\s]*$/.test(line)) || UNDECIDED.test(line) || fenceWidth(line, g.legacyFences) ||
-      (g.document && /^(?:\$\$?|\\\[?)$/.test(line))) return true
+      (g.document && (/^(?:\$|\\\[?)$/.test(line) || mayBeFormula(line)))) return true
   const star = line.startsWith("**") ? boldStar(line, g) : 0
   return star < 0 || (star > 0 && /^\*(?:\*:?)?$/.test(line.slice(star)))
 }
@@ -863,10 +866,11 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
       if (complete && settle(i + 1, true)) return out
       continue
     }
-    if (isDivider(line)) {
+    const formula = isFormula(line, complete, g)
+    if (formula || isDivider(line)) {
       if (start()) return out
-      emit({ type: "divider" }, i)
-      if (complete && settle(i + 1, true)) return out
+      emit(formula ? codeBlock(line.slice(2, -2).trim(), "math", false) : { type: "divider" }, i)
+      if (complete && !line.includes("|") && settle(i + 1, true)) return out
       continue
     }
     const quote = line[0] === ">" && QUOTE_RE.exec(line)
@@ -1550,8 +1554,9 @@ type RowCache = Position & {
 type ProseCache = Position & {
   kind: "p" | "quote" | "heading"
   level?: number
-  /** A star can still make the whole paragraph, or just this line, a heading. */
-  bold?: "paragraph" | { before: ProseCache; more: Text }
+  /** New text with one of `marks` can give an open line another meaning: a star makes it a heading, a line end makes it a formula.
+   * Then the text is read again from the state before the line, or the whole paragraph is when there is none. */
+  retry?: { marks: string[]; before?: ProseCache; more?: Text }
   inline: Inline
   /** Text exists, so a space joins the next line. */
   started: boolean
@@ -1789,16 +1794,16 @@ const lineAt = (text: string, start: number) => {
 // Paragraphs, quotes and open ATX headings.
 function extendProse(cache: ProseCache, input: string, update: Update): Extended | undefined {
   const { g, final } = update
-  let { bold } = cache
-  if (bold && cache.started && input.includes("*")) {
-    if (bold === "paragraph" || bold.before.at !== cache.at) return
-    const { before, more } = bold
+  let { retry } = cache
+  if (retry && cache.started && (hasAny(input, retry.marks) || (final && retry.marks.includes("\n")))) {
+    const { before, more } = retry
+    if (before?.at !== cache.at) return
     const { inline } = before
     // Keep snapshots intact on promotion to a heading.
     cache = inline.count === inline.runs.length ? before : { ...before, inline: { ...inline, runs: inline.runs.slice(0, inline.count) } }
-    input = textOf(more) + input
-    bold = undefined
-  } else if (bold && bold !== "paragraph") bold = { ...bold, more: grow(bold.more, input, update) }
+    input = textOf(more!) + input
+    retry = undefined
+  } else if (retry?.more) retry = { ...retry, more: grow(retry.more, input, update) }
   const text = cache.pending + input
   update.copied += text.length
   const { next: base, kind } = cache
@@ -1858,7 +1863,8 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
       } else {
         const joined = (started ? " " : "") + value
         if (!complete && started && isUndecided(value, pipe, g)) {
-          if (value.length >= 64 && value.startsWith("**") && boldStar(value, g) < 0) bold ??= { before: cache, more: newText(input) }
+          const mark = value.length < 64 ? "" : value.startsWith("$$") ? "\n" : value.startsWith("**") && boldStar(value, g) < 0 ? "*" : ""
+          if (mark) retry = retry ? { marks: [...retry.marks, mark] } : { marks: [mark], before: cache, more: newText(input) }
           else {
             extra = joined
             known = before
@@ -1876,7 +1882,7 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
       }
     }
     inside = false
-    if (bold !== "paragraph") bold = undefined
+    if (retry?.before) retry = undefined
     pipe = linePipe
     linePipe = false
     lines++
@@ -1899,7 +1905,7 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
   const pending = text.slice(at)
   const after = ended && readAfter("", pending, base + at, cache.line + lines, update) || undefined
   return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, inline, started, gap, inside, linePipe, pipe, lines,
-    end: known ?? end, next: base + at, pending: after ? "" : pending, bold, level: cache.level, after } }
+    end: known ?? end, next: base + at, pending: after ? "" : pending, retry, level: cache.level, after } }
 }
 
 /** Finds the end of one JSON value without a parse, so an open chart is parsed once and not for each update. */
@@ -2129,7 +2135,7 @@ function readAfter(before: string, text: string, offset: number, line: number, u
 
 const HOLD = 1024 // A longer line is shown at once, except a context ID.
 // Incomplete block markers.
-const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/
+const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/
 
 /** Decides how much of an unfinished answer has a meaning that is settled enough to show. Reads each complete line once. */
 type Hold = {
@@ -2197,7 +2203,7 @@ function waits(hold: Hold, line: string): boolean {
   if (fenceWidth(line, false)) return true
   // Wait for the first pipe of a possible row.
   if (hold.table) return !line.includes("|")
-  return !line || line[0] === "|" || STARTS.test(line) || (hold.pipe && SEPARATOR.test(line))
+  return !line || line[0] === "|" || STARTS.test(line) || mayBeFormula(line) || (hold.pipe && SEPARATOR.test(line))
 }
 
 function holdEnd(hold: Hold, raw: string, end: number): number {
@@ -2351,7 +2357,7 @@ function openBlock(text: string, offset: number, line: number, update: Update, l
   }
   const quote = QUOTE_RE.test(first)
   const level = complete ? 0 : atxLevel(first)
-  let bold: ProseCache["bold"]
+  let retry: ProseCache["retry"]
   if (!quote && !level) {
     if (isDivider(first)) return
     const marker = itemMarker(first)
@@ -2361,16 +2367,19 @@ function openBlock(text: string, offset: number, line: number, update: Update, l
       // A joined paragraph can still become a bold heading.
       const start = text.indexOf("**")
       const star = boldStar(text.slice(start), g)
-      if (star < 0 && (complete || first.length > 2)) bold = "paragraph"
+      if (star < 0 && (complete || first.length > 2)) retry = { marks: ["*"] }
       else if (star < 0 || (star > 2 && /^\*?:?\s*$/.test(lineAt(text, start + star + 1)))) return
     } else if (/^#{1,3}$/.test(first)) {
       if (!complete || !second || startsBlock(second, end >= 0, g) || (end < 0 && isUndecided(second, false, g)) || second.includes("|") ||
           BREAK.test(text.slice(newline + 1))) return
       return prose(newline + 1, { kind: "p", level: first.length, lines: 1 })
-    } else if (!complete && isUndecided(first, false, g)) return
+    } else if (!complete && isUndecided(first, false, g)) {
+      if (!first.startsWith("$$") || first.length < 3) return
+      retry = { marks: ["\n"] }
+    }
   }
   const body = level ? text.trimStart().slice(level).trimStart() : text
-  return prose(text.length - body.length, { kind: level ? "heading" : quote ? "quote" : "p", level, bold, inside: !!level })
+  return prose(text.length - body.length, { kind: level ? "heading" : quote ? "quote" : "p", level, retry, inside: !!level })
 }
 
 /** Spaces, and marks of the divider when the open line is one. */

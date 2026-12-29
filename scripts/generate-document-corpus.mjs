@@ -101,6 +101,7 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
       () => `\`\`\`${pick(["", "ts", "ts title=demo", "diff", "embed"])}\n${times(1, 3, line).join("\n")}\n\`\`\``,
       () => `\`\`\`\`markdown\n\`\`\`js\n${word()}\n\`\`\`\n\`\`\`\``,
       () => `$$\n${word()} * ${word()}\n$$`,
+      () => `$$${word()} * ${word()}$$`,
       () =>
         "```chart\n" +
         JSON.stringify({
@@ -124,6 +125,7 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
     "```",
     "````",
     "$$",
+    "\n$$x$$\n",
     "\\(",
     "\\)",
     "\\[",

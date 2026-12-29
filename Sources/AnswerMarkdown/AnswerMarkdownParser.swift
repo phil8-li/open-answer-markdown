@@ -1899,6 +1899,8 @@ struct BlockReader {
   private enum LineKind {
     case fence(width: Int)
     case math
+    /// `$$x$$` alone on a line.
+    case formula
     case divider
     case quote(text: Int)
     case item(ordered: Bool, text: Int)
@@ -2034,12 +2036,15 @@ struct BlockReader {
         }
       }
       switch kind {
-      case .divider:
+      case .divider, .formula:
         flushList()
         if line.complete { settle(line.start, proof: line.next) }
         if isStopped { return true }
-        drafts.append(Draft(start: line.start, content: .block(.divider), indent: indent(line)))
-        if line.complete { settle(line.next, proof: line.next) }
+        var block = AnswerBlock.divider
+        if case .formula = kind { block = .code(text: units.string(units.trimmed(line.lo + 2, line.hi - 2)), lang: "math") }
+        drafts.append(Draft(start: line.start, content: .block(block), indent: indent(line)))
+        // A formula with a pipe can still be the header of a table.
+        if line.complete && !hasPipe { settle(line.next, proof: line.next) }
         at = line.next
       case .item(let ordered, let text):
         if list?.ordered != ordered {
@@ -2096,6 +2101,7 @@ struct BlockReader {
       if let width = fenceWidth(lo, hi) { return .fence(width: width) }
     case 36, 92:
       if document && line.complete && (units.equals("$$", lo, hi) || units.equals("\\[", lo, hi)) { return .math }
+      if document && (line.complete || !streaming) && units.isFormulaLine(lo, hi) { return .formula }
     case 45, 42, 95, 0x2022:
       if first != 0x2022 && isDivider(lo, hi) { return .divider }
       if first != 95, let text = itemText(lo + 1, hi) { return .item(ordered: false, text: text) }
@@ -2149,7 +2155,7 @@ struct BlockReader {
     if afterPipe && (lo..<hi).allSatisfy({ isSeparatorUnit(units[$0]) }) { return true }
     switch units[lo] {
     case 35: return hi - lo <= 3 && (lo..<hi).allSatisfy { units[$0] == 35 }
-    case 36: return units.equals("$", lo, hi) || units.equals("$$", lo, hi)
+    case 36: return hi - lo == 1 || document && units.mayBeFormula(lo, hi)
     case 92: return units.equals("\\", lo, hi) || units.equals("\\[", lo, hi)
     case 96: return hi - lo <= 2 && units[hi - 1] == 96
     case 45, 42, 95: return (lo..<hi).allSatisfy { units[$0] == units[lo] || units[$0] == 32 }
@@ -2329,6 +2335,7 @@ struct BlockReader {
       }
       let whole = units.trimmed(prose.lineStart, feed)
       if !prose.quote && prose.headingLevel == 0 && boldEnd(units, whole.lowerBound, whole.upperBound, extended: extended) != nil { return nil }
+      if !prose.quote && document && units.isFormulaLine(whole.lowerBound, whole.upperBound) { return nil }
       if feed == end {
         flushProse(&prose, fresh: fresh, isOpen: false)
         return end + 1
@@ -2705,6 +2712,24 @@ extension UnsafeBufferPointer where Element == UInt16 {
     var i = lo
     while i < hi && self[i] == 96 { i += 1 }
     return i - lo >= 3 && find(96, i, hi) == hi ? i - lo : nil
+  }
+
+  /// The end of the first formula in a line that starts with `$$`. Nil: the line starts in another way, or the formula is open.
+  private func formulaEnd(_ lo: Int, _ hi: Int) -> Int? {
+    guard hasPrefix("$$", at: lo, hi) else { return nil }
+    var i = findOpen(36, lo + 2, hi, from: lo)
+    while i + 1 < hi && self[i + 1] != 36 { i = findOpen(36, i + 1, hi, from: lo) }
+    return i + 1 < hi ? i + 2 : nil
+  }
+
+  /// A trimmed line that is only `$$x$$`.
+  func isFormulaLine(_ lo: Int, _ hi: Int) -> Bool {
+    formulaEnd(lo, hi) == hi && !trimmed(lo + 2, hi - 2).isEmpty
+  }
+
+  /// More text can make this line `$$x$$`, or go on after it.
+  func mayBeFormula(_ lo: Int, _ hi: Int) -> Bool {
+    hasPrefix("$$", at: lo, hi) && formulaEnd(lo, hi) ?? hi == hi
   }
 
   /// The first position from `start` on that has no star.

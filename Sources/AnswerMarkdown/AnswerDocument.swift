@@ -528,14 +528,14 @@ private struct Hold: Sendable {
     unit == 124 || unit == 58 || unit == 45 || unit == 32 || unit == 9
   }
 
-  /// The line has a marker and no text: a bullet, a number, heading marks, backticks, a formula, a divider,
-  /// a task box, a quote or a callout.
+  /// The line has a marker and no text: a bullet, a number, heading marks, backticks, a divider, a task box, a quote or a callout.
+  /// A line that can still be only a formula waits too.
   private func onlyStarts(_ units: AnswerUnits, _ lo: Int, _ hi: Int) -> Bool {
     let first = units[lo]
     switch first {
     case 35: return hi - lo <= 3 && (lo..<hi).allSatisfy { units[$0] == 35 }
     case 96: return hi - lo <= 2 && units[hi - 1] == 96
-    case 36: return units.equals("$", lo, hi) || units.equals("$$", lo, hi)
+    case 36: return hi - lo == 1 || units.mayBeFormula(lo, hi)
     case 92: return units.equals("\\", lo, hi) || units.equals("\\[", lo, hi)
     case 45, 42, 95:
       return (lo..<hi).allSatisfy { units[$0] == first || units[$0] == 32 }

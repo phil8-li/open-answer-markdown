@@ -152,4 +152,5 @@ export function formulaCloser(text, at) {
     const opener = text.slice(at, at + 2);
     return opener === "$$" ? opener : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined;
 }
+export const isFormulaLine = (line) => line.startsWith("$$") && nextDelimiter(line, "$$", 2) === line.length - 2 && !!line.slice(2, -2).trim();
 export const withoutCR = (line) => (line.endsWith("\r") ? line.slice(0, -1) : line);

@@ -1,4 +1,4 @@
-import { BREAK, MAX_KIND_DEPTH, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isBoldLine, isBuiltIn, isRecord, nextDelimiter, sameTree, splitsSurrogatePair, } from "./answer-shape.js";
+import { BREAK, MAX_KIND_DEPTH, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isBoldLine, isBuiltIn, isFormulaLine, isRecord, nextDelimiter, sameTree, splitsSurrogatePair, } from "./answer-shape.js";
 import { validateAnswerBlocks } from "./schema.js";
 import { parseAnswerChart } from "./answer-chart.js";
 export const isAnswerContextReference = (id) => /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id);
@@ -429,12 +429,14 @@ function closesFence(raw, width, legacy) {
 const closesFormula = (line) => line === "$$" || line === "\\]";
 const closes = ({ width }, raw, g) => (width ? closesFence(raw, width, g.legacyFences) : closesFormula(raw.trim()));
 const opensFormula = (line) => line === "$$" || line === "\\[";
+const mayBeFormula = (line) => line.startsWith("$$") && [-1, line.length - 2].includes(nextDelimiter(line, "$$", 2));
+const isFormula = (line, complete, g) => g.document && (complete || !g.streaming) && isFormulaLine(line);
 const startsBlock = (line, complete, g) => fenceWidth(line, g.legacyFences) > 0 || QUOTE_RE.test(line) || atxLevel(line) > 0 || isDivider(line) || !!itemMarker(line) ||
-    (g.document && complete && opensFormula(line)) || ((complete || !provisional(g)) && isWholeBold(line, g));
+    (g.document && complete && opensFormula(line)) || isFormula(line, complete, g) || ((complete || !provisional(g)) && isWholeBold(line, g));
 const UNDECIDED = /^(?:`{1,2}$|>|#{1,3}(?:\s|$)|([-*_])(?: *\1)*$|[-*•](?:\s|$)|\d+(?:$|[.)](?:\s|$)))/;
 function isUndecided(line, afterPipe, g) {
     if ((afterPipe && /^[|:\-\s]*$/.test(line)) || UNDECIDED.test(line) || fenceWidth(line, g.legacyFences) ||
-        (g.document && /^(?:\$\$?|\\\[?)$/.test(line)))
+        (g.document && (/^(?:\$|\\\[?)$/.test(line) || mayBeFormula(line))))
         return true;
     const star = line.startsWith("**") ? boldStar(line, g) : 0;
     return star < 0 || (star > 0 && /^\*(?:\*:?)?$/.test(line.slice(star)));
@@ -777,11 +779,12 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
                 return out;
             continue;
         }
-        if (isDivider(line)) {
+        const formula = isFormula(line, complete, g);
+        if (formula || isDivider(line)) {
             if (start())
                 return out;
-            emit({ type: "divider" }, i);
-            if (complete && settle(i + 1, true))
+            emit(formula ? codeBlock(line.slice(2, -2).trim(), "math", false) : { type: "divider" }, i);
+            if (complete && !line.includes("|") && settle(i + 1, true))
                 return out;
             continue;
         }
@@ -1553,18 +1556,18 @@ const lineAt = (text, start) => {
 };
 function extendProse(cache, input, update) {
     const { g, final } = update;
-    let { bold } = cache;
-    if (bold && cache.started && input.includes("*")) {
-        if (bold === "paragraph" || bold.before.at !== cache.at)
+    let { retry } = cache;
+    if (retry && cache.started && (hasAny(input, retry.marks) || (final && retry.marks.includes("\n")))) {
+        const { before, more } = retry;
+        if (before?.at !== cache.at)
             return;
-        const { before, more } = bold;
         const { inline } = before;
         cache = inline.count === inline.runs.length ? before : { ...before, inline: { ...inline, runs: inline.runs.slice(0, inline.count) } };
         input = textOf(more) + input;
-        bold = undefined;
+        retry = undefined;
     }
-    else if (bold && bold !== "paragraph")
-        bold = { ...bold, more: grow(bold.more, input, update) };
+    else if (retry?.more)
+        retry = { ...retry, more: grow(retry.more, input, update) };
     const text = cache.pending + input;
     update.copied += text.length;
     const { next: base, kind } = cache;
@@ -1629,8 +1632,9 @@ function extendProse(cache, input, update) {
             else {
                 const joined = (started ? " " : "") + value;
                 if (!complete && started && isUndecided(value, pipe, g)) {
-                    if (value.length >= 64 && value.startsWith("**") && boldStar(value, g) < 0)
-                        bold ??= { before: cache, more: newText(input) };
+                    const mark = value.length < 64 ? "" : value.startsWith("$$") ? "\n" : value.startsWith("**") && boldStar(value, g) < 0 ? "*" : "";
+                    if (mark)
+                        retry = retry ? { marks: [...retry.marks, mark] } : { marks: [mark], before: cache, more: newText(input) };
                     else {
                         extra = joined;
                         known = before;
@@ -1648,8 +1652,8 @@ function extendProse(cache, input, update) {
             }
         }
         inside = false;
-        if (bold !== "paragraph")
-            bold = undefined;
+        if (retry?.before)
+            retry = undefined;
         pipe = linePipe;
         linePipe = false;
         lines++;
@@ -1671,7 +1675,7 @@ function extendProse(cache, input, update) {
     const pending = text.slice(at);
     const after = ended && readAfter("", pending, base + at, cache.line + lines, update) || undefined;
     return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, inline, started, gap, inside, linePipe, pipe, lines,
-            end: known ?? end, next: base + at, pending: after ? "" : pending, bold, level: cache.level, after } };
+            end: known ?? end, next: base + at, pending: after ? "" : pending, retry, level: cache.level, after } };
 }
 function scanJSON(state, text, space) {
     let { depth, string, escaped, complete, failed } = state;
@@ -1903,7 +1907,7 @@ function readAfter(before, text, offset, line, update) {
     readBlocks(text, g, update, offset, line);
 }
 const HOLD = 1024;
-const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
+const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
 const newHold = (offset) => ({
     width: 0, context: false, math: false, table: false, single: false, pipe: false, header: -1,
     line: offset, text: newText(), long: undefined, released: false, shown: offset, held: "", half: false,
@@ -1944,7 +1948,7 @@ function waits(hold, line) {
         return true;
     if (hold.table)
         return !line.includes("|");
-    return !line || line[0] === "|" || STARTS.test(line) || (hold.pipe && SEPARATOR.test(line));
+    return !line || line[0] === "|" || STARTS.test(line) || mayBeFormula(line) || (hold.pipe && SEPARATOR.test(line));
 }
 function holdEnd(hold, raw, end) {
     const line = raw.trim();
@@ -2047,7 +2051,7 @@ function openBlock(text, offset, line, update, left = false) {
     }
     const quote = QUOTE_RE.test(first);
     const level = complete ? 0 : atxLevel(first);
-    let bold;
+    let retry;
     if (!quote && !level) {
         if (isDivider(first))
             return;
@@ -2060,7 +2064,7 @@ function openBlock(text, offset, line, update, left = false) {
             const start = text.indexOf("**");
             const star = boldStar(text.slice(start), g);
             if (star < 0 && (complete || first.length > 2))
-                bold = "paragraph";
+                retry = { marks: ["*"] };
             else if (star < 0 || (star > 2 && /^\*?:?\s*$/.test(lineAt(text, start + star + 1))))
                 return;
         }
@@ -2070,11 +2074,14 @@ function openBlock(text, offset, line, update, left = false) {
                 return;
             return prose(newline + 1, { kind: "p", level: first.length, lines: 1 });
         }
-        else if (!complete && isUndecided(first, false, g))
-            return;
+        else if (!complete && isUndecided(first, false, g)) {
+            if (!first.startsWith("$$") || first.length < 3)
+                return;
+            retry = { marks: ["\n"] };
+        }
     }
     const body = level ? text.trimStart().slice(level).trimStart() : text;
-    return prose(text.length - body.length, { kind: level ? "heading" : quote ? "quote" : "p", level, bold, inside: !!level });
+    return prose(text.length - body.length, { kind: level ? "heading" : quote ? "quote" : "p", level, retry, inside: !!level });
 }
 function isTrailingSpace(text, mark) {
     const last = mark ? text.lastIndexOf(mark) : -1;

@@ -2,7 +2,7 @@
 // marks back gives the source line again. It imports no parser. Swift has the same rules in AnswerMarkdownWriter.swift.
 import type { AnswerNode } from "./answer-document-types.ts"
 import type { ReadonlyAnswerBlock } from "./answer-markdown.ts"
-import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, nextDelimiter } from "./answer-shape.ts"
+import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.ts"
 import type { AnswerRun } from "./types.ts"
 
 type Runs = readonly Readonly<AnswerRun>[]
@@ -70,6 +70,8 @@ function paragraph(runs: Runs): string {
   const rest = text.slice(start.length)
   const lines = start.replaceAll(" ", "\n")
   if (DIVIDER.test(rest)) return lines + rest.replace(/(\S) (?=\S)/g, "$1\n")
+  // The first line has more than `$$`, which would open a formula of more lines.
+  if (isFormulaLine(rest)) for (const { index } of rest.matchAll(JOINT)) if (index > 1) return `${lines}${rest.slice(0, index + 1)}\n${rest.slice(index + 2)}`
   if (!start) return text
   // The parser trims a reference, so a line break can also stand at its end.
   const spaced = (space: string) => inline(runs.map((run) => (run.ref === undefined ? run : { ...run, ref: run.ref + space })))
