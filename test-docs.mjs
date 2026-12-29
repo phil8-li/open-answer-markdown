@@ -111,8 +111,8 @@ test("each data fence on the syntax page gives its own block", () => {
 test("the API page has each public name, and the limits page each error code", () => {
   const page = read("docs/API.md")
   const names = Object.keys(api)
-  // Types of the package. The engine is not public, and types.ts and the others export only what an app can import.
-  for (const file of list("dist", /\.d\.ts$/).filter((file) => !/engine|index/.test(file))) {
+  // Types of the package. The engine and the shapes are not public, and types.ts and the others export only what an app can import.
+  for (const file of list("dist", /\.d\.ts$/).filter((file) => !/engine|shape|index/.test(file))) {
     for (const [, name] of read(file).matchAll(/^export (?:type|declare (?:class|const|function)) (\w+)/gm)) names.push(name)
   }
   const internal = new Set(["validChartText", "readAnswerNodes"])

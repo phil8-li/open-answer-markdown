@@ -107,7 +107,7 @@ export type BlockDiff = {
  */
 export declare function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt?: boolean, texts?: boolean): BlockDiff | undefined;
 /** The children of `block` from position `from`. */
-export declare function childrenFrom(block: AnswerBlock, from: number): unknown[];
+export declare const childrenFrom: (block: AnswerBlock, from: number) => unknown[];
 export declare function sharedFrom<T>(values: Shared<T>, from: number): T[];
 /** Length of the equal start of two lists of marks. */
 export declare function sameMarks(a: Shared<AnswerItemMark>, b: Shared<AnswerItemMark>): number;

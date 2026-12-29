@@ -106,9 +106,7 @@ function updateView(
     patches,
     get blocks() {
       if (!snapshot) {
-        const blocks = final.slice(0, count)
-        for (const block of tail) blocks.push(block)
-        snapshot = Object.freeze(blocks)
+        snapshot = Object.freeze(final.slice(0, count).concat(tail))
       }
       return snapshot
     },
@@ -192,9 +190,7 @@ export function createAnswerMarkdownStream(
     if (resume >= 0 && resume !== next) compare(after, old, next, patches, true)
     if (before > next + after.length) patches.push({ op: "truncate", index: next + after.length })
     if (step.prefix < state.v1.end) invalidations++
-    const all = final.slice(0, kept)
-    for (const block of blocks) all.push(block)
-    for (const block of after) all.push(block)
+    const all = final.slice(0, kept).concat(blocks, after)
     final = all.slice(0, step.state.count)
     tail = all.slice(step.state.count)
     extended = grammar.extended
@@ -213,10 +209,7 @@ export function createAnswerMarkdownStream(
   const push = (text: string) => diff(text).blocks
   const stream: AnswerMarkdownStream = (text) => {
     diff(text)
-    const blocks = new Array<AnswerBlock>(final.length + tail.length)
-    for (let i = 0; i < final.length; i++) blocks[i] = mutableCopy(final[i])
-    for (let i = 0; i < tail.length; i++) blocks[final.length + i] = mutableCopy(tail[i])
-    return blocks
+    return final.concat(tail).map(mutableCopy)
   }
   return Object.assign(stream, {
     push, diff, patch: diff, append, pushDelta: append,

@@ -2,6 +2,9 @@
 import type { AnswerFenceParser } from "./answer-markdown.ts"
 import type { AnswerItemMark } from "./answer-document-types.ts"
 import type { AnswerBlock, AnswerRun, AnswerOption, AnswerInsight, AnswerToolRun } from "./types.ts"
+import {
+  MAX_KIND_DEPTH, chartKind, copyChartKind, escapedDelimiter, formulaCloser, nextDelimiter, splitsSurrogatePair, withoutCR,
+} from "./answer-shape.ts"
 import { validateAnswerBlocks } from "./schema.ts"
 import { parseAnswerChart } from "./answer-chart.ts"
 
@@ -25,21 +28,7 @@ const isHealSpace = (char: string | undefined) => char !== undefined && /\s/.tes
 // Avoid a trailing $ on astral characters in V8.
 function isHealWord(text: string, at: number): boolean {
   if (at === 0) return false
-  const last = text.charCodeAt(at - 1)
-  const pair = last >= 0xdc00 && last <= 0xdfff && at > 1 && text.charCodeAt(at - 2) >= 0xd800 && text.charCodeAt(at - 2) <= 0xdbff
-  return /^[\p{L}\p{M}\p{N}\p{So}\p{Sk}\u200d*]/u.test(text.slice(pair ? at - 2 : at - 1, at))
-}
-
-function nextDelimiter(text: string, char: string, start: number): number {
-  let i = text.indexOf(char, start)
-  while (i >= 0 && escapedDelimiter(text, i)) i = text.indexOf(char, i + 1)
-  return i
-}
-
-function escapedDelimiter(text: string, at: number): boolean {
-  let start = at
-  while (start > 0 && text.charCodeAt(start - 1) === 92) start--
-  return (at - start) % 2 === 1
+  return /^[\p{L}\p{M}\p{N}\p{So}\p{Sk}\u200d*]/u.test(text.slice(at - (splitsSurrogatePair(text, at - 1) ? 2 : 1), at))
 }
 
 function healOpener(tail: string) {
@@ -124,12 +113,6 @@ const formulas = new WeakSet<AnswerRun>()
 const isPlain = (run: AnswerRun) =>
   !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run)
 
-function formulaEnd(text: string, closer: string, start: number): number {
-  let i = text.indexOf(closer, start)
-  while (i >= 0 && escapedDelimiter(text, i)) i = text.indexOf(closer, i + 1)
-  return i
-}
-
 type Span = { start: number; end: number }
 // What the scan knows about text that nobody can change any more.
 type Decisions = {
@@ -174,7 +157,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
   }
   let healFrom = -1
   let differentClose = text.length
-  const missing = [false, false, false]
+  const missing = new Set<string>()
   for (let i = 0; i < text.length; i++) {
     const ch = text.charCodeAt(i)
     if (ch !== 96 && ch !== 91 && ch !== 42 && !(g.document && (ch === 36 || ch === 92))) continue
@@ -217,17 +200,16 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
         if (end < 0) open = true
       }
     } else {
-      const next = text.charCodeAt(i + 1)
-      const kind = ch === 36 ? (next === 36 ? 0 : -1) : next === 40 ? 1 : next === 91 ? 2 : -1
-      if (kind < 0) {
+      const closer = formulaCloser(text, i)
+      if (!closer) {
         if (i + 1 === text.length) open = true
         if (!open) continue
       } else {
         formula = true
         width = 2
-        if (!missing[kind]) end = formulaEnd(text, kind === 0 ? "$$" : kind === 1 ? "\\)" : "\\]", i + 2)
+        if (!missing.has(closer)) end = nextDelimiter(text, closer, i + 2)
         if (end < 0) {
-          missing[kind] = true
+          missing.add(closer)
           if (stopAtFormula) return { last, italicAt, formulaAt: i }
           open = true
         } else if (end === i + 2) end = -1
@@ -490,6 +472,8 @@ function closesFence(raw: string, width: number, legacy: boolean): boolean {
 }
 
 const closesFormula = (line: string) => line === "$$" || line === "\\]"
+/** This line ends the fence or the formula. */
+const closes = ({ width }: FenceInfo, raw: string, g: Grammar) => (width ? closesFence(raw, width, g.legacyFences) : closesFormula(raw.trim()))
 const opensFormula = (line: string) => line === "$$" || line === "\\["
 
 // Tables need one more line.
@@ -608,20 +592,19 @@ function parseInsightLine(line: string): AnswerInsight | null {
     }
   }
 
-  const description = parts.join(" :: ").trim()
-  return {
-    label,
-    value,
-    ...(description ? { description } : {}),
-    ...(action ? { action } : {}),
-  }
+  return newInsight(label, value, parts.join(" :: ").trim() || undefined, action)
 }
+
+/** Absent parts leave no key. */
+const newInsight = (label: string, value: string, description?: string, action?: AnswerInsight["action"]): AnswerInsight => ({
+  label, value, ...(description !== undefined ? { description } : {}), ...(action ? { action } : {}),
+})
 
 function parseInsightValue(value: unknown): AnswerInsight | null {
   if (!value || typeof value !== "object") return null
   const item = value as Record<string, unknown>
-  if (typeof item.label !== "string" || !item.label.trim()) return null
-  if (typeof item.value !== "string" || !item.value.trim()) return null
+  const { label } = item
+  if (typeof label !== "string" || !label.trim() || typeof item.value !== "string" || !item.value.trim()) return null
   if (item.description !== undefined && typeof item.description !== "string") return null
 
   let action: AnswerInsight["action"]
@@ -632,12 +615,7 @@ function parseInsightValue(value: unknown): AnswerInsight | null {
     action = { label: candidate.label, href: candidate.href }
   }
 
-  return {
-    label: item.label,
-    value: item.value,
-    ...(item.description !== undefined ? { description: item.description } : {}),
-    ...(action ? { action } : {}),
-  }
+  return newInsight(label, item.value, item.description, action)
 }
 
 /** Each unpaired surrogate becomes U+FFFD, so the length does not change. */
@@ -675,15 +653,8 @@ function readInsightsJSON(source: string, g: Grammar): Structured | null {
   return { block: g.document ? wellFormedTree(block) : block, dropped: values.length - items.length }
 }
 
-// Deeper arrays in `chart.kind` make the whole chart code, because a Swift client cannot read more than 512 levels in one JSON
-// message. The receiver and Swift have the same limit. The functions of 0.1.0 have none.
-const MAX_KIND_DEPTH = 500
-
-function isKindTooDeep(kind: unknown): boolean {
-  let depth = 0
-  for (; Array.isArray(kind) && depth <= MAX_KIND_DEPTH; depth++) kind = kind[0]
-  return depth > MAX_KIND_DEPTH
-}
+// Deeper arrays in `chart.kind` make the whole chart of a document code.
+const isKindTooDeep = (kind: unknown) => !chartKind(kind, MAX_KIND_DEPTH)
 
 function readChart(source: string, g: Grammar): Structured | null {
   const chart = parseAnswerChart(source)
@@ -713,6 +684,14 @@ function readFenceInfo(line: string, width: number): FenceInfo {
 }
 
 const FORMULA: FenceInfo = { width: 0, info: "", token: "", tag: "", lang: "math" }
+
+/** The fence or the formula that this trimmed line opens. */
+function opening(line: string, complete: boolean, g: Grammar): FenceInfo | undefined {
+  const width = fenceWidth(line, g.legacyFences)
+  if (width) return readFenceInfo(line, width)
+  if (g.document && complete && opensFormula(line)) return FORMULA
+}
+
 const isBuiltIn = (tag: string) =>
   tag === "chart" || tag === "options" || tag === "insights" || tag === "tools" || tag === "context"
 
@@ -757,48 +736,24 @@ function readFenceBody(fence: FenceInfo, body: string[], closed: boolean, g: Gra
     const custom = closed && g.fences ? ask(out, g, at, body.length, isLast, () => customFence(g, fence.token, source)) : null
     return { block: custom ?? { type: "code", text: stripNewlines(source), lang: fence.lang }, dropped: 0, withheld: 0 }
   }
-  let dropped = 0
-  const entries = <T>(lines: string[], parse: (line: string) => T | null) => {
-    const found: T[] = []
-    for (const line of lines) {
-      if (!line.trim()) continue
-      const entry = parse(line)
-      if (entry === null) dropped++
-      else found.push(entry)
-    }
-    return found
-  }
-  let block: AnswerBlock | null = null
-  if (tag === "chart") block = readChart(body.join("\n"), g)?.block ?? null
-  else if (tag === "options") {
-    const options = entries(body, (line) => parseOptionLine(line.trim()))
-    const first = options.findIndex((option) => option.recommended)
-    if (options.length) block = { type: "options", options: options.map((option, i) => option.recommended && i !== first ? unrecommended(option) : option) }
-  } else if (tag === "insights") {
-    const source = body.join("\n").trim()
-    if (source.startsWith("[") || source.startsWith("{")) {
-      const read = readInsightsJSON(source, g)
-      if (read) return { ...read, withheld: 0 }
-    } else {
-      const items = entries(body, parseInsightLine)
-      if (items.length) block = { type: "insights", items: items as [AnswerInsight, ...AnswerInsight[]] }
-    }
-  } else if (tag === "tools") {
-    const items = entries(body, (line) => parseToolLine(line.trim()))
-    if (items.length) block = { type: "tools", items }
-  } else if (tag === "context") {
-    let withheld = 0
-    const refs: string[] = []
-    for (let i = 0; i < body.length; i++) {
-      const id = withoutBullet(body[i])
-      if (!id && g.document) continue
-      if (ask(out, g, at, i, isLast && !closed && i === body.length - 1, () => g.accept(id), id)) refs.push(id)
-      else withheld++
-    }
-    return refs.length ? { block: { type: "context", refs }, dropped: 0, withheld } : withheld
-  }
-  if (block) return { block, dropped, withheld: 0 }
   const source = body.join("\n")
+  const counts = { recommended: false, dropped: 0, withheld: 0 }
+  let block: AnswerBlock | null = null
+  if (tag === "chart") block = readChart(source, g)?.block ?? null
+  else if (modeOf(tag, source) === "json") {
+    const read = readInsightsJSON(source.trim(), g)
+    if (read) return { ...read, withheld: 0 }
+  } else {
+    const entries: unknown[] = []
+    for (let i = 0; i < body.length; i++) {
+      const isOpen = isLast && !closed && i === body.length - 1
+      addEntry(tag, body[i], g, (id) => ask(out, g, at, i, isOpen, () => g.accept(id), id), entries, counts)
+    }
+    if (entries.length) block = { type: tag, [childKey({ type: tag } as AnswerBlock)!]: entries } as unknown as AnswerBlock
+  }
+  const { dropped, withheld } = counts
+  if (block) return { block, dropped, withheld }
+  if (tag === "context") return withheld
   if (tag === "chart") return { block: { type: "code", lang: "chart", text: source }, dropped: 0, withheld: 0 }
   // Schema v1 output documents the drop of an invalid special fence. A document shows its text.
   if (!g.document || !source.trim()) return 0
@@ -827,31 +782,15 @@ function cloneRuns(runs: AnswerRun[]): AnswerRun[] {
   return copies
 }
 
-function cloneChartKind(kind: unknown): unknown {
-  if (typeof kind === "string") return kind
-  let depth = 0
-  let current: unknown = kind
-  const seen = new Set<unknown>()
-  while (Array.isArray(current) && current.length === 1 && !seen.has(current)) {
-    seen.add(current)
-    depth++
-    current = current[0]
-  }
-  let result: unknown = typeof current === "string" ? current : structuredClone(current)
-  while (depth-- > 0) result = [result]
-  return result
-}
-
 export function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
   switch (block.type) {
     case "p":
-      return { type: "p", runs: cloneRuns(block.runs) }
+    case "quote":
+      return { type: block.type, runs: cloneRuns(block.runs) }
     case "heading":
       return { type: "heading", level: block.level, runs: cloneRuns(block.runs) }
     case "list":
       return { type: "list", ordered: block.ordered, items: block.items.map(cloneRuns) }
-    case "quote":
-      return { type: "quote", runs: cloneRuns(block.runs) }
     case "code":
       return { type: "code", text: block.text, lang: block.lang }
     case "table":
@@ -884,7 +823,7 @@ export function cloneAnswerBlock(block: AnswerBlock): AnswerBlock {
       return {
         type: "chart",
         title: block.title,
-        kind: cloneChartKind(block.kind) as typeof block.kind,
+        kind: copyChartKind(block.kind) as typeof block.kind,
         labels: [...block.labels],
         series: block.series.map((entry) => ({
           label: entry.label,
@@ -958,7 +897,7 @@ export const reading = (): Reading => ({ blocks: [], facts: [], withheld: 0 })
 export function readBlocks(text: string, g: Grammar, out: Reader = reading(), offset = 0, firstLine = 1): Reading {
   const lines = text.split("\n")
   if (text.includes("\r")) {
-    for (let i = 0; i < lines.length - 1; i++) if (lines[i].endsWith("\r")) lines[i] = lines[i].slice(0, -1)
+    for (let i = 0; i < lines.length - 1; i++) lines[i] = withoutCR(lines[i])
   }
   // Offsets are asked for in rising order, so one walk over the newlines finds them all.
   let knownLine = 0
@@ -1007,28 +946,31 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
     flushParagraph(streaming)
     flushList(streaming)
   }
+  /** Ends the block before line `i`, where another one starts. Returns true to stop. */
+  const start = () => {
+    flushBlock()
+    return i < lastLine && settle(i, false)
+  }
 
   for (; i < lines.length; i++) {
     const line = lines[i].trim()
     const complete = i < lastLine
 
-    const width = fenceWidth(line, g.legacyFences)
-    if (width || (g.document && complete && opensFormula(line))) {
-      const start = i
-      flushBlock()
-      if (complete && settle(start, false)) return out
-      const fence = width ? readFenceInfo(line, width) : FORMULA
+    const fence = opening(line, complete, g)
+    if (fence) {
+      if (start()) return out
+      const first = i
       i++
-      while (i < lines.length && !(width ? closesFence(lines[i], width, g.legacyFences) : closesFormula(lines[i].trim()))) i++
+      while (i < lines.length && !closes(fence, lines[i], g)) i++
       const closed = i < lines.length
       const asks = fence.tag === "context" || (closed && !isBuiltIn(fence.tag) && hasHandler(g, fence.token))
       if (asks && complete && i >= lastLine && out.leave?.()) return out
-      const read = readFenceBody(fence, lines.slice(start + 1, i), closed, g, out, g.document ? startOf(start) : 0, i >= lastLine)
+      const read = readFenceBody(fence, lines.slice(first + 1, i), closed, g, out, g.document ? startOf(first) : 0, i >= lastLine)
       if (typeof read === "number") out.withheld += read
       else {
         out.withheld += read.withheld
-        emit(read.block, start, closed ? i : lastLine, g.document
-          ? { info: infoFact(fence, read.block), dropped: read.dropped, ...listFacts(read.block, indentOf(lines[start])) } : undefined)
+        emit(read.block, first, closed ? i : lastLine, g.document
+          ? { info: infoFact(fence, read.block), dropped: read.dropped, ...listFacts(read.block, indentOf(lines[first])) } : undefined)
       }
       if (closed && i < lastLine && settle(i + 1, true)) return out
       continue
@@ -1041,7 +983,7 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
       const decided = i + 1 < lastLine || !joins
       flushBlock()
       if (decided && settle(i, false)) return out
-      const start = i
+      const first = i
       const header = parseTableRow(line, false, g)
       i += 2 // skip header + separator; collect body rows below
       const rows: AnswerRun[][][] = []
@@ -1051,7 +993,7 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
         i++
       }
       i-- // step back so the for-loop's i++ lands on the next unread line
-      emit({ type: "table", header, rows }, start, i)
+      emit({ type: "table", header, rows }, first, i)
       continue
     }
 
@@ -1061,17 +1003,15 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
       continue
     }
     if (isDivider(line)) {
-      flushBlock()
-      if (complete && settle(i, false)) return out
+      if (start()) return out
       emit({ type: "divider" }, i)
       if (complete && settle(i + 1, true)) return out
       continue
     }
     const quote = line[0] === ">" && QUOTE_RE.exec(line)
     if (quote) {
-      flushBlock()
-      if (complete && settle(i, false)) return out
-      const start = i
+      if (start()) return out
+      const first = i
       const quoteLines = [quote[1]]
       while (i < lastLine) {
         const next = QUOTE_RE.exec(lines[i + 1].trim())
@@ -1082,7 +1022,7 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
       emit({
         type: "quote",
         runs: parseInlineRuns(quoteLines.join(" ").trim(), i === tailLine, g),
-      }, start, i)
+      }, first, i)
       continue
     }
     const marker = itemMarker(line)
@@ -1101,8 +1041,7 @@ export function readBlocks(text: string, g: Grammar, out: Reader = reading(), of
     flushList()
     const heading = asHeading(line, g.extended && !complete && g.streaming, g, complete || !provisional(g))
     if (heading) {
-      flushParagraph()
-      if (complete && settle(i, false)) return out
+      if (start()) return out
       emit(heading, i)
       if (complete && !line.includes("|") && settle(i + 1, true)) return out
       continue
@@ -1135,8 +1074,7 @@ export function defineShared(target: object, key: string, { list, size, tail }: 
     enumerable: true,
     get() {
       if (!snapshot) {
-        snapshot = list.slice(0, size)
-        for (const value of tail) snapshot.push(value)
+        snapshot = list.slice(0, size).concat(tail)
         Object.freeze(snapshot)
       }
       return snapshot
@@ -1154,11 +1092,9 @@ type Text = { id: object; head: string; small: string; length: number
 let flat = 0 // only written, so that the read of a unit below is not optimized away
 const newText = (value = ""): Text => ({ id: {}, head: value, small: "", length: value.length, from: 0, added: "" })
 const textOf = (text: Text) => (text.small ? text.head + text.small : text.head)
+/** The same text at the beginning of an update. Each update makes this record and a cache, so they name their fields: a spread is slower. */
 const settled = (text: Text): Text =>
   ({ id: text.id, head: text.head, small: text.small, length: text.length, from: text.length, added: "" })
-
-/** The first growth of an update. */
-const growFirst = (text: Text, value: string) => (value ? grow({ ...text, from: text.length, added: "" }, value) : settled(text))
 
 /** `track` keeps what was added, for the comparison with the view before. */
 function grow(text: Text, value: string, track = true): Text {
@@ -1192,11 +1128,11 @@ const PARTS = Symbol("parts")
 const knownParts = (block: AnswerBlock) => (block as { [PARTS]?: Parts })[PARTS]
 const setParts = (block: AnswerBlock, value: Parts) => Object.defineProperty(block, PARTS, { value })
 
-const childKey = (block: AnswerBlock) =>
-  block.type === "p" || block.type === "heading" || block.type === "quote" ? "runs"
-    : block.type === "table" ? "rows"
-    : block.type === "list" || block.type === "insights" || block.type === "tools" ? "items"
-    : block.type === "options" ? "options" : block.type === "context" ? "refs" : undefined
+/** The array of a block that can grow. */
+const CHILD_KEYS: Partial<Record<AnswerBlock["type"], string>> = {
+  p: "runs", heading: "runs", quote: "runs", table: "rows", list: "items", insights: "items", tools: "items", options: "options", context: "refs",
+}
+const childKey = (block: AnswerBlock) => CHILD_KEYS[block.type]
 
 function shareBlock(block: AnswerBlock, values: Parts): AnswerBlock {
   defineShared(block, childKey(block)!, values)
@@ -1230,9 +1166,7 @@ export function closeBlock(block: AnswerBlock) {
 export type TextDiff = { keep: number; add: string }
 
 function commonPrefix(a: string, b: string): number {
-  const length = Math.min(a.length, b.length)
-  let i = 0
-  while (i < length && a.charCodeAt(i) === b.charCodeAt(i)) i++
+  let i = samePrefix(a, b)
   // Never split a surrogate pair.
   if (i && i < Math.max(a.length, b.length) && a.charCodeAt(i - 1) >= 0xd800 && a.charCodeAt(i - 1) <= 0xdbff) i--
   return i
@@ -1313,12 +1247,7 @@ export function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt = true, texts = 
 }
 
 /** The children of `block` from position `from`. */
-export function childrenFrom(block: AnswerBlock, from: number): unknown[] {
-  const values = partsOf(block)
-  const out: unknown[] = []
-  for (let i = from; i < sharedLength(values); i++) out.push(sharedAt(values, i))
-  return out
-}
+export const childrenFrom = (block: AnswerBlock, from: number) => sharedFrom(partsOf(block), from)
 
 export function sharedFrom<T>(values: Shared<T>, from: number): T[] {
   const out: T[] = []
@@ -1402,8 +1331,7 @@ function decideInline(source: string, g: Grammar, runs: AnswerRun[], speculate: 
     const pending = pendingLink(source, true, protectedSpans)
     if (pending) blocked.push({ start: pending.start, end: Infinity })
   }
-  const opener = g.document ? source.slice(decided.open, decided.open + 2) : ""
-  const closer = opener === "$$" ? "$$" : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined
+  const closer = g.document ? formulaCloser(source, decided.open) : undefined
   let spanLimit = decided.open
   // Leave final links for healing.
   if (g.extended && guard?.has("*") && source.endsWith(")")) spanLimit = Math.min(spanLimit, source.length - 1)
@@ -1430,6 +1358,16 @@ function decideInline(source: string, g: Grammar, runs: AnswerRun[], speculate: 
     // Closing a destination can expose a style marker before the open formula.
     return { count, last, end, guard, closer: (guard?.size && !count) || (closer && source.includes("](")) ? undefined : closer }
   }
+}
+
+/** Put `plain` before the runs that follow it, as one run when the first of them is ordinary too. It is run `at` of the block. */
+function prependPlain(runs: AnswerRun[], plain: Text, at: number): Lead {
+  const first: AnswerRun | undefined = runs[0]
+  const joins = first && isPlain(first)
+  const lead = leadOf(at, plain, joins ? first.text : "")
+  if (joins) first.text = textOf(plain) + first.text
+  else runs.unshift({ text: textOf(plain) })
+  return lead
 }
 
 // Keep previous snapshots intact.
@@ -1480,13 +1418,7 @@ function growInline(state: Inline, add: string, g: Grammar, streaming?: boolean)
     back = { ...(back ?? { count: state.count, plain, source: newText(source) }), guard: [...guard] }
   }
   matched.length = count
-  let closed: Lead | undefined
-  if (plain.length) {
-    const first = matched[0]
-    closed = leadOf(state.count, plain, isPlain(first) ? first.text : "")
-    if (isPlain(first)) first.text = textOf(plain) + first.text
-    else matched.unshift({ text: textOf(plain) })
-  }
+  const closed = plain.length ? prependPlain(matched, plain, state.count) : undefined
   // A step that failed can have left values after `count`. No view shows them.
   state.runs.length = state.count
   for (const run of matched) state.runs.push(Object.freeze(run))
@@ -1510,26 +1442,18 @@ function viewInline(state: Inline, extra: string, streaming: boolean, g: Grammar
   const hasPrefix = count > 0 || plain.length > 0
   const end: InlineEnd = { endsOpen: false }
   const tail = source || !hasPrefix ? parseInlineRuns(source, streaming, g, hasPrefix, end) : []
-  let lead: Lead | undefined
-  if (plain.length) {
-    const first = tail[0]
-    lead = leadOf(count, plain, first && isPlain(first) ? first.text : "")
-    leads.push(lead)
-    if (first && isPlain(first)) first.text = textOf(plain) + first.text
-    else tail.unshift({ text: textOf(plain) })
-  }
+  const lead = plain.length ? prependPlain(tail, plain, count) : undefined
+  if (lead) leads.push(lead)
   if (!extra && end.depth !== undefined) state.hidden = { runs: tail, depth: end.depth, slash: escapedDelimiter(source, source.length) }
   const last = tail[tail.length - 1]
   if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) ||
       !/[`*[\])\\$]$/.test(source) || source.endsWith("[[") || (last.code && source.endsWith("[")))) {
     state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
-      lead: tail.length > 1 && lead ? settledLead(lead) : undefined }
+      lead: tail.length > 1 && lead ? { ...lead, from: lead.length, added: "" } : undefined }
     leads.push(leadOf(count + tail.length - 1, state.open.text, ""))
   }
   return { list: runs, size: count, tail, leads }
 }
-
-const settledLead = (lead: Lead): Lead => ({ ...lead, from: lead.length, added: "" })
 
 // ---- Checkpoints inside one open block ----
 
@@ -1615,12 +1539,10 @@ type Cache = RowCache | ProseCache | FenceCache
  */
 type Extended = { cache?: Cache; rest?: { text: string; offset: number; line: number }; region?: string }
 
-const NO_FACTS: BlockFacts[] = []
-
 /** One call of `advance`. It is also the reader that collects the blocks. */
 class Update implements Reader {
   blocks: AnswerBlock[] = []
-  facts: BlockFacts[]
+  facts: BlockFacts[] = []
   withheld = 0
   readonly g: Grammar
   /** Nothing follows. Then no shared array may grow, because the document can still go back to the state before. */
@@ -1643,7 +1565,6 @@ class Update implements Reader {
 
   constructor(state: State, g: Grammar, final: boolean, stop: ((offset: number) => boolean) | undefined) {
     this.g = g
-    this.facts = g.document ? [] : NO_FACTS
     this.final = final
     this.stop = stop
     this.state = state
@@ -1981,7 +1902,7 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
       if (first === stop || code < 33 || code === 96 || code === 36 || code === 92 || code > 127) {
         const raw = text.slice(at, complete && text.charCodeAt(stop - 1) === 13 ? Math.max(at, stop - 1) : stop)
         const line = raw.trim()
-        if (width ? closesFence(raw, width, g.legacyFences) : closesFormula(line)) {
+        if (closes(fence, raw, g)) {
           closer = raw
           break
         }
@@ -2007,11 +1928,10 @@ function extendFence(cache: FenceCache, input: string, update: Update): Extended
   let body = text.slice(0, at)
   if (body.includes("\r")) body = body.replaceAll("\r\n", "\n")
   let content = cache.text
-  let end = body.length
-  while (end && body.charCodeAt(end - 1) === 10) end--
-  if (end) {
-    content = growFirst(content, gap + body.slice(0, end))
-    gap = body.slice(end)
+  const shown = stripNewlines(body)
+  if (shown) {
+    content = grow(settled(content), gap + shown)
+    gap = body.slice(shown.length)
   } else {
     gap += body
     if (g.document) content = settled(content)
@@ -2143,7 +2063,7 @@ const newHold = (offset: number): Hold => ({
 function holdLine(hold: Hold, raw: string) {
   const line = raw.trim()
   if (hold.width) {
-    if (line.length >= hold.width && /^`+$/.test(line)) {
+    if (closesFence(raw, hold.width, false)) {
       hold.width = 0
       hold.context = hold.pipe = false
     }
@@ -2292,12 +2212,11 @@ function openCache(text: string, offset: number, line: number, update: Update, l
   if (!left && text.length < SMALL && !text.includes("```")) return
   const newline = text.indexOf("\n")
   const complete = newline >= 0
-  const first = (complete ? text.slice(0, newline) : text).trim()
+  const first = lineAt(text, 0).trim()
   if (!first) return
-  const width = fenceWidth(first, g.legacyFences)
-  if (width || (g.document && complete && opensFormula(first))) {
+  const fence = opening(first, complete, g)
+  if (fence) {
     if (!complete) return
-    const fence = width ? readFenceInfo(first, width) : FORMULA
     if (!left && text.length < SMALL && fence.tag !== "context") return
     const data: FenceData = { mode: undefined, solid: false, json: { depth: 0, string: false, escaped: false, complete: false, failed: false },
       read: undefined, entries: [], count: 0, recommended: false, dropped: 0, withheld: 0 }
@@ -2490,8 +2409,8 @@ export function rewrite(old: State, text: string, g: Grammar, half = false): Rew
   while (known && !isProved(known - 1)) known--
   let lastV1 = known
   while (lastV1 && counts[lastV1 - 1] % 2 === 0) lastV1--
-  const start = known ? offsets[known - 1] : 0
-  const kept = known ? counts[known - 1] >> 1 : 0
+  const start = offsets[known - 1] ?? 0
+  const kept = (counts[known - 1] ?? 0) >> 1
   let line = 1
   if (g.ranges) for (let i = text.indexOf("\n"); i >= 0 && i < start; i = text.indexOf("\n", i + 1)) line++
   // The hold state here, in the new and in the old text. Both follow the search for the place where the old blocks go on.
@@ -2501,7 +2420,7 @@ export function rewrite(old: State, text: string, g: Grammar, half = false): Rew
     ...newState(g), all: newText(text.slice(0, start)), hold: newHeld && { ...newHeld.hold, shown: start, held: "" }, start, line, count: kept,
     v1: lastV1 ? { count: counts[lastV1 - 1] >> 1, end: offsets[lastV1 - 1] } : { count: 0, end: 0 },
     boundaries: { offsets: offsets.slice(0, known), counts: counts.slice(0, known), withheld: withheld.slice(0, known), size: known },
-    withheld: known && g.document ? withheld[known - 1] : 0,
+    withheld: withheld[known - 1] ?? 0,
   }
 
   const shift = text.length - before.length

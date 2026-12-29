@@ -22,9 +22,10 @@ How the package works inside. To use it, read the [API](API.md).
 | `answer-change.ts` | `AnswerChange.swift` | The receiver. It imports no parser. |
 | `answer-content.ts` | `AnswerContent.swift` | The content readers. They import no parser. |
 | `answer-markdown.ts` | | Options, blocks, v1 patches, mutable copies |
+| `answer-shape.ts`, internal | | The fields of each block, and small functions that the validator, the engine, the receiver and the readers share. It imports no parser. |
 | `answer-chart.ts`, `schema.ts`, `types.ts` | `AnswerBlock.swift` | Block types and checks |
 
-The two engines share no code. They share the test cases in `Tests/AnswerMarkdownTests/*.json`, and each reads generated answers of the other. `src/index.ts` exports by name; nothing from the engine is public.
+The two engines share no code. They share the test cases in `Tests/AnswerMarkdownTests/*.json`, and each reads generated answers of the other. `src/index.ts` exports by name; nothing from the engine or from `answer-shape.ts` is public.
 
 ## Who owns what
 

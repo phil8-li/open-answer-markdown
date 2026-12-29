@@ -48,7 +48,7 @@ Run these before you say that a change is done, and `swift test` with Swift 6. I
 - The JSON of changes with `v: 1`. Receivers reject unknown fields, so an addition needs a new version.
 - No runtime dependency, no global state, no network, no log, and no text of the answer in an error.
 - The parser does not check links, load documents or run tools. That is the job of the app.
-- `answer-engine.ts` stays internal.
+- `answer-engine.ts` and `answer-shape.ts` stay internal.
 - MIT and third-party notices. Synthetic test data only.
 
 ## Budgets

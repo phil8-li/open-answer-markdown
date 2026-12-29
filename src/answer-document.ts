@@ -256,19 +256,24 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
         i++
       }
       const fresh = { block: step.blocks[j], facts, settled: all || j < step.finals }
-      if (i < open.length && open[i].start === facts.start) changes.update(open[i++].node, fresh)
-      else changes.insert(insertion(fresh))
-      const node = changes.nodes[changes.nodes.length - 1]
-      if (node.settled) closeBlock(node.block as AnswerBlock)
-      slots.push({ node, start: facts.start })
+      const old = i < open.length && open[i].start === facts.start ? open[i++].node : undefined
+      slots.push({ node: write(changes, old, fresh, rewrites), start: facts.start })
     }
     for (; i < open.length; i++) changes.remove()
     return { changes, slots }
   }
 
-  function insertion({ block, facts, settled }: Fresh, rewrite = rewrites): AnswerNode {
-    freezeBlock(block)
-    return newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts)
+  /** Writes a new version of `old`, or a node with a key of its own. */
+  function write(changes: Changes, old: AnswerNode | undefined, fresh: Fresh, rewrite: number): AnswerNode {
+    if (old) changes.update(old, fresh)
+    else {
+      const { block, facts, settled } = fresh
+      freezeBlock(block)
+      changes.insert(newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts))
+    }
+    const node = changes.nodes[changes.nodes.length - 1]
+    if (node.settled) closeBlock(node.block as AnswerBlock)
+    return node
   }
 
   function grow(text: string, rest: string): AnswerChange {
@@ -296,10 +301,7 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     for (let j = 0; j < read.blocks.length; j++) {
       const fresh = { block: read.blocks[j], facts: read.facts[j], settled: j < read.finals }
       paired &&= i < end && nodeAt(i).block.type === fresh.block.type
-      if (paired) changes.update(nodeAt(i++), fresh)
-      else changes.insert(insertion(fresh, rewrites + 1))
-      const node = changes.nodes[changes.nodes.length - 1]
-      if (node.settled) closeBlock(node.block as AnswerBlock)
+      write(changes, paired ? nodeAt(i++) : undefined, fresh, rewrites + 1)
     }
     for (; i < end; i++) changes.remove()
     const shift = text.length - state.all.length
@@ -388,9 +390,7 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
           v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld,
           get nodes() {
             if (!nodes) {
-              const all = settledNodes.slice(0, count)
-              for (const slot of openNodes) all.push(slot.node)
-              nodes = Object.freeze(all)
+              nodes = Object.freeze(settledNodes.slice(0, count).concat(openNodes.map(({ node }) => node)))
             }
             return nodes
           },

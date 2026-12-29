@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "!dist/answer-engine.d.ts",
+    "!dist/answer-shape.d.ts",
     "schema"
   ],
   "exports": {

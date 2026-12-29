@@ -308,6 +308,16 @@ test("snapshot version mismatch, hostile foreign JSON, and deep-check safety thr
     [{ type: "chart", title: "a", kind: "bar", labels: ["a"], series: [null] }, {}],
     [{ type: "p", runs: [{ text: "a" }], html: "<b>" }, {}],
   ]
+  // Each field that the JSON Schema names, with a value of another type.
+  for (const [name, inBlock] of [
+    ["AnswerRun", (run) => ({ type: "p", runs: [{ text: "a", ...run }] })],
+    ["AnswerOption", (option) => ({ type: "options", options: [{ label: "a", prompt: "a", ...option }] })],
+    ["AnswerInsight", (item) => ({ type: "insights", items: [{ label: "a", value: "a", ...item }] })],
+    ["AnswerToolRun", (item) => ({ type: "tools", items: [{ tool: "a", ...item }] })],
+  ]) {
+    assert.ok(validateAnswerBlocks([inBlock({})]).valid)
+    for (const field of Object.keys(SCHEMA_BLOCKS.$defs[name].properties)) badBlocks.push([inBlock({ [field]: 5 }), {}])
+  }
   for (const [block, extra] of badBlocks) {
     assert.throws(
       () => applyAnswerChange(emptyAnswerSnapshot, {
