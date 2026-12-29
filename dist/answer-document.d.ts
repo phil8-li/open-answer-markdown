@@ -1,5 +1,5 @@
 import type { AnswerFenceParser } from "./answer-markdown.ts";
-import { type AnswerChange, type AnswerNode, type AnswerSnapshot } from "./answer-document-types.ts";
+import { type AnswerChange, type AnswerChangeV2, type AnswerNode, type AnswerSnapshot } from "./answer-document-types.ts";
 export type AnswerDocumentOptions = {
     /** Decides whether a context ID can be shown. Sees complete lines only, each once until a rewrite. */
     acceptReference?: (id: string) => boolean;
@@ -7,6 +7,12 @@ export type AnswerDocumentOptions = {
     customFences?: Readonly<Record<string, AnswerFenceParser>>;
     /** The longest text, in UTF-16 units. Default 16,777,216. */
     maxChars?: number;
+    /** Version of the changes. The default is 1, which each receiver can read. See `AnswerDocumentOptionsV2`. */
+    changeVersion?: 1;
+};
+/** The same options with changes of version 2. Use it when all receivers can read them: they reject an unknown version. */
+export type AnswerDocumentOptionsV2 = Omit<AnswerDocumentOptions, "changeVersion"> & {
+    changeVersion: 2;
 };
 export type AnswerDocumentStats = {
     revision: number;
@@ -24,17 +30,18 @@ export type AnswerDocumentStats = {
  * One answer that is still arriving. Every call that changes it returns the change; a call that throws changes nothing,
  * so the same call can be made again.
  */
-export type AnswerDocument = {
+export type AnswerDocument<Change = AnswerChange> = {
     /** Add new text only. */
-    append(delta: string): AnswerChange;
+    append(delta: string): Change;
     /** Take the full text: an append when it only grew, a rewrite when it did not. Reopens a finished document. */
-    sync(text: string): AnswerChange;
+    sync(text: string): Change;
     /** Read the end as final and settle every node. A second call changes nothing. */
-    finish(): AnswerChange;
+    finish(): Change;
     /** Frozen and lazy. The same object until something visible changes. */
     snapshot(): AnswerSnapshot;
     stats(): AnswerDocumentStats;
 };
+export declare function createAnswerDocument(options: AnswerDocumentOptionsV2): AnswerDocument<AnswerChangeV2>;
 export declare function createAnswerDocument(options?: AnswerDocumentOptions): AnswerDocument;
 /** Internal: the nodes of `text`, read once from the start. The document must agree with it after every call. */
 export declare function readAnswerNodes(text: string, finished: boolean, options?: AnswerDocumentOptions): {

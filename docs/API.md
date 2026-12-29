@@ -6,11 +6,12 @@ Every public name of version 0.2.0. Programs that use them are in [Examples](EXA
 | --- | --- | --- |
 | Follow an answer that arrives | `createAnswerDocument` | `AnswerDocument` |
 | Read a stored answer | `parseAnswerDocument` | `parseAnswerDocument` |
+| Send a long table row or list item in small changes | `changeVersion: 2` | `changeVersion: .v2` |
 | Show an answer that another process parses | `emptyAnswerSnapshot`, `applyAnswerChange` | `AnswerSnapshot()`, `apply` |
 | Find citations, formulas, tasks, callouts, diffs | `readAnswerContent`, `readAnswerInline`, `readTaskItem` | The same names |
 | Get only blocks, as in 0.1.0 | `parseAnswerMarkdown`, `createAnswerMarkdownStream` | `parseAnswerMarkdown` |
 
-The package has three entries: `@phil8-li/open-answer-markdown`, and the JSON Schemas (draft 2020-12) `@phil8-li/open-answer-markdown/schema/v1` for blocks and `@phil8-li/open-answer-markdown/schema/change-v1` for snapshots and changes. It is an ES module without side effects when it loads.
+The package has four entries: `@phil8-li/open-answer-markdown`, and the JSON Schemas (draft 2020-12) `@phil8-li/open-answer-markdown/schema/v1` for blocks, `@phil8-li/open-answer-markdown/schema/change-v1` for snapshots and changes, and `@phil8-li/open-answer-markdown/schema/change-v2` for changes of version 2. It is an ES module without side effects when it loads.
 
 All positions and lengths count UTF-16 units, in both languages.
 
@@ -18,6 +19,7 @@ All positions and lengths count UTF-16 units, in both languages.
 
 ```ts
 function createAnswerDocument(options?: AnswerDocumentOptions): AnswerDocument
+function createAnswerDocument(options: AnswerDocumentOptionsV2): AnswerDocument<AnswerChangeV2>
 function parseAnswerDocument(text: string, options?: AnswerDocumentOptions): AnswerSnapshot
 ```
 
@@ -38,6 +40,7 @@ A call that throws changes nothing, so you can make the same call again.
 | `acceptReference(id)` | IDs that match `/^(?:doc\|person\|plugin)-[A-Za-z0-9._:-]{1,128}$/` | May this ID of a `context` fence appear? |
 | `customFences` | none | An `AnswerFenceParser` for each tag of your own |
 | `maxChars` | 16,777,216 | The longest text. The document reads it once, when you create it. |
+| `changeVersion` | `1` | `2` gives [changes of version 2](#changes-of-version-2). With `2`, the type of the options is `AnswerDocumentOptionsV2`. Another value throws a `RangeError`. The document reads it once. |
 
 | `AnswerDocumentStats` | Meaning |
 | --- | --- |
@@ -80,7 +83,7 @@ The same text gives the same nodes and keys, however it was cut. After a restart
 
 ```ts
 const emptyAnswerSnapshot: AnswerSnapshot // revision 0
-function applyAnswerChange(snapshot: AnswerSnapshot, change: AnswerChange): AnswerSnapshot
+function applyAnswerChange(snapshot: AnswerSnapshot, change: AnswerChange | AnswerChangeV2): AnswerSnapshot
 function answerSnapshotBlocks(snapshot: AnswerSnapshot): AnswerBlock[]
 const ANSWER_CHANGE_VERSION: 1
 class AnswerDocumentError extends Error { code: AnswerDocumentErrorCode }
@@ -98,6 +101,26 @@ class AnswerDocumentError extends Error { code: AnswerDocumentErrorCode }
 | `settle` | `at`, `count` | Mark nodes as final. |
 
 A change to a settled node, after `sync`, is always a `splice`. Send changes as JSON.
+
+### Changes of version 2
+
+In version 1 a table row or a list item is the smallest part of a table or a list. So while one long row grows, each change has the whole row again. With `changeVersion: 2`, a document says where in the row or the item the text grows, and sends only the new text:
+
+```json
+{"v":2,"from":5,"to":6,"ops":[{"op":"text","at":0,"row":0,"cell":1,"run":0,"keep":4,"add":"!"}]}
+```
+
+An `AnswerChangeV2` has the same fields as an `AnswerChange`, with `v: 2` on every change. An `AnswerChangeOpV2` is one of the four ops above, or `children` or `text` with a place:
+
+| Place | `children` keeps and adds | `text` changes |
+| --- | --- | --- |
+| `item` | Runs of that list item | Run `run` of that item |
+| `row` | Cells of that table row. Each new cell is a list of runs. | |
+| `row`, `cell` | Runs of that cell | Run `run` of that cell |
+
+`row` counts from the first row after the header. An op with a place has no `marks`, and it cannot leave an item or a cell without a run. The snapshot after each change is the same as with version 1, and it keeps `v: 1`.
+
+`applyAnswerChange` and Swift `apply` read both versions. A receiver that is older than this option throws `version`, so [update the receivers first](MIGRATION.md#send-changes-of-version-2). [Example](EXAMPLES.md#a-long-row-in-small-changes)
 
 ## Content readers
 
@@ -211,13 +234,14 @@ An `AnswerMarkdownUpdate` has `patches`, `settledCount` (the first blocks that n
 | Swift | Notes |
 | --- | --- |
 | `AnswerDocument(options:)` | A struct. `append(_:)` and `sync(_:)` are `throws`, `finish()` is not. `snapshot` is a property. A copy is a checkpoint that goes on by itself. |
-| `AnswerDocumentOptions(acceptReference:customFences:maxUnits:)` | The closures are `@Sendable`. `maxUnits` is `maxChars`. |
+| `AnswerDocumentOptions(acceptReference:customFences:maxUnits:changeVersion:)` | The closures are `@Sendable`. `maxUnits` is `maxChars`. `changeVersion` is an `AnswerChangeVersion`: `.v1` or `.v2`. |
 | `parseAnswerDocument(_:options:)` | `throws` when the text is over `maxUnits` |
 | `AnswerSnapshot()` | Revision 0. `init(json:)` and `json()` read and write JSON. `blocks` is the list of blocks. |
 | `AnswerSnapshot.apply(_:)` | Changes the snapshot in place, or throws and leaves it as it was |
 | `AnswerChange.init(json:)`, `json()` | JSON with the same strict rules as TypeScript. Wrong JSON throws `invalid`, and so does `json()` for a wrong block that your app made. |
 | `AnswerNode` | `Identifiable`: `id` is `key`. `indent` and `dropped` are 0, and `marks` is empty, when TypeScript has no field. |
 | `AnswerChangeOp`, `AnswerChildren`, `AnswerItemMark` | Enums and a struct for the ops above |
+| `AnswerChange.version`, `AnswerChange.places` | `places[i]` is the `AnswerPlace` of `ops[i]`: `.item(_)`, `.row(_)` or `.cell(row:cell:)`. It is empty in version 1. In a row, `children` adds `.items`: the runs of each new cell. |
 | `AnswerDocumentError` | `code` and `message` |
 | `answerChangeVersion` | 1 |
 | `AnswerContent`, `AnswerInline`, `AnswerDiffLine`, `AnswerEmbed` | The readers have the same names. `AnswerContent.Tone` and `AnswerContent.Footnote` are types of their own. |

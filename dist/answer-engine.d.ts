@@ -67,7 +67,9 @@ export type Shared<T> = {
     size: number;
     tail: T[];
 };
+export declare const ownList: <T>(values: T[]) => Shared<T>;
 export declare const sharedLength: (values: Shared<unknown>) => number;
+export declare const sharedAt: <T>(values: Shared<T>, i: number) => T;
 /** Define `key` as an array that is built on its first read. */
 export declare function defineShared(target: object, key: string, { list, size, tail }: Shared<unknown>): void;
 type Text = {
@@ -87,6 +89,16 @@ type Lead = {
     from: number;
     added: string;
 };
+type Parts = Shared<unknown> & {
+    leads?: Lead[];
+    /** The runs of the item, or of the cell, that still grows: child number `at` of the block, and the cell in that row. */
+    last?: {
+        at: number;
+        cell: number;
+        runs: Parts;
+    };
+};
+export declare function partsOf(block: AnswerBlock): Parts;
 /** Make a finished block immutable. The final part of a shared array is frozen when it is written. */
 export declare function freezeBlock(block: AnswerBlock): void;
 /** Forget how the text of a final block grew. */
@@ -95,19 +107,30 @@ export type TextDiff = {
     keep: number;
     add: string;
 };
-/** `keep` children are the same. `text`: child number `keep` is the same run with another text. Null: nothing changed. */
+/**
+ * `keep` children are the same. `text`: child number `keep` is the same run with another text. `runs`: only the runs that
+ * still grow in child number `keep` changed. Null: nothing changed.
+ */
 export type BlockDiff = {
     keep: number;
     text?: TextDiff;
+    runs?: RunsDiff;
 } | null;
+/** A change of the runs of one item or cell. */
+export type RunsDiff = {
+    cell: number;
+    from: Parts;
+    to: Parts;
+    diff: NonNullable<BlockDiff>;
+};
 /**
  * Compare two versions of one block, reading only what can differ. With `adopt`, values of the new block `b` that did
  * not change are replaced with those of `a`, so they keep their identity. With `texts`, a changed text gets its difference.
  * Undefined: only the whole block says the change.
  */
 export declare function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt?: boolean, texts?: boolean): BlockDiff | undefined;
-/** The children of `block` from position `from`. */
-export declare const childrenFrom: (block: AnswerBlock, from: number) => unknown[];
+/** The same for two lists of children. `isRuns`: a child is a run, and not an item or a row. */
+export declare function diffParts(left: Parts, right: Parts, adopt: boolean, texts: boolean, isRuns: boolean): BlockDiff;
 export declare function sharedFrom<T>(values: Shared<T>, from: number): T[];
 /** Length of the equal start of two lists of marks. */
 export declare function sameMarks(a: Shared<AnswerItemMark>, b: Shared<AnswerItemMark>): number;

@@ -10,6 +10,7 @@ const OP_KEYS = new Map([
     ["text", new Set(["op", "at", "run", "keep", "add"])],
     ["settle", new Set(["op", "at", "count"])],
 ]);
+const PLACE_KEYS = new Set(["item", "row", "cell"]);
 export const emptyAnswerSnapshot = Object.freeze({
     v: ANSWER_CHANGE_VERSION,
     revision: 0,
@@ -154,6 +155,7 @@ function replaceEndInPlace(values, keep, add) {
         values.push(add[i]);
 }
 const RUNS = { field: "runs", isValid: isRun, child: "run child", node: "Node", parts: "runs" };
+const CELLS = { ...RUNS, isValid: isRuns, child: "table cell" };
 const CHILDREN = new Map([
     ["p", RUNS],
     ["heading", RUNS],
@@ -167,7 +169,7 @@ export function applyAnswerChange(snapshot, change) {
     if (!isRecord(change))
         invalid("Change must be an object");
     for (const [what, { v }] of [["snapshot", snapshot], ["change", change]]) {
-        if (v !== ANSWER_CHANGE_VERSION) {
+        if (v !== ANSWER_CHANGE_VERSION && (v !== 2 || what === "snapshot")) {
             throw new AnswerDocumentError("version", `Unsupported ${what} version. Update this client, or ask the sender for blocks.`);
         }
     }
@@ -205,10 +207,35 @@ export function applyAnswerChange(snapshot, change) {
         revision: to,
         finished: finished ?? snapshot.finished,
         withheld: withheld ?? snapshot.withheld,
-        nodes: ops.length ? applyOps(snapshot.nodes, ops) : snapshot.nodes,
+        nodes: ops.length ? applyOps(snapshot.nodes, ops, change.v === 2) : snapshot.nodes,
     };
 }
-function applyOps(before, ops) {
+function findPlace({ op, item, row, cell, run, marks }, type, outer) {
+    const index = item ?? row;
+    const isRow = row !== undefined && cell === undefined;
+    if (index === undefined || (item !== undefined && (row !== undefined || cell !== undefined)) || marks !== undefined ||
+        (op === "text" && (isRow || run === undefined))) {
+        invalid(`${op} op has no valid place`);
+    }
+    if (type !== (row === undefined ? "list" : "table") || !Array.isArray(outer))
+        invalid(`${op} op has a place that this block does not have`);
+    if (!isCount(index) || index >= outer.length)
+        invalid(`${op} item or row out of range (length ${outer.length})`);
+    const child = outer[index];
+    if (cell === undefined)
+        return { children: isRow ? CELLS : RUNS, target: child, index, wrap: (next) => next };
+    if (!Array.isArray(child) || !isCount(cell) || cell >= child.length)
+        invalid(`${op} cell out of range`);
+    return {
+        children: RUNS, target: child[cell], index,
+        wrap(next) {
+            const cells = child.slice();
+            cells[cell] = next;
+            return cells;
+        },
+    };
+}
+function applyOps(before, ops, isV2) {
     let nodes = before.slice();
     const own = new Set();
     const put = (at, node, block = node.block) => {
@@ -231,7 +258,9 @@ function applyOps(before, ops) {
         if (!keys)
             invalid(`Unknown op at index ${opIndex}`);
         const op = rawOp;
-        if (!hasOnlyKeys(rawOp, keys))
+        const hasPlace = isV2 && (op.op === "children" || op.op === "text") && !hasOnlyKeys(rawOp, keys);
+        const allowed = hasPlace ? { has: (key) => keys.has(key) || PLACE_KEYS.has(key) } : keys;
+        if (!hasOnlyKeys(rawOp, allowed))
             invalid(`${op.op} op at index ${opIndex} contains unexpected property`);
         const { at } = op;
         const { length } = nodes;
@@ -269,7 +298,25 @@ function applyOps(before, ops) {
             invalid(`Cannot apply ${op.op} op to settled node at ${at}`);
         const { block } = node;
         const { type } = block;
-        const children = CHILDREN.get(type);
+        const outer = CHILDREN.get(type);
+        const place = hasPlace ? findPlace(rawOp, type, outer && block[outer.field]) : undefined;
+        if (place && type === "list" && !Array.isArray(node.marks))
+            invalid(`List node at ${at} has invalid marks`);
+        const children = place ? place.children : outer;
+        const target = place ? place.target : outer && block[outer.field];
+        const isList = type === "list" && !place;
+        const putInside = (next) => {
+            const { index, wrap } = place;
+            const { field } = outer;
+            let into = node;
+            if (!own.has(node)) {
+                into = put(at, node, { ...block, [field]: block[field].slice() });
+                if (type === "list")
+                    into.marks = into.marks.slice();
+            }
+            ;
+            into.block[field][index] = wrap(next);
+        };
         if (op.op === "children") {
             const { keep, add } = op;
             if (!Array.isArray(add))
@@ -277,10 +324,10 @@ function applyOps(before, ops) {
             if (!children)
                 invalid("children op is not supported on this block type");
             const { field, isValid, child, parts } = children;
-            const isList = type === "list";
-            if (!isList && op.marks !== undefined)
+            const addMarks = isList ? rawOp.marks : [];
+            if (!isList && rawOp.marks !== undefined)
                 invalid(`children marks is only allowed on list nodes, got ${type}`);
-            const current = block[field];
+            const current = target;
             const marks = isList ? node.marks : [];
             if (!Array.isArray(current) || !Array.isArray(marks)) {
                 invalid(`${children.node} at ${at} has invalid ${parts}`);
@@ -288,19 +335,21 @@ function applyOps(before, ops) {
             if (!isCount(keep) || keep > current.length || (isList && keep > marks.length)) {
                 invalid(`children keep out of range (length ${current.length})`);
             }
-            const addMarks = isList ? op.marks : [];
             if (isList && (!Array.isArray(addMarks) || addMarks.length !== add.length)) {
                 invalid("children on list requires marks matching add length");
             }
-            if (type !== "table" && keep + add.length === 0)
-                invalid(`${type} node cannot become empty`);
+            if (keep + add.length === 0 && (place ? children === RUNS : type !== "table")) {
+                invalid(place ? "An item or a cell cannot become empty" : `${type} node cannot become empty`);
+            }
             for (let i = 0; i < add.length; i++) {
                 if (!isValid(add[i]))
                     invalid(`Invalid ${child} at index ${i}`);
                 if (isList && !isMark(addMarks[i]))
                     invalid(`Invalid list mark at index ${i}`);
             }
-            if (own.has(node)) {
+            if (place)
+                putInside(replaceEnd(current, keep, add));
+            else if (own.has(node)) {
                 replaceEndInPlace(current, keep, add);
                 if (isList)
                     replaceEndInPlace(marks, keep, addMarks);
@@ -317,7 +366,7 @@ function applyOps(before, ops) {
             invalid("text add must be a string");
         if (!isCount(keep))
             invalid("text keep must be a non-negative safe integer");
-        const { runs } = block;
+        const runs = target;
         let old = block;
         if (run === undefined) {
             if (type !== "code" || typeof block.text !== "string")
@@ -342,12 +391,15 @@ function applyOps(before, ops) {
         const next = { ...old, text: (keep === text.length ? text : text.slice(0, keep)) + add };
         if (run === undefined)
             put(at, node, next);
-        else if (own.has(node))
+        else if (own.has(node) && !place)
             runs[run] = next;
         else {
             const copy = runs.slice();
             copy[run] = next;
-            put(at, node, { ...block, runs: copy });
+            if (place)
+                putInside(copy);
+            else
+                put(at, node, { ...block, runs: copy });
         }
     }
     return nodes;

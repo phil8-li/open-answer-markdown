@@ -30,6 +30,16 @@ A document shows a little less text while it arrives, because [held text](SYNTAX
 2. Update the server. Let each client say that it reads changes with `v: 1`, for example in its request.
 3. Send changes to those clients, and patches or blocks to the others.
 
+### Send changes of version 2
+
+A document sends version 1 until you ask for another. Version 2 needs fewer bytes for a long table row or list item. Receivers reject a version that they do not know, so the order matters:
+
+1. Update all receivers. `applyAnswerChange` and Swift `apply` read both versions without an option.
+2. Let each client say which versions it reads, for example in its request.
+3. Create the document with `changeVersion: 2` when all of its clients read it. Snapshots do not change.
+
+To go back, leave out the option.
+
 ## The fence rule
 
 Since 0.2.0 a fence closes only on a line that has nothing but backticks, at least as many as the opening line. Version 0.1.0 closed it on every line that started with three backticks, and lost the rest of that line. So this text lost the word `js` and its frame:

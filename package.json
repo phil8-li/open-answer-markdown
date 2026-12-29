@@ -20,7 +20,8 @@
       "default": "./dist/index.js"
     },
     "./schema/v1": "./schema/answer-blocks.v1.json",
-    "./schema/change-v1": "./schema/answer-change.v1.json"
+    "./schema/change-v1": "./schema/answer-change.v1.json",
+    "./schema/change-v2": "./schema/answer-change.v2.json"
   },
   "scripts": {
     "build": "tsc --removeComments && tsc --emitDeclarationOnly",

@@ -21,7 +21,7 @@ Set `ANSWER_MARKDOWN_BEFORE` to the `dist/index.js` of 0.1.0 to run one more tes
 
 ## Compare TypeScript and Swift
 
-TypeScript writes what it reads from generated answers. Swift must read the same:
+TypeScript writes what it reads from generated answers, and the changes that it sends for the documents. Swift must read the same, and get the same snapshots from the changes:
 
 ```sh
 npm run build
@@ -42,6 +42,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `test-document.mjs` | Documents: any pieces, edits, keys, held text, errors, callbacks |
 | `test-open-tail.mjs` | Open table rows, list items, headings, unclosed markers and links, rewind boundaries, adversarial splits |
 | `test-change.mjs` | The receiver: each op, lost, repeated and broken changes, replay |
+| `test-change-v2.mjs` | Changes of version 2: each op with a place, bytes for a long row and item, the same snapshots as version 1 |
 | `test-content.mjs` | The content readers |
 | `test-corpus.mjs` | Generated answers, and the scripts that make them |
 | `test-package.mjs` | A sender and a receiver together, by the public names |
@@ -55,6 +56,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `fence-cases.json` | 11 | The two fence rules |
 | `document-cases.json` | 27 | Text and edits to nodes |
 | `change-cases.json` | 87 | Changes that apply, and changes that must fail |
+| `change-v2-cases.json` | 69 | The same for changes of version 2 |
 | `content-cases.json` | 146 | Blocks to content |
 
 ## Budgets
@@ -69,6 +71,7 @@ These limits fail a test when a change passes them. Raise one only for a reason 
 | Characters read for ordinary answers, with and without callbacks | fewer than 3 for each character of the text | `test-engine.mjs` |
 | Blocks while text arrives, in the shared cases and 400 generated answers | At most one change of type for a block, no block vanishes | `test-document.mjs` |
 | 50,000 brackets, a diff of 1 MB | 50 ms | `test-content.mjs` |
+| Changes of version 2 for a row or an item of 16,384 characters, one character at a time | 4,000,000 bytes, and at most 2.2 times as many for twice the text | `test-change-v2.mjs`, `ChangeV2Tests.swift` |
 | Project page | 700 KiB | `site/check.mjs` |
 
 Times are not tested otherwise, because shared machines are too noisy.
@@ -84,4 +87,4 @@ npm install --prefix "$APP" "$PACK"/*.tgz
 (cd "$APP" && node --input-type=module -e 'import { parseAnswerDocument } from "@phil8-li/open-answer-markdown"; console.log(parseAnswerDocument("# OK").nodes)')
 ```
 
-The archive has `dist/`, both files of `schema/`, the README, the license and `package.json`.
+The archive has `dist/`, the three files of `schema/`, the README, the license and `package.json`.

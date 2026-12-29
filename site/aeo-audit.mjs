@@ -25,12 +25,12 @@ assert.equal(pkg.version, version)
 assert.equal(Object.keys(pkg.dependencies ?? {}).length, facts.dependencies)
 assert.equal(JSON.parse(read('../Tests/AnswerMarkdownTests/cases.json')).length, facts.fixtures)
 const tests = read('../test.mjs')
-// The standalone test declarations of all files, plus the tests that a loop declares: one for each shared case in three
+// The standalone test declarations of all files, plus the tests that a loop declares: one for each shared case in four
 // files, and two for each of the four corpus kinds. The sum is what npm test prints.
 assert.match(tests, /for \(const .* of CASES\) \{\s+test\(name,/)
 const declared = readdirSync(new URL('../', import.meta.url)).filter(file => /^test.*\.mjs$/.test(file))
   .reduce((sum, file) => sum + read(`../${file}`).match(/^test\(/gm).length, 0)
-const looped = ['cases', 'change-cases', 'content-cases']
+const looped = ['cases', 'change-cases', 'change-v2-cases', 'content-cases']
   .reduce((sum, file) => sum + JSON.parse(read(`../Tests/AnswerMarkdownTests/${file}.json`)).length, 4 * 2)
 assert.equal(declared + looped, facts.tests)
 assert(tests.includes(`generateDifferentialCorpus(${facts.corpus})`), 'Generated corpus size mismatch')

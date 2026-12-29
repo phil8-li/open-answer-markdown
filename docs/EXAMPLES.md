@@ -3,6 +3,7 @@
 Each JavaScript sample is a whole program, and `test-docs.mjs` runs it with every `npm test`. Samples with a note need a browser, React or Swift. For the shortest start, see the [README](../README.md#quick-start). [`example-document.mjs`](../example-document.mjs) in the repository shows the size of each message.
 
 - [A server that parses, and clients that only draw](#a-server-that-parses-and-clients-that-only-draw)
+- [A long row in small changes](#a-long-row-in-small-changes)
 - [Draw in the DOM](#draw-in-the-dom) · [React](#react) · [SwiftUI](#swiftui)
 - [References and your own fences](#references-and-your-own-fences)
 - [Citations, formulas, tasks and callouts](#citations-formulas-tasks-and-callouts)
@@ -81,6 +82,56 @@ server.close()
 If `applyAnswerChange` throws, close the connection and call `follow` again. [What each error code means](LIMITS.md#error-codes)
 
 A revision counts the updates of one document object. After a restart of the server the count starts again, so a client must take the new snapshot before it applies a change. A client that kept its old revision would take the new changes for old ones and ignore them.
+
+## A long row in small changes
+
+A change of version 1 has the whole table row or list item that grows. With `changeVersion: 2` it has only the new text. This program sends one long cell, one character at a time, and counts what goes over the wire:
+
+```js
+import { applyAnswerChange, createAnswerDocument, emptyAnswerSnapshot } from "@phil8-li/open-answer-markdown"
+
+function send(text, options) {
+  const answer = createAnswerDocument(options)
+  let view = emptyAnswerSnapshot
+  let sent = 0
+  const publish = (change) => {
+    const message = JSON.stringify(change)
+    sent += message.length
+    view = applyAnswerChange(view, JSON.parse(message)) // the client reads both versions
+  }
+  for (const character of text) publish(answer.append(character))
+  publish(answer.finish())
+  return { sent, view: JSON.stringify(view) }
+}
+
+const text = "| Day | Notes |\n| --- | --- |\n| Mon | " + "Light rain. ".repeat(500) + "|"
+const [one, two] = [send(text), send(text, { changeVersion: 2 })]
+console.log(`${text.length} characters: ${one.sent} in version 1, ${two.sent} in version 2`)
+console.log("same view:", one.view === two.view)
+```
+
+```text
+6039 characters: 15597108 in version 1, 562180 in version 2
+same view: true
+```
+
+If you collect text for a while only to keep a long row small on the wire, delete that code:
+
+```diff
+-let waiting = ""
+-const timer = setInterval(() => {
+-  if (waiting) publish(answer.append(waiting))
+-  waiting = ""
+-}, 100)
+-const receive = (delta) => { waiting += delta }
+-const end = () => { clearInterval(timer); publish(answer.append(waiting)); publish(answer.finish()) }
++const receive = (delta) => publish(answer.append(delta))
++const end = () => publish(answer.finish())
+```
+
+You can also delete code that cuts a long row or item into parts, or that compares two rows to find the new text. Keep a timer that has another reason, for example to draw at most once for each frame, or because each message of your transport is expensive.
+
+All receivers must [read version 2 first](MIGRATION.md#send-changes-of-version-2).
 
 ## Draw in the DOM
 

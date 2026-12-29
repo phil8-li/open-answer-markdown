@@ -710,10 +710,10 @@
     }
   },
   {
-    "name": "error-version-change-v2",
+    "name": "error-version-change-v3",
     "schemaInvalid": true,
     "snapshot": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] },
-    "changes": [{ "v": 2, "from": 0, "to": 1, "ops": [] }],
+    "changes": [{ "v": 3, "from": 0, "to": 1, "ops": [] }],
     "error": "version",
     "snapshotAfter": { "v": 1, "revision": 0, "finished": false, "withheld": 0, "nodes": [] }
   },

@@ -75,7 +75,7 @@ A document parses only the text whose meaning is decided. [`scripts/hold-oracle.
 
 ## Ops
 
-The change compares each old and new node only from where the engine knows that they can differ. So its cost follows the new text, not the size of the block. The [four ops](API.md#changes) address positions, because the revision already fixes the order. JSON Patch was not used: it cannot add text to a string.
+The change compares each old and new node only from where the engine knows that they can differ. So its cost follows the new text, not the size of the block. The [four ops](API.md#changes) address positions, because the revision already fixes the order. In version 2 two of them can also name an item, a row or a cell. They are the same ops at another place, so a longer cell, a new run in a cell and a new cell need no names of their own. The engine keeps the runs of the open item or cell beside the block, and compares only those. JSON Patch was not used: it cannot add text to a string.
 
 A Swift snapshot applies ops in place. The payload of a block leaves the enum before it changes, so that its arrays have one owner; a second reference makes a copy. If a later op of a change fails, the ops before it are undone.
 

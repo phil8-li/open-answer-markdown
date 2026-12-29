@@ -8,11 +8,12 @@ private func isSafeNonNegInt(_ value: Int) -> Bool {
 
 private enum UndoEntry {
   case splice(at: Int, inserted: Int, removed: [AnswerNode])
-  case childrenRuns(at: Int, added: Int, removed: [AnswerRun])
+  case childrenRuns(at: Int, place: AnswerPlace?, added: Int, removed: [AnswerRun])
+  case childrenCells(at: Int, row: Int, added: Int, removed: [[AnswerRun]])
   case childrenItems(at: Int, added: Int, removedItems: [[AnswerRun]], removedMarks: [AnswerItemMark])
   case childrenRows(at: Int, added: Int, removed: [[[AnswerRun]]])
   case textCode(at: Int, addedUTF8Count: Int, removedTail: String)
-  case textRun(at: Int, run: Int, addedUTF8Count: Int, removedTail: String)
+  case textRun(at: Int, place: AnswerPlace?, run: Int, addedUTF8Count: Int, removedTail: String)
   case settle(indices: [Int])
 }
 
@@ -136,6 +137,52 @@ private func validateNode(_ node: AnswerNode, at index: Int) throws {
   }
 }
 
+/// The runs that an op works on: those of the block, or those at its place.
+private func runsToChange(_ block: AnswerBlock, _ place: AnswerPlace?) throws -> [AnswerRun] {
+  switch (place, block) {
+  case (nil, .paragraph(let runs)), (nil, .heading(_, let runs)), (nil, .quote(let runs)): return runs
+  case (nil, _): throw invalid("text op with run requires paragraph, heading, or quote")
+  case (.item(let item)?, .list(_, let items)):
+    if item < 0 || item >= items.count { throw invalid("The item of an op is out of range (length \(items.count))") }
+    return items[item]
+  case (.cell(let row, let cell)?, .table(_, let rows)):
+    if row < 0 || row >= rows.count { throw invalid("The row of an op is out of range (length \(rows.count))") }
+    if cell < 0 || cell >= rows[row].count { throw invalid("The cell of an op is out of range (length \(rows[row].count))") }
+    return rows[row][cell]
+  default: throw invalid("The place of an op does not fit its block type")
+  }
+}
+
+/// Checks what the ops say themselves about their places. Ranges need the snapshot.
+private func validatePlaces(_ change: AnswerChange) throws {
+  if change.places.isEmpty { return }
+  if change.version == .v1 { throw invalid("A change of version 1 cannot have places") }
+  for (index, place) in change.places {
+    if index < 0 || index >= change.ops.count { throw invalid("A place belongs to no op") }
+    switch (change.ops[index], place) {
+    case (.children(_, _, .runs, let marks), .item) where marks.isEmpty: break
+    case (.children(_, _, .runs, let marks), .cell) where marks.isEmpty: break
+    case (.children(_, _, .items(let cells), let marks), .row) where marks.isEmpty:
+      if cells.contains(where: { $0.isEmpty }) { throw invalid("Table cell cannot be empty") }
+    case (.text(_, .some, _, _), .item), (.text(_, .some, _, _), .cell): break
+    default: throw invalid("The place of an op does not fit the op")
+    }
+  }
+}
+
+private func validateInnerChildren(_ block: AnswerBlock, _ place: AnswerPlace, keep: Int, add: AnswerChildren) throws {
+  let count: Int
+  if case .row(let row) = place {
+    guard case .table(_, let rows) = block else { throw invalid("The place of an op does not fit its block type") }
+    if row < 0 || row >= rows.count { throw invalid("The row of an op is out of range (length \(rows.count))") }
+    count = rows[row].count
+  } else {
+    count = try runsToChange(block, place).count
+    if keep == 0, case .runs(let runs) = add, runs.isEmpty { throw invalid("An item or a cell cannot become empty") }
+  }
+  if keep > count { throw invalid("children keep out of range (length \(count))") }
+}
+
 private enum ChildBlockKind {
   case runs, list, table
 }
@@ -205,19 +252,15 @@ private func validateChildrenOp(
   }
 }
 
-private func validateRunTextOp(block: AnswerBlock, run: Int, keep: Int) throws -> String.Index? {
+private func validateRunTextOp(block: AnswerBlock, place: AnswerPlace?, run: Int, keep: Int) throws -> String.Index? {
   if run < 0 {
     throw invalid("text run \(run) must be non-negative")
   }
-  switch block {
-  case .paragraph(let runs), .heading(_, let runs), .quote(let runs):
-    if run >= runs.count {
-      throw invalid("text run \(run) out of range (length \(runs.count))")
-    }
-    return try utf16CutIndex(in: runs[run].text, keep: keep)
-  default:
-    throw invalid("text op with run requires paragraph, heading, or quote")
+  let runs = try runsToChange(block, place)
+  if run >= runs.count {
+    throw invalid("text run \(run) out of range (length \(runs.count))")
   }
+  return try utf16CutIndex(in: runs[run].text, keep: keep)
 }
 
 private func validateCodeTextOp(block: AnswerBlock, keep: Int) throws -> String.Index? {
@@ -264,6 +307,26 @@ private func takeTable(_ slot: inout AnswerBlock) -> (header: [[AnswerRun]], row
   swap(&slot, &block)
   guard case .table(let header, let rows) = block else { fatalError("validated above") }
   return (header, rows)
+}
+
+/// Changes the runs of a block, or of the item or cell at `place`. The block leaves the enum first, so its arrays have
+/// one owner and `change` does not copy them.
+private func withRuns(_ slot: inout AnswerBlock, _ place: AnswerPlace?, _ change: (inout [AnswerRun]) -> Void) {
+  switch place {
+  case nil:
+    var (kind, runs) = takeRuns(&slot)
+    change(&runs)
+    putRuns(&slot, kind: kind, runs: runs)
+  case .item(let item)?:
+    var (ordered, items) = takeList(&slot)
+    change(&items[item])
+    slot = .list(ordered: ordered, items: items)
+  case .cell(let row, let cell)?:
+    var (header, rows) = takeTable(&slot)
+    change(&rows[row][cell])
+    slot = .table(header: header, rows: rows)
+  case .row?: fatalError("validated above")
+  }
 }
 
 private func takeCode(_ slot: inout AnswerBlock) -> (text: String, lang: String?) {
@@ -358,6 +421,7 @@ extension AnswerSnapshot {
         .gap, "Revision gap: snapshot is at \(revision), change starts at \(change.from). Ask the sender for a snapshot.")
     }
 
+    try validatePlaces(change)
     let opCount = change.ops.count
     var undo: [UndoEntry] = []
     if opCount > 1 {
@@ -367,6 +431,7 @@ extension AnswerSnapshot {
     do {
       for opIndex in 0..<opCount {
         let trackUndo = opIndex < opCount - 1
+        let place = change.places[opIndex]
         switch change.ops[opIndex] {
         case .splice(let at, let remove, let newNodes):
           if at < 0 || at > nodes.count {
@@ -400,7 +465,11 @@ extension AnswerSnapshot {
           if keep < 0 {
             throw invalid("children keep \(keep) must be non-negative")
           }
-          try applyChildren(at: at, keep: keep, add: add, newMarks: newMarks, trackUndo: trackUndo, undo: &undo)
+          if let place {
+            try applyInnerChildren(at: at, place: place, keep: keep, add: add, trackUndo: trackUndo, undo: &undo)
+          } else {
+            try applyChildren(at: at, keep: keep, add: add, newMarks: newMarks, trackUndo: trackUndo, undo: &undo)
+          }
 
         case .text(let at, let run, let keep, let add):
           if at < 0 || at >= nodes.count {
@@ -409,7 +478,7 @@ extension AnswerSnapshot {
           if nodes[at].settled {
             throw invalid("Cannot apply text op to settled node at \(at)")
           }
-          try applyText(at: at, run: run, keep: keep, add: add, trackUndo: trackUndo, undo: &undo)
+          try applyText(at: at, place: place, run: run, keep: keep, add: add, trackUndo: trackUndo, undo: &undo)
 
         case .settle(let at, let count):
           if at < 0 || at >= nodes.count {
@@ -440,6 +509,28 @@ extension AnswerSnapshot {
     self.revision = change.to
   }
 
+  private mutating func applyInnerChildren(
+    at: Int, place: AnswerPlace, keep: Int, add: AnswerChildren, trackUndo: Bool, undo: inout [UndoEntry]
+  ) throws {
+    // In a separate call, as in `applyChildren`.
+    try validateInnerChildren(nodes[at].block, place, keep: keep, add: add)
+    if case .row(let row) = place {
+      guard case .items(let cells) = add else { fatalError("validated above") }
+      var (header, rows) = takeTable(&nodes[at].block)
+      if trackUndo { undo.append(.childrenCells(at: at, row: row, added: cells.count, removed: Array(rows[row][keep...]))) }
+      rows[row].removeSubrange(keep...)
+      rows[row].append(contentsOf: cells)
+      nodes[at].block = .table(header: header, rows: rows)
+    } else {
+      guard case .runs(let added) = add else { fatalError("validated above") }
+      withRuns(&nodes[at].block, place) { runs in
+        if trackUndo { undo.append(.childrenRuns(at: at, place: place, added: added.count, removed: Array(runs[keep...]))) }
+        runs.removeSubrange(keep...)
+        runs.append(contentsOf: added)
+      }
+    }
+  }
+
   private mutating func applyChildren(
     at: Int, keep: Int, add: AnswerChildren, newMarks: [AnswerItemMark],
     trackUndo: Bool, undo: inout [UndoEntry]
@@ -454,7 +545,7 @@ extension AnswerSnapshot {
       var (kind, runs) = takeRuns(&nodes[at].block)
       if trackUndo {
         let removed = keep < runs.count ? Array(runs[keep...]) : []
-        undo.append(.childrenRuns(at: at, added: addedRuns.count, removed: removed))
+        undo.append(.childrenRuns(at: at, place: nil, added: addedRuns.count, removed: removed))
       }
       if keep < runs.count { runs.removeSubrange(keep...) }
       runs.append(contentsOf: addedRuns)
@@ -496,19 +587,19 @@ extension AnswerSnapshot {
   }
 
   private mutating func applyText(
-    at: Int, run: Int?, keep: Int, add: String, trackUndo: Bool, undo: inout [UndoEntry]
+    at: Int, place: AnswerPlace?, run: Int?, keep: Int, add: String, trackUndo: Bool, undo: inout [UndoEntry]
   ) throws {
     if let run {
-      let cutIndex = try validateRunTextOp(block: nodes[at].block, run: run, keep: keep)
-      var (kind, runs) = takeRuns(&nodes[at].block)
-      let removedTail = (trackUndo && cutIndex != nil) ? String(runs[run].text[cutIndex!...]) : ""
-      if let cutIndex { runs[run].text.removeSubrange(cutIndex...) }
-      if !add.isEmpty { runs[run].text.append(add) }
-      if trackUndo {
-        undo.append(
-          .textRun(at: at, run: run, addedUTF8Count: add.utf8.count, removedTail: removedTail))
+      let cutIndex = try validateRunTextOp(block: nodes[at].block, place: place, run: run, keep: keep)
+      withRuns(&nodes[at].block, place) { runs in
+        let removedTail = (trackUndo && cutIndex != nil) ? String(runs[run].text[cutIndex!...]) : ""
+        if let cutIndex { runs[run].text.removeSubrange(cutIndex...) }
+        if !add.isEmpty { runs[run].text.append(add) }
+        if trackUndo {
+          undo.append(
+            .textRun(at: at, place: place, run: run, addedUTF8Count: add.utf8.count, removedTail: removedTail))
+        }
       }
-      putRuns(&nodes[at].block, kind: kind, runs: runs)
     } else {
       let cutIndex = try validateCodeTextOp(block: nodes[at].block, keep: keep)
       var (text, lang) = takeCode(&nodes[at].block)
@@ -528,11 +619,17 @@ extension AnswerSnapshot {
       case .splice(let at, let inserted, let removed):
         nodes.replaceSubrange(at..<(at + inserted), with: removed)
 
-      case .childrenRuns(let at, let added, let removed):
-        var (kind, runs) = takeRuns(&nodes[at].block)
-        if added > 0 { runs.removeLast(added) }
-        if !removed.isEmpty { runs.append(contentsOf: removed) }
-        putRuns(&nodes[at].block, kind: kind, runs: runs)
+      case .childrenRuns(let at, let place, let added, let removed):
+        withRuns(&nodes[at].block, place) { runs in
+          if added > 0 { runs.removeLast(added) }
+          if !removed.isEmpty { runs.append(contentsOf: removed) }
+        }
+
+      case .childrenCells(let at, let row, let added, let removed):
+        var (header, rows) = takeTable(&nodes[at].block)
+        rows[row].removeLast(added)
+        rows[row].append(contentsOf: removed)
+        nodes[at].block = .table(header: header, rows: rows)
 
       case .childrenItems(let at, let added, let removedItems, let removedMarks):
         var (ordered, items) = takeList(&nodes[at].block)
@@ -561,15 +658,15 @@ extension AnswerSnapshot {
         if !removedTail.isEmpty { text.append(removedTail) }
         nodes[at].block = .code(text: text, lang: lang)
 
-      case .textRun(let at, let run, let addedUTF8Count, let removedTail):
-        var (kind, runs) = takeRuns(&nodes[at].block)
-        if addedUTF8Count > 0 {
-          let cut = runs[run].text.utf8.index(
-            runs[run].text.utf8.endIndex, offsetBy: -addedUTF8Count)
-          runs[run].text.removeSubrange(cut...)
+      case .textRun(let at, let place, let run, let addedUTF8Count, let removedTail):
+        withRuns(&nodes[at].block, place) { runs in
+          if addedUTF8Count > 0 {
+            let cut = runs[run].text.utf8.index(
+              runs[run].text.utf8.endIndex, offsetBy: -addedUTF8Count)
+            runs[run].text.removeSubrange(cut...)
+          }
+          if !removedTail.isEmpty { runs[run].text.append(removedTail) }
         }
-        if !removedTail.isEmpty { runs[run].text.append(removedTail) }
-        putRuns(&nodes[at].block, kind: kind, runs: runs)
 
       case .settle(let indices):
         for i in indices { nodes[i].settled = false }
@@ -614,7 +711,7 @@ extension AnswerSnapshot {
 }
 
 extension AnswerChange {
-  /// Decodes a v1 change JSON payload.
+  /// Decodes a change of version 1 or 2.
   ///
   /// Known gap: Swift `AnswerOption` omits `description`, `icon`, and `accent`, and
   /// `.options` omits `prompt`. Those fields can only be produced by a TypeScript host
@@ -631,7 +728,7 @@ extension AnswerChange {
     }
   }
 
-  /// Encodes this change as v1 JSON.
+  /// Encodes this change as JSON of its `version`.
   public func json() throws -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.withoutEscapingSlashes]
@@ -665,16 +762,20 @@ private func checkAllowedKeys(
   }
 }
 
-private func checkVersion(_ container: KeyedDecodingContainer<RawKey>, context: String) throws {
+/// Returns the version, when it is one of `known`.
+private func checkVersion(
+  _ container: KeyedDecodingContainer<RawKey>, context: String, known: ClosedRange<Int>
+) throws -> Int {
   let key = RawKey("v")
   guard container.contains(key) else {
     throw unsupported("Missing version field 'v' in \(context)")
   }
   do {
     let version = try container.decode(Int.self, forKey: key)
-    if version != answerChangeVersion {
+    if !known.contains(version) {
       throw unsupported("Unsupported \(context) version: \(version)")
     }
+    return version
   } catch let error as AnswerDocumentError {
     throw error
   } catch {
@@ -1239,12 +1340,33 @@ private enum WireChildItem: Decodable {
 
 private struct WireOp: Codable {
   let value: AnswerChangeOp
+  /// The change knows its version, and refuses a place in version 1.
+  let place: AnswerPlace?
 
-  init(value: AnswerChangeOp) { self.value = value }
+  init(value: AnswerChangeOp, place: AnswerPlace?) {
+    self.value = value
+    self.place = place
+  }
+
+  private static func isPlace(_ key: String) -> Bool { key == "item" || key == "row" || key == "cell" }
+
+  private static func readPlace(_ c: KeyedDecodingContainer<RawKey>) throws -> AnswerPlace? {
+    let item = try decodeNonNullIfPresent(Int.self, from: c, forKey: "item")
+    let row = try decodeNonNullIfPresent(Int.self, from: c, forKey: "row")
+    let cell = try decodeNonNullIfPresent(Int.self, from: c, forKey: "cell")
+    switch (item, row, cell) {
+    case (nil, nil, nil): return nil
+    case (let item?, nil, nil): return .item(item)
+    case (nil, let row?, nil): return .row(row)
+    case (nil, let row?, let cell?): return .cell(row: row, cell: cell)
+    default: throw invalid("An op needs an item, a row, or a row and a cell")
+    }
+  }
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: RawKey.self)
     let op = try c.decode(String.self, forKey: RawKey("op"))
+    place = op == "children" || op == "text" ? try Self.readPlace(c) : nil
     switch op {
     case "splice":
       try checkAllowedKeys(c, context: "SpliceOp") {
@@ -1257,12 +1379,23 @@ private struct WireOp: Codable {
 
     case "children":
       try checkAllowedKeys(c, context: "ChildrenOp") {
-        $0 == "op" || $0 == "at" || $0 == "keep" || $0 == "add" || $0 == "marks"
+        $0 == "op" || $0 == "at" || $0 == "keep" || $0 == "add" || $0 == "marks" || Self.isPlace($0)
       }
       let at = try c.decode(Int.self, forKey: RawKey("at"))
       let keep = try c.decode(Int.self, forKey: RawKey("keep"))
       let marksKey = RawKey("marks")
       let hasMarks = c.contains(marksKey)
+      if let place {
+        if hasMarks { throw invalid("children marks cannot stand beside a place") }
+        let add: AnswerChildren
+        if case .row = place {
+          add = .items(try c.decode([[WireRun]].self, forKey: RawKey("add")).map { $0.map(\.value) })
+        } else {
+          add = .runs(try c.decode([WireRun].self, forKey: RawKey("add")).map(\.value))
+        }
+        self.value = .children(at: at, keep: keep, add: add, marks: [])
+        return
+      }
       let marks = hasMarks ? try c.decode([WireItemMark].self, forKey: marksKey).map(\.value) : []
       let rawAdd = try c.decode([WireChildItem].self, forKey: RawKey("add"))
       let children: AnswerChildren
@@ -1317,7 +1450,7 @@ private struct WireOp: Codable {
 
     case "text":
       try checkAllowedKeys(c, context: "TextOp") {
-        $0 == "op" || $0 == "at" || $0 == "run" || $0 == "keep" || $0 == "add"
+        $0 == "op" || $0 == "at" || $0 == "run" || $0 == "keep" || $0 == "add" || Self.isPlace($0)
       }
       let at = try c.decode(Int.self, forKey: RawKey("at"))
       let run = try decodeNonNullIfPresent(Int.self, from: c, forKey: "run")
@@ -1340,6 +1473,14 @@ private struct WireOp: Codable {
 
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: RawKey.self)
+    switch place {
+    case nil: break
+    case .item(let item)?: try c.encode(item, forKey: RawKey("item"))
+    case .row(let row)?: try c.encode(row, forKey: RawKey("row"))
+    case .cell(let row, let cell)?:
+      try c.encode(row, forKey: RawKey("row"))
+      try c.encode(cell, forKey: RawKey("cell"))
+    }
     switch value {
     case .splice(let at, let remove, let nodes):
       try c.encode("splice", forKey: RawKey("op"))
@@ -1356,7 +1497,7 @@ private struct WireOp: Codable {
         if !marks.isEmpty { try c.encode(marks.map(WireItemMark.init), forKey: RawKey("marks")) }
       case .items(let items):
         try c.encode(items.map { $0.map(WireRun.init) }, forKey: RawKey("add"))
-        try c.encode(marks.map(WireItemMark.init), forKey: RawKey("marks"))
+        if place == nil { try c.encode(marks.map(WireItemMark.init), forKey: RawKey("marks")) }
       case .rows(let rows):
         try c.encode(rows.map { $0.map { $0.map(WireRun.init) } }, forKey: RawKey("add"))
         if !marks.isEmpty { try c.encode(marks.map(WireItemMark.init), forKey: RawKey("marks")) }
@@ -1382,7 +1523,7 @@ private struct WireSnapshot: Codable {
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: RawKey.self)
-    try checkVersion(c, context: "snapshot")
+    _ = try checkVersion(c, context: "snapshot", known: 1...1)
     try checkAllowedKeys(c, context: "AnswerSnapshot") {
       switch $0 {
       case "v", "revision", "finished", "withheld", "nodes": return true
@@ -1423,7 +1564,7 @@ private struct WireChange: Codable {
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: RawKey.self)
-    try checkVersion(c, context: "change")
+    let version: AnswerChangeVersion = try checkVersion(c, context: "change", known: 1...2) == 1 ? .v1 : .v2
     try checkAllowedKeys(c, context: "AnswerChange") {
       switch $0 {
       case "v", "from", "to", "ops", "finished", "withheld": return true
@@ -1435,13 +1576,20 @@ private struct WireChange: Codable {
     if !isSafeNonNegInt(from) || !isSafeNonNegInt(to) {
       throw invalid("Change revision numbers must be non-negative safe integers")
     }
-    let ops = try c.decode([WireOp].self, forKey: RawKey("ops")).map(\.value)
+    let wireOps = try c.decode([WireOp].self, forKey: RawKey("ops"))
+    var places: [Int: AnswerPlace] = [:]
+    for (index, op) in wireOps.enumerated() {
+      if let place = op.place { places[index] = place }
+    }
     let finished = try decodeNonNullIfPresent(Bool.self, from: c, forKey: "finished")
     let withheld = try decodeNonNullIfPresent(Int.self, from: c, forKey: "withheld")
     if let w = withheld, !isSafeNonNegInt(w) {
       throw invalid("Change withheld must be a non-negative safe integer")
     }
-    self.value = AnswerChange(from: from, to: to, ops: ops, finished: finished, withheld: withheld)
+    let change = AnswerChange(
+      version: version, from: from, to: to, ops: wireOps.map(\.value), places: places, finished: finished, withheld: withheld)
+    try validatePlaces(change)
+    self.value = change
   }
 
   func encode(to encoder: Encoder) throws {
@@ -1451,11 +1599,13 @@ private struct WireChange: Codable {
     if let w = value.withheld, !isSafeNonNegInt(w) {
       throw invalid("Change withheld must be a non-negative safe integer")
     }
+    try validatePlaces(value)
     var c = encoder.container(keyedBy: RawKey.self)
-    try c.encode(answerChangeVersion, forKey: RawKey("v"))
+    try c.encode(value.version.rawValue, forKey: RawKey("v"))
     try c.encode(value.from, forKey: RawKey("from"))
     try c.encode(value.to, forKey: RawKey("to"))
-    try c.encode(value.ops.map(WireOp.init), forKey: RawKey("ops"))
+    let ops = value.ops.enumerated().map { WireOp(value: $0.element, place: value.places[$0.offset]) }
+    try c.encode(ops, forKey: RawKey("ops"))
     if let finished = value.finished { try c.encode(finished, forKey: RawKey("finished")) }
     if let withheld = value.withheld { try c.encode(withheld, forKey: RawKey("withheld")) }
   }

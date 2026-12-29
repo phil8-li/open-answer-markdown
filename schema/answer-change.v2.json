@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/phil8-li/open-answer-markdown/schema/answer-change.v2.json",
+  "title": "AnswerChange (v2)",
+  "description": "Version 2 JSON Schema for incremental document changes produced by @phil8-li/open-answer-markdown and AnswerMarkdown (Swift). Snapshots stay at version 1.",
+  "x-schema-version": 2,
+  "$ref": "#/$defs/AnswerChange",
+  "$defs": {
+    "Position": { "type": "integer", "minimum": 0 },
+    "ItemChildrenOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "item", "keep", "add"],
+      "properties": {
+        "op": { "const": "children" },
+        "at": { "$ref": "#/$defs/Position" },
+        "item": { "$ref": "#/$defs/Position" },
+        "keep": { "$ref": "#/$defs/Position" },
+        "add": {
+          "type": "array",
+          "items": { "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json#/$defs/AnswerRun" }
+        }
+      }
+    },
+    "RowChildrenOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "row", "keep", "add"],
+      "properties": {
+        "op": { "const": "children" },
+        "at": { "$ref": "#/$defs/Position" },
+        "row": { "$ref": "#/$defs/Position" },
+        "keep": { "$ref": "#/$defs/Position" },
+        "add": {
+          "type": "array",
+          "items": { "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json#/$defs/AnswerRuns" }
+        }
+      }
+    },
+    "CellChildrenOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "row", "cell", "keep", "add"],
+      "properties": {
+        "op": { "const": "children" },
+        "at": { "$ref": "#/$defs/Position" },
+        "row": { "$ref": "#/$defs/Position" },
+        "cell": { "$ref": "#/$defs/Position" },
+        "keep": { "$ref": "#/$defs/Position" },
+        "add": {
+          "type": "array",
+          "items": { "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-blocks.v1.json#/$defs/AnswerRun" }
+        }
+      }
+    },
+    "ItemTextOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "item", "run", "keep", "add"],
+      "properties": {
+        "op": { "const": "text" },
+        "at": { "$ref": "#/$defs/Position" },
+        "item": { "$ref": "#/$defs/Position" },
+        "run": { "$ref": "#/$defs/Position" },
+        "keep": { "$ref": "#/$defs/Position" },
+        "add": { "type": "string" }
+      }
+    },
+    "CellTextOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "at", "row", "cell", "run", "keep", "add"],
+      "properties": {
+        "op": { "const": "text" },
+        "at": { "$ref": "#/$defs/Position" },
+        "row": { "$ref": "#/$defs/Position" },
+        "cell": { "$ref": "#/$defs/Position" },
+        "run": { "$ref": "#/$defs/Position" },
+        "keep": { "$ref": "#/$defs/Position" },
+        "add": { "type": "string" }
+      }
+    },
+    "AnswerChangeOp": {
+      "oneOf": [
+        { "$ref": "https://github.com/phil8-li/open-answer-markdown/schema/answer-change.v1.json#/$defs/AnswerChangeOp" },
+        { "$ref": "#/$defs/ItemChildrenOp" },
+        { "$ref": "#/$defs/RowChildrenOp" },
+        { "$ref": "#/$defs/CellChildrenOp" },
+        { "$ref": "#/$defs/ItemTextOp" },
+        { "$ref": "#/$defs/CellTextOp" }
+      ]
+    },
+    "AnswerChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "from", "to", "ops"],
+      "properties": {
+        "v": { "const": 2 },
+        "from": { "$ref": "#/$defs/Position" },
+        "to": { "$ref": "#/$defs/Position" },
+        "ops": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AnswerChangeOp" }
+        },
+        "finished": { "type": "boolean" },
+        "withheld": { "$ref": "#/$defs/Position" }
+      }
+    }
+  }
+}
