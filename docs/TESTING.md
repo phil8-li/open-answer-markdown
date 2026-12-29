@@ -58,7 +58,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `change-cases.json` | 87 | Changes that apply, and changes that must fail |
 | `content-cases.json` | 146 | Blocks to content |
 | `roundtrip-cases.json` | 28 | Text to blocks, to text, to the same blocks |
-| `write-cases.json` | 28 | Text to blocks, and the exact text that both languages write |
+| `write-cases.json` | 43 | Text to blocks, and the exact text that both languages write |
 | `reuse-cases.json` | 13 | Two texts, and which nodes and keys of the first stay |
 
 ## Budgets

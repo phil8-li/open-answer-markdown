@@ -11,12 +11,29 @@ const BREAK = /[\r\u2028\u2029]/
 const MARKERS = /^(?:(?:[-*•]|\d+[.)]|#{1,3}) (?=\S))+/
 const DIVIDER = /^([-*_])(?: *\1){2,}$/
 /** A space that a line end can replace: what follows starts no block. */
-const JOINT = /(\S) (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$)/
+const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$)/g
 const DATA = /^(?:chart|options|insights|tools|context)$/i
+
+/** True after an odd number of backslashes. */
+function isEscaped(text: string, at: number): boolean {
+  let start = at
+  while (text[start - 1] === "\\") start--
+  return (at - start) % 2 === 1
+}
+
+/** A line that is bold as a whole, and has no star of its own. */
+function isBoldLine(line: string): boolean {
+  if (!line.startsWith("**")) return false
+  const star = line.indexOf("*", 2)
+  return star > 2 && /^\*\*:?$/.test(line.slice(star)) && !isEscaped(line, star)
+}
+
+/** The parser trims a reference. A space keeps a backslash at its end away from the bracket. */
+const reference = (ref: string) => `ref:${ref}${isEscaped(ref, ref.length) ? " " : ""}`
 
 const inline = (runs: Runs) => runs.map(({ text, bold, italic, code, link, href, ref }) => {
   const stars = "*".repeat((bold ? 2 : 0) + (italic ? 1 : 0))
-  const target = ref !== undefined ? `ref:${ref}` : link ? href ?? "" : href
+  const target = ref !== undefined ? reference(ref) : link ? href ?? "" : href
   return stars + (code ? `\`${text}\`` : target !== undefined ? `[${text}](${target})` : text) + stars
 }).join("")
 
@@ -35,14 +52,51 @@ const entries = (tag: string, lines: readonly (readonly (string | undefined)[])[
   return /^(?:[-*•]\s|`+$)/.test(line) ? `- ${line}` : line
 }).join("\n"))
 
+/**
+ * On a line of its own, text that is bold as a whole would be a heading. One line end prevents that, where neither part is such a
+ * line. A link that fills the line can have stars in it. Gives undefined for other text, and "" when there is no place.
+ */
+function splitBold(text: string): string | undefined {
+  let label = text.indexOf("]", 4)
+  while (label > 0 && isEscaped(text, label)) label = text.indexOf("]", label + 1)
+  if (!isBoldLine(text)) {
+    if (!text.startsWith("**[") || text[3] === "]" || text[label + 1] !== "(") return
+    let end = label + 2
+    for (let depth = 0; end < text.length; end++) {
+      if (text[end] === "\\") end++
+      else if (text[end] === "(") depth++
+      else if (text[end] === ")" && !depth--) break
+    }
+    if (end === label + 2 || !/^\)\*\*:?$/.test(text.slice(end))) return
+  }
+  let word = 0
+  for (const { index } of text.matchAll(JOINT)) {
+    const end = index + 1
+    const [left, right] = [text.slice(0, end), text.slice(end + 1)]
+    // In the text of the link, `**[` starts a bold link that ends where this one ends.
+    if (!isBoldLine(right) && !(right.startsWith("**[") && end + 4 < label)) {
+      if (!isBoldLine(left)) return `${left}\n${right}`
+      // Stars alone between two spaces: with one line end, they are at the end of a bold line or at the start of one.
+      if (/^\*\*:?$/.test(text.slice(word, end))) return `${text.slice(0, word - 1)}\n${text.slice(word, end)}\n${right}`
+    }
+    word = end + 1
+  }
+  return ""
+}
+
 /** The lines of a paragraph were joined with a space, and the joined line can start another block. Then the line ends go back. */
 function paragraph(runs: Runs): string {
   const text = inline(runs)
   const start = BREAK.test(text) ? "" : MARKERS.exec(text)?.[0] ?? ""
   const rest = text.slice(start.length)
-  // On a line of its own, text that is bold as a whole would be a heading.
-  const isBold = runs[1]?.bold && start === runs[0].text && /^:?$/.test(inline(runs.slice(2)))
-  return start.replaceAll(" ", "\n") + (DIVIDER.test(rest) ? rest.replace(/(\S) (?=\S)/g, "$1\n") : isBold ? rest.replace(JOINT, "$1\n") : rest)
+  const lines = start.replaceAll(" ", "\n")
+  if (DIVIDER.test(rest)) return lines + rest.replace(/(\S) (?=\S)/g, "$1\n")
+  if (!start) return text
+  // The parser trims a reference, so a line break can also stand at its end.
+  const spaced = (space: string) => inline(runs.map((run) => (run.ref === undefined ? run : { ...run, ref: run.ref + space })))
+  const split = (splitBold(rest) ?? rest) || splitBold(spaced(" ").slice(start.length))
+  // A line with a break other than LF starts no list. A line with a heading mark is a paragraph only when it has one.
+  return !split || /^#{1,3} /.test(start) ? spaced("\u2028") : lines + split
 }
 
 function writeBlock(block: ReadonlyAnswerBlock, marks: AnswerNode["marks"]): string {

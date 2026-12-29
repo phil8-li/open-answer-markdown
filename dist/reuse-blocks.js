@@ -23,10 +23,10 @@ function print(value) {
     if (Array.isArray(value))
         value = `[${value.map(print)}]`;
     else if (isObject(value))
-        value = `{${Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => key + print(value[key]))}}`;
+        value = `{${Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => JSON.stringify(key) + print(value[key]))}}`;
     else
         value = typeof value === "string" ? JSON.stringify(value) : Object.is(value, -0) ? "-0" : value;
-    return arrays + `${value}`;
+    return `${arrays}:${value}`;
 }
 function match(previous, next) {
     const from = new Array(next.length).fill(undefined);
@@ -52,7 +52,9 @@ function match(previous, next) {
     }
     return from;
 }
-function reuseNodes(previous, next) {
+function reuseNodes(old, next) {
+    const keys = new Set();
+    const previous = old.filter(({ key }) => !keys.has(key) && keys.add(key));
     const bare = (node) => ({ ...node, key: undefined });
     const from = match(previous.map(bare), next.map(bare));
     const used = new Set(from);

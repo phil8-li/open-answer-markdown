@@ -468,5 +468,15 @@ final class CodecReuseTests: XCTestCase {
     let open = document.snapshot
     _ = try document.append(" 4 mm\n\n- boots")
     XCTAssertEqual(reuseAnswerBlocks(open, document.snapshot), document.snapshot)
+
+    // An old node that stands twice in a wrong snapshot is used once, and no key stands twice.
+    var wrong = document.snapshot
+    wrong.nodes = [wrong.nodes[0], wrong.nodes[0]]
+    for text in ["# Rain\n\n# Rain", "# Rain\n\n# Wind", "# Wind\n\n# Rain\n\n# Rain"] {
+      let next = try parseAnswerDocument(text)
+      let result = reuseAnswerBlocks(wrong, next)
+      XCTAssertEqual(Set(result.nodes.map(\.key)).count, next.nodes.count)
+      XCTAssertEqual(result.nodes.map(\.block), next.nodes.map(\.block))
+    }
   }
 }

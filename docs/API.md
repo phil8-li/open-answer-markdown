@@ -118,6 +118,7 @@ Both are pure: they change nothing that you give them. [A program that uses both
 - A fence is longer than each run of backticks in its text. A pipe in a cell gets a backslash.
 - A code block with the tag of a data fence, such as `options`, gets a colon after the tag. So it stays code.
 - Text that your app puts into a plain run is written as it is. The grammar cannot hide marks in it, so `2*3*4` is read as italic text. To find such a block, parse the text and compare the blocks.
+- Two rare texts can change, because the blocks do not say what the parser removed or moved: a reference that ends in a star and then a space, `(ref:a* )`, before other marks, and a bold heading `**[…](…)**:` where the parser reads the start as plain text and puts the colon there.
 - Read the text with the same options. If you have a fence parser for `js`, it also gets a code block that came from a fence `js:x`, because the block only says `js`.
 - Fields that no text can say are not written: `prompt` of an options block, and `description`, `icon` and `accent` of an option.
 

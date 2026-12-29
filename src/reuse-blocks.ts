@@ -18,14 +18,14 @@ function same(a: any, b: any): boolean {
   return true
 }
 
-/** A text that two values share when `same` is true for them, and only then. */
+/** A text that two JSON values share when `same` is true for them, and only then. */
 function print(value: any): string {
   let arrays = 0
   for (; Array.isArray(value) && value.length === 1; arrays++) value = value[0]
   if (Array.isArray(value)) value = `[${value.map(print)}]`
-  else if (isObject(value)) value = `{${Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => key + print(value[key]))}}`
+  else if (isObject(value)) value = `{${Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => JSON.stringify(key) + print(value[key]))}}`
   else value = typeof value === "string" ? JSON.stringify(value) : Object.is(value, -0) ? "-0" : value
-  return arrays + `${value}`
+  return `${arrays}:${value}`
 }
 
 /** For each value of `next`, the position of an equal value of `previous`. No position stands twice. */
@@ -51,7 +51,10 @@ function match(previous: readonly unknown[], next: readonly unknown[]): (number 
   return from
 }
 
-function reuseNodes(previous: readonly AnswerNode[], next: readonly AnswerNode[]): AnswerNode[] {
+function reuseNodes(old: readonly AnswerNode[], next: readonly AnswerNode[]): AnswerNode[] {
+  // A host can give a node two times. The result has each old key only once.
+  const keys = new Set<string>()
+  const previous = old.filter(({ key }) => !keys.has(key) && keys.add(key))
   const bare = (node: AnswerNode) => ({ ...node, key: undefined })
   const from = match(previous.map(bare), next.map(bare))
   // Between two equal parts, old and new nodes pair by position while their types match. The new content gets the old key.

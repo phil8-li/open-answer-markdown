@@ -80,6 +80,8 @@ A document parses only the text whose meaning is decided. [`scripts/hold-oracle.
 The grammar removes no escape and keeps the text of each run as it was written. So the writer puts the marks back and has the source line again. It knows these exceptions:
 
 - The lines of a paragraph were joined with a space. If the joined line starts another block, such as `42.` and then `rain`, line ends go back.
+- Under such a `42.`, a line that is bold as a whole would be a heading. A line end goes back where neither part is such a line.
+- The parser trims a reference. The writer puts a space or U+2028 after it when the text needs one: after a backslash, or where a line end stood.
 - A list item of dashes would be a divider after `-`, so it gets `*`.
 - A heading can have a line break other than LF only when its whole line is bold.
 - A line end takes one CR before it, so a CR at the end of a code line is written twice.

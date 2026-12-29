@@ -518,6 +518,18 @@ test("short and generated texts have the same blocks and marks after they were w
     if (more) for (const unit of units) grow(text + unit, more - 1)
   }
   grow("", 4)
+  // Bold links under a marker, with stars at each place where a line can end.
+  const words = ["**", "**:", "**b", "b**", "b**:", "**[b", "b\\**", "-"]
+  for (const start of ["42.\n", "-\n"]) for (const end of ["", ":"]) for (const target of ["", "ref:"]) for (const one of words) for (const two of words) {
+    for (const first of [" ", "\n"]) for (const second of [" ", "\n"]) for (const third of [" ", "\n"]) {
+      for (const middle of ["](TARGET", " ](TARGET", "](TARGETb "]) {
+        const link = middle.replace("TARGET", target)
+        check(`${start}**[a${first}${one}${second}${two}${third}c${link}d)**${end}`)
+        check(`${start}**[a${first}${one}${link}d${second}${two}${third}e)**${end}`)
+        check(`${start}**[a${link}d${first}${one}${second}${two}${third}e)**${end}`)
+      }
+    }
+  }
   const rand = mulberry32(SEED + 1)
   const pick = (list) => list[Math.floor(rand() * list.length)]
   const atoms = [...units, " ", "\n", "\n\n", "\r", "\r\n", "\u2028", "\t", "- ", "42.\n", "-\n", "#\n", "\n**", "**\n", "**[a b*", "**", "***",
@@ -533,6 +545,9 @@ test("the writer does not throw for blocks that a host made", () => {
     { type: "p", runs: [{ text: "both", bold: true, italic: true }, { text: "e", bold: true, italic: true, ref: "doc-1" }] },
     { type: "code", text: "`".repeat(200_000) + " `".repeat(200_000) }, { type: "options", options: [{ label: "A", prompt: "A", rationale: "" }] },
   ])
+  for (const text of ["a".repeat(3_000_000), "\\".repeat(3_000_000), "**[a ".repeat(100_000), `a** ${"**b ".repeat(100_000)}`]) for (const link of [{}, { link: true, href: `${text} b` }, { ref: text }]) {
+    writeAnswerMarkdown([{ type: "p", runs: [{ text: "42. " }, { text, bold: true, ...link }] }])
+  }
   const written = writeAnswerMarkdown(blocks)
   assert.ok(written.startsWith("\n\n2*3*4\n\n|  |\n|\n|  |\n\n-\n\n> [a]()[b](c)**`d`**\n\n***both******[e](ref:doc-1)***\n\n" + "`".repeat(200_001) + "\n"))
 })
@@ -597,6 +612,16 @@ test("snapshots of one document, of an open answer and after a store", () => {
   const stored = JSON.parse(JSON.stringify(later))
   assert.equal(countReusedRefs(stored.nodes, reuseAnswerBlocks(stored, later).nodes), later.nodes.length)
 
+  // An old node that stands twice in a wrong snapshot is used once, and no key stands twice.
+  const [first] = later.nodes
+  const wrong = { ...later, nodes: [first, first] }
+  for (const next of [parseAnswerDocument("# Rain\n\n# Rain"), parseAnswerDocument("# Rain\n\n# Wind"), parseAnswerDocument("# Wind\n\n# Rain\n\n# Rain")]) {
+    const { nodes } = reuseAnswerBlocks(wrong, next)
+    assert.equal(countReusedRefs([first], nodes), nodes.some((node) => node === first) ? 1 : 0)
+    assert.equal(new Set(nodes.map((node) => node.key)).size, nodes.length)
+    assert.deepEqual(nodes.map((node) => node.block), next.nodes.map((node) => node.block))
+  }
+
   // A new key is free: no old node and no new node has it.
   const node = (key, text) => ({ key, settled: true, block: { type: text ? "p" : "divider", ...(text ? { runs: [{ text }] } : {}) } })
   const snapshot = (...nodes) => deepFreeze({ v: 1, revision: 1, finished: true, withheld: 0, nodes })
@@ -610,6 +635,10 @@ test("reuse is exact, and does not get slow or deep", () => {
   let deep = "bar"
   for (let i = 0; i < 100_000; i++) deep = [deep]
   const pairs = [[code("0"), code("00")], [chart("bar"), chart("bar", -0)], [chart("bar"), chart(["bar"])], [chart(["bar"]), chart([["bar"]])], [code("a"), { type: "code", text: "a", lang: "" }]]
+  // Fields and numbers of a host, where the content of one must not look like the content of the other.
+  const p = { type: "p", runs: [{ text: "a" }] }
+  pairs.push([{ ...p, a: [23] }, { ...p, a: Array.from({ length: 11 }).reduce((value) => [value], [3]) }], [{ ...p, a: 1, b: 2 }, { ...p, "a0:1,b": 2 }],
+    [{ ...p, a: 1, b: 2 }, { ...p, "a01,b": 2 }], [{ ...p, "a\"0:1,\"b": 2 }, { ...p, a: 1, b: 2 }], [{ ...p, a: [1] }, { ...p, a: 11 }])
   // Alone, and behind another block, where the content is looked up.
   for (const [a, b] of pairs) for (const more of [[], [code("x")]]) assert.equal(reuseAnswerBlocks([...more, a], [b, ...more])[0], b)
   const one = code("x")

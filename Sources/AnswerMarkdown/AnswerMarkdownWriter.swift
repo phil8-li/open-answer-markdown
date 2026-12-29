@@ -71,7 +71,7 @@ private func inline<Runs: Sequence>(_ runs: Runs) -> String where Runs.Element =
   var out = ""
   for run in runs {
     let stars = String(repeating: "*", count: (run.bold ? 2 : 0) + (run.italic ? 1 : 0))
-    let target: String? = run.ref.map { "ref:" + $0 } ?? (run.link ? run.href ?? "" : run.href)
+    let target: String? = run.ref.map(reference) ?? (run.link ? run.href ?? "" : run.href)
     out += stars
     if run.code {
       out += "`" + run.text + "`"
@@ -83,6 +83,12 @@ private func inline<Runs: Sequence>(_ runs: Runs) -> String where Runs.Element =
     out += stars
   }
   return out
+}
+
+/// The parser trims a reference. A space keeps a backslash at its end away from the bracket.
+private func reference(_ ref: String) -> String {
+  let isOpen = ref.utf8.last == 92 && ref.utf8.reversed().prefix { $0 == 92 }.count & 1 == 1
+  return "ref:" + ref + (isOpen ? " " : "")
 }
 
 private func tableRow(_ cells: [[AnswerRun]]) -> String {
@@ -113,16 +119,32 @@ private func paragraph(_ runs: [AnswerRun]) -> String {
     var cuts = Set((0..<start).filter { units[$0] == 32 })
     if units.isDivider(from: start) {
       for at in start..<units.count where units.isSingleSpace(at, from: start) { cuts.insert(at) }
-    } else if runs.count > 1 && runs[1].bold && sameText(runs[0].text, units.string(0, start)) {
-      // On a line of its own, text that is bold as a whole would be a heading.
-      let end = inline(runs[2...])
-      if end.isEmpty || end == ":", let joint = (start..<units.count).first(where: { units.isJoint($0, from: start) }) {
-        cuts.insert(joint)
-      }
+    } else if start > 0 {
+      var lines = splitBold(units, from: start)
+      if lines == "" { lines = inline(spaced(runs, " ")).withAnswerUnits { splitBold($0, from: start) } }
+      // A line with a break other than LF starts no list. A line with a heading mark is a paragraph only when it has one.
+      if lines == "" || first == 35 { return inline(spaced(runs, "\u{2028}")) }
+      if let lines { return units.withLineEnds(cuts, 0..<start) + lines }
     }
-    if cuts.isEmpty { return text }
-    return String(decoding: units.indices.map { cuts.contains($0) ? 10 : units[$0] }, as: UTF16.self)
+    return cuts.isEmpty ? text : units.withLineEnds(cuts, units.indices)
   }
+}
+
+/// The parser trims a reference, so a line break can also stand at its end.
+private func spaced(_ runs: [AnswerRun], _ space: String) -> [AnswerRun] {
+  runs.map { run in
+    var run = run
+    run.ref = run.ref.map { $0 + space }
+    return run
+  }
+}
+
+/// On a line of its own, text that is bold as a whole would be a heading. One line end prevents that, where neither part is such a line.
+/// Gives nil for other text, and "" when there is no place.
+private func splitBold(_ units: UnsafeBufferPointer<UInt16>, from start: Int) -> String? {
+  if boldEnd(units, start, units.count, extended: true) == nil { return nil }
+  let cuts = units.boldCuts(from: start)
+  return cuts.isEmpty ? "" : units.withLineEnds(cuts, start..<units.count)
 }
 
 extension UnsafeBufferPointer where Element == UInt16 {
@@ -162,6 +184,34 @@ extension UnsafeBufferPointer where Element == UInt16 {
 
   fileprivate func isSingleSpace(_ at: Int, from start: Int) -> Bool {
     self[at] == 32 && at > start && !isJSTrimWhitespace(self[at - 1]) && at + 1 < count && !isJSTrimWhitespace(self[at + 1])
+  }
+
+  fileprivate func withLineEnds(_ cuts: Set<Int>, _ range: Range<Int>) -> String {
+    String(decoding: range.map { cuts.contains($0) ? 10 : self[$0] }, as: UTF16.self)
+  }
+
+  /// The spaces to replace in text that is bold as a whole. A link that fills the text can have stars in it.
+  fileprivate func boldCuts(from start: Int) -> Set<Int> {
+    let label = findOpen(93, start + 3, count, from: start)
+    var word = start
+    for at in start..<count where isJoint(at, from: start) {
+      // In the text of the link, `**[` starts a bold link that ends where this one ends.
+      if !isBoldLine(at + 1, count) && !(hasPrefix("**[", at: at + 1, count) && at + 4 < label) {
+        if !isBoldLine(start, at) { return [at] }
+        // Stars alone between two spaces: with one line end, they are at the end of a bold line or at the start of one.
+        if word > start && hasPrefix("**", at: word, at) && (at == word + 2 || (at == word + 3 && self[word + 2] == 58)) { return [word - 1, at] }
+      }
+      word = at + 1
+    }
+    return []
+  }
+
+  /// A line that is bold as a whole, and has no star of its own.
+  private func isBoldLine(_ lo: Int, _ hi: Int) -> Bool {
+    guard hasPrefix("**", at: lo, hi) else { return false }
+    let close = find(42, lo + 2, hi)
+    guard close > lo + 2, hasPrefix("**", at: close, hi), !isEscaped(close, from: lo) else { return false }
+    return close + 2 == hi || (close + 3 == hi && self[close + 2] == 58)
   }
 
   /// A space that a line end can replace: what follows starts no block.

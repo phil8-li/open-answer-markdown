@@ -9,7 +9,9 @@ public func reuseAnswerBlocks(_ previous: [AnswerBlock], _ next: [AnswerBlock]) 
 
 /// The same for two snapshots. Equal nodes keep their old key, and changed nodes between them too, while the types match.
 public func reuseAnswerBlocks(_ previous: AnswerSnapshot, _ next: AnswerSnapshot) -> AnswerSnapshot {
-  let old = previous.nodes
+  // A host can give a node two times. The result has each old key only once.
+  var keys = Set<String>()
+  let old = previous.nodes.filter { keys.insert($0.key).inserted }
   let from = match(old.map(Exact.init(node:)), next.nodes.map(Exact.init(node:)))
   // Between two equal parts, old and new nodes pair by position while their types match. The new content gets the old key.
   let used = Set(from.compactMap { $0 })
