@@ -13,6 +13,8 @@ There are no tags and no npm releases. A version is a commit on `main`.
 
 ### Added
 
+- **`writeAnswerMarkdown`** in TypeScript and Swift gives blocks or nodes as Markdown that is read as the same blocks. Both languages write the same text. [API](docs/API.md#write-and-reuse-blocks)
+- **`reuseAnswerBlocks`** in TypeScript and Swift puts the old blocks, or the old nodes with their keys, in the place of equal new ones. After one edit in 500 blocks, 499 stay the same objects.
 - **Rewindable local parse points** in both TypeScript (`src/answer-engine.ts`) and Swift (`Sources/AnswerMarkdown/`) for open table rows, open list items, open ATX headings, provisional whole-line bold (`**`) headings, open link destinations, and unclosed openers followed by completed inline spans. Cuts single-character open-row and unclosed-`**` parse work by >99.5% at 8 KB with 1.03x–1.20x doubling growth from 4 KB to 16 KB, while preserving all v1 block/change schemas, node keys, `acceptReference` filtering, and old snapshot immutability.
 - **Open-tail adversarial suite (`test-open-tail.mjs`)** and **independent alternating AB/BA offline benchmark (`scripts/bench-open-tail.mjs`)**, plus Swift regression tests in `Tests/AnswerMarkdownTests/DocumentTests.swift`.
 

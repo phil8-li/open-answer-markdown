@@ -1,0 +1,122 @@
+[
+  {
+    "name": "empty-document",
+    "markdown": ""
+  },
+  {
+    "name": "plain-paragraph",
+    "markdown": "Light rain starts around noon near the harbor."
+  },
+  {
+    "name": "inline-runs-all-styles",
+    "markdown": "Read **bold**, *italic*, ***both***, `inline code`, [travel guide](https://example.com/docs_(v2)/intro), [ref note](ref:doc-1), **[bold link](https://example.com/a)**, *[italic link](https://example.com/b)*, ***[both link](https://example.com/c)***, and ~~literal strike~~."
+  },
+  {
+    "name": "headings-1-to-3-and-4-to-6-prose",
+    "markdown": "# Level One\n\n## Level Two\n\n### Level Three\n\n**Bold Line Heading:**\n\n#### Level Four Prose\n\n##### Level Five Prose\n\n###### Level Six Prose"
+  },
+  {
+    "name": "unordered-list-and-nested-indent",
+    "markdown": "- Pack umbrella\n  - Compact travel size\n    - Fits daypack\n- Check train timetable",
+    "checkMarks": true
+  },
+  {
+    "name": "ordered-list-default-and-custom-start",
+    "markdown": "1. Open reading notes\n2. Review chapter summary\n3. Update index\n\n5. Resume at step five\n6. Verify release tag",
+    "checkMarks": true
+  },
+  {
+    "name": "list-dash-only-item-not-divider",
+    "markdown": "* --\n* ---\n* plain item",
+    "checkMarks": true
+  },
+  {
+    "name": "list-empty-items",
+    "markdown": "- \n- rainy morning\n- \n\n1. \n2. clear afternoon",
+    "checkMarks": true
+  },
+  {
+    "name": "quote-and-divider",
+    "markdown": "> Travel note: **coastal trail** opens after [tide report](https://example.com/tides).\n\n---\n\nFollowing paragraph."
+  },
+  {
+    "name": "code-plain-and-lang",
+    "markdown": "```\nplain snippet\nline two\n```\n\n```js\nexport function forecast(mm) {\n  return mm > 0 ? \"rain\" : \"dry\"\n}\n```"
+  },
+  {
+    "name": "code-containing-triple-backticks",
+    "markdown": "````md\n```js\nconst day = \"Monday\"\n```\n````",
+    "minFenceTicks": 4
+  },
+  {
+    "name": "code-containing-quadruple-backticks",
+    "markdown": "`````md\n````\n```txt\nhello\n```\n````\n`````",
+    "minFenceTicks": 5
+  },
+  {
+    "name": "code-containing-quintuple-backticks",
+    "markdown": "``````md\n`````\nfive ticks inside\n`````\n``````",
+    "minFenceTicks": 6
+  },
+  {
+    "name": "code-containing-tildes",
+    "markdown": "```md\n~~~\ntilde fence inside backtick code\n~~~~\n```"
+  },
+  {
+    "name": "code-math-containing-double-dollar",
+    "markdown": "```math\n$$x + y$$\na^2 + b^2 = c^2\n```"
+  },
+  {
+    "name": "code-empty-and-blank-lines",
+    "markdown": "```txt\n\n```\n\n```txt\n  indented\n\n  after blank\n```"
+  },
+  {
+    "name": "code-with-cr-inside-line",
+    "markdown": "```txt\nfirst\r\r\nsecond\n```"
+  },
+  {
+    "name": "table-escaped-pipes-and-styles",
+    "markdown": "| Metric \\| Unit | Status | Source |\n| --- | --- | --- |\n| `a\\|b` | **ok** | [report](https://example.com/r_(1)) |\n| left \\| right | *warm* | tail \\| |"
+  },
+  {
+    "name": "table-single-column-escaped-pipe",
+    "markdown": "| Day \\| Weather |\n| :---: |\n| Mon \\| Clear |\n| `Tue\\|Rain` |"
+  },
+  {
+    "name": "paragraph-joined-lines-looking-like-block",
+    "markdown": "42.\nrain forecast\n\n-\nsecond line"
+  },
+  {
+    "name": "options-fence-standard-and-edge-entries",
+    "markdown": "```options\nCompare :: Compare both days :: Shows the weekly rainfall trend\n- - Bullet label :: Run bullet option\n```\n\n```options\n- ```\n```` :: Backtick label\nStop\n```"
+  },
+  {
+    "name": "insights-fence-full-and-minimal",
+    "markdown": "```insights\nTotal rain :: 14 mm :: Three coastal stations :: [Open log](https://example.com/log)\nPeak wind :: 28 km/h\n```"
+  },
+  {
+    "name": "insights-fence-json-special-chars",
+    "markdown": "```insights\n[{\"label\":\"Ratio :: A\",\"value\":\"3 :: 1\",\"description\":\"Includes :: separator\",\"action\":{\"label\":\"Details\",\"href\":\"https://example.com/a_(b)\"}}]\n```"
+  },
+  {
+    "name": "chart-bar-line-area-pie",
+    "markdown": "```chart\n{\"title\":\"Weekly Rain\",\"kind\":\"bar\",\"labels\":[\"Mon\",\"Tue\",\"Wed\"],\"series\":[{\"label\":\"mm\",\"values\":[0,4.5,-1.25]}]}\n```\n\n```chart\n{\"title\":\"Temperature\",\"kind\":\"line\",\"labels\":[\"06:00\",\"12:00\",\"18:00\"],\"series\":[{\"label\":\"North\",\"values\":[12,19.5,15]},{\"label\":\"South\",\"values\":[14,22,17.25]}]}\n```\n\n```chart\n{\"title\":\"Reading Hours\",\"kind\":\"area\",\"labels\":[\"Week 1\",\"Week 2\"],\"series\":[{\"label\":\"Hours\",\"values\":[3.5,6]}]}\n```\n\n```chart\n{\"title\":\"Trip Budget\",\"kind\":\"pie\",\"labels\":[\"Train\",\"Hotel\",\"Meals\"],\"series\":[{\"label\":\"Share\",\"values\":[30,45,25]}]}\n```"
+  },
+  {
+    "name": "tools-fence-with-and-without-target",
+    "markdown": "```tools\nweather.search :: June coastal rain\nnotes.index\n- - dash.tool :: target value\n- ```\n```"
+  },
+  {
+    "name": "context-fence-valid-refs",
+    "markdown": "```context\ndoc-weather-2026\nperson-sam\nplugin-calendar\n```"
+  },
+  {
+    "name": "unicode-emoji-cjk-combining-marks",
+    "markdown": "# 東京の天気 🌧️\n\nTravellers 👩‍💻 🇫🇷 👩‍👩‍👧‍👦 café cafe\u0301 **漢字** *한글* `🚀` [地図](https://example.com/map).\n\n| 都市 | 気温 |\n| --- | --- |\n| 東京 | 21°C |\n| 京都 | 23°C |"
+  },
+  {
+    "name": "all-v1-block-types-combined",
+    "markdown": "# Release Summary\n\nVersion 1.2 ships **faster indexing** and *smaller snapshots*.\n\n> Reminder: review [notes](ref:doc-release-12) before tagging.\n\n- Update lockfile\n  - Verify hashes\n- Tag release\n\n1. Build package\n2. Run checks\n\n---\n\n| Suite | Count |\n| --- | --- |\n| Unit \\| Fast | 120 |\n| Parity | 48 |\n\n````sh\nnpm test\n```nested```\n````\n\n```options\nShip :: Publish release notes :: All checks green\nHold :: Wait for review\n```\n\n```insights\nBuild size :: 42 KB :: Under budget :: [Inspect](https://example.com/size)\n```\n\n```chart\n{\"title\":\"Latency\",\"kind\":\"bar\",\"labels\":[\"v1.1\",\"v1.2\"],\"series\":[{\"label\":\"ms\",\"values\":[18,9.5]}]}\n```\n\n```tools\nrelease.verify :: v1.2\n```\n\n```context\ndoc-release-12\n```",
+    "checkMarks": true
+  }
+]

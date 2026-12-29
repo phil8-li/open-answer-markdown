@@ -242,7 +242,7 @@ console.log("consumer-0.1.0: all 7 exports, ./schema/v1, AnswerBlockPatch, and e
 `
   writeFileSync(join(consumerDir, "consumer.ts"), consumerSource)
 
-  // 5. A program for the document API: all 11 new exports, ./schema/change-v1, a sender and a receiver.
+  // 5. A program for the document API: all 13 new exports, ./schema/change-v1, a sender and a receiver.
   const documentSource = `import {
   ANSWER_CHANGE_VERSION,
   AnswerDocumentError,
@@ -255,7 +255,9 @@ console.log("consumer-0.1.0: all 7 exports, ./schema/v1, AnswerBlockPatch, and e
   readAnswerContent,
   readAnswerInline,
   readTaskItem,
+  reuseAnswerBlocks,
   validateAnswerBlocks,
+  writeAnswerMarkdown,
   type AnswerChange,
   type AnswerChangeOp,
   type AnswerContent,
@@ -313,13 +315,17 @@ check(list.items.map((item) => readTaskItem(item)?.checked).join() === "true,fal
 check(answerListDepths(nodes[1].marks!.map((mark) => mark.indent)).join() === "0,1", "expected two depths")
 const area = nodes[2].block
 check(area.type === "p" && readAnswerInline(area.runs).some((part) => part.kind === "math" && part.source === "a*b"), "expected a formula")
+const again: AnswerSnapshot = reuseAnswerBlocks(view, parseAnswerDocument(writeAnswerMarkdown(nodes), options))
+check(again.nodes.length === nodes.length && again.nodes.every((node, i) => node === nodes[i]), "expected the old nodes after a round trip")
+const blocks = reuseAnswerBlocks(answerSnapshotBlocks(view), answerSnapshotBlocks(again))
+check(writeAnswerMarkdown(blocks).startsWith("> [!NOTE] Seen in [1]\\n\\n- [x] Ship"), "expected the text of the blocks")
 try {
   sender.append("more")
   check(false, "expected an error")
 } catch (error) {
   check(error instanceof AnswerDocumentError && error.code === "finished", "expected the code finished")
 }
-console.log("consumer-0.2.0: all 11 new exports and ./schema/change-v1 passed")
+console.log("consumer-0.2.0: all 13 new exports and ./schema/change-v1 passed")
 `
   writeFileSync(join(consumerDir, "document.ts"), documentSource)
 

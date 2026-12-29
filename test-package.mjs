@@ -18,12 +18,12 @@ function follow(document, view, change) {
   return next
 }
 
-test("the package has the 7 names of 0.1.0 and 11 new ones, and both schemas", () => {
+test("the package has the 7 names of 0.1.0 and 13 new ones, and both schemas", () => {
   assert.deepEqual(Object.keys(api).sort(), [
     "ANSWER_BLOCK_SCHEMA_VERSION", "ANSWER_CHANGE_VERSION", "AnswerDocumentError", "answerBlockIsObject", "answerListDepths",
     "answerSnapshotBlocks", "applyAnswerBlockPatches", "applyAnswerChange", "createAnswerDocument", "createAnswerMarkdownStream",
     "emptyAnswerSnapshot", "parseAnswerChart", "parseAnswerDocument", "parseAnswerMarkdown", "readAnswerContent", "readAnswerInline",
-    "readTaskItem", "validateAnswerBlocks",
+    "readTaskItem", "reuseAnswerBlocks", "validateAnswerBlocks", "writeAnswerMarkdown",
   ])
   assert.equal(blockSchema["x-schema-version"], 1)
   assert.match(changeSchema.$id, /answer-change\.v1/)

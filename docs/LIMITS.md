@@ -56,6 +56,7 @@ These cases still read or send more than the new text:
 - **Wire JSON and cell copies for one very long open row or item:** `children` ops in schema v1 still carry the whole open row or list item on each update (and wide rows with many cells copy and freeze the cell array), so wire bytes for a single growing row remain quadratic in both languages until schema v2 adds cell-level `text` ops.
 - **`stream(text)`, the callable of 0.1.0**, copies the whole answer. Use a document, or `append`.
 - **The first read of `nodes` or `blocks`** after an update makes a new list. If a server only sends changes, it does not need to read them.
+- **`reuseAnswerBlocks`** reads both answers. After one edit it compares each block at most twice. With more edits it also reads the blocks between the first and the last edit one time more.
 - **`includeRanges`** turns off the reuse of blocks after an edit.
 - **Swift, a `text` change with characters outside ASCII:** the receiver counts the units of that one string. This takes about 0.2 ms for 100 KB and 2 ms for 1 MB on a development machine.
 

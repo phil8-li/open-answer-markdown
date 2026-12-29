@@ -31,7 +31,7 @@ node scripts/generate-document-corpus.mjs --count 10000 --out "$CORPUS/documents
 ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/documents.json" swift test
 ```
 
-`--seed` makes other answers. `ANSWER_DOCUMENT_ROUNDS` sets the number of random documents in the Swift tests, 150 by default.
+`--seed` makes other answers. `ANSWER_DOCUMENT_ROUNDS` sets the number of random documents in the Swift tests, 150 by default. `ANSWER_ROUND_TRIPS` sets the number of random documents that are written and read again: 10,000 by default in Node, 2,000 in Swift.
 
 ## Which file tests what
 
@@ -43,6 +43,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `test-open-tail.mjs` | Open table rows, list items, headings, unclosed markers and links, rewind boundaries, adversarial splits |
 | `test-change.mjs` | The receiver: each op, lost, repeated and broken changes, replay |
 | `test-content.mjs` | The content readers |
+| `test-codec-reuse.mjs` | Blocks to Markdown and back, and old blocks in the place of equal new ones |
 | `test-corpus.mjs` | Generated answers, and the scripts that make them |
 | `test-package.mjs` | A sender and a receiver together, by the public names |
 | `test-docs.mjs` | The samples, names, codes, links and commands of the documentation |
@@ -56,6 +57,9 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `document-cases.json` | 27 | Text and edits to nodes |
 | `change-cases.json` | 87 | Changes that apply, and changes that must fail |
 | `content-cases.json` | 146 | Blocks to content |
+| `roundtrip-cases.json` | 28 | Text to blocks, to text, to the same blocks |
+| `write-cases.json` | 28 | Text to blocks, and the exact text that both languages write |
+| `reuse-cases.json` | 13 | Two texts, and which nodes and keys of the first stay |
 
 ## Budgets
 
@@ -69,6 +73,7 @@ These limits fail a test when a change passes them. Raise one only for a reason 
 | Characters read for ordinary answers, with and without callbacks | fewer than 3 for each character of the text | `test-engine.mjs` |
 | Blocks while text arrives, in the shared cases and 400 generated answers | At most one change of type for a block, no block vanishes | `test-document.mjs` |
 | 50,000 brackets, a diff of 1 MB | 50 ms | `test-content.mjs` |
+| 50,000 blocks in the opposite order, reused | 5 s, to find quadratic work only | `test-codec-reuse.mjs` |
 | Project page | 700 KiB | `site/check.mjs` |
 
 Times are not tested otherwise, because shared machines are too noisy.

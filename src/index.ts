@@ -16,3 +16,5 @@ export {
   answerListDepths, readAnswerContent, readAnswerInline, readTaskItem,
   type AnswerContent, type AnswerDiffLine, type AnswerEmbed, type AnswerInline,
 } from "./answer-content.ts"
+export { writeAnswerMarkdown } from "./write-markdown.ts"
+export { reuseAnswerBlocks } from "./reuse-blocks.ts"

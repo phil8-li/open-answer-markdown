@@ -19,7 +19,7 @@
   "headline": "Read the answer as it arrives.",
   "imageAlt": "Open Answer Markdown: Read the answer as it arrives. Unfinished Markdown link source ending before its closing parenthesis, with its plain-text label below in warm light on obsidian.",
   "audience": "For developers building chat and report views on the web and on Apple platforms. Render a table as a native component, draw a chart with your own library or update just the paragraph that changed.",
-  "facts": { "fixtures": 139, "tests": 496, "corpus": 1000, "dependencies": 0 },
+  "facts": { "fixtures": 139, "tests": 509, "corpus": 1000, "dependencies": 0 },
   "comparison": {
     "title": "Open Answer Markdown vs. HTML renderers and syntax trees",
     "description": "Compare typed answer blocks with rendered HTML and general Markdown syntax trees. Choose an approach for streaming replies, tables and charts.",

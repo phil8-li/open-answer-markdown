@@ -6,3 +6,5 @@ export { createAnswerDocument, parseAnswerDocument, } from "./answer-document.js
 export { ANSWER_CHANGE_VERSION, AnswerDocumentError, } from "./answer-document-types.js";
 export { answerSnapshotBlocks, applyAnswerChange, emptyAnswerSnapshot } from "./answer-change.js";
 export { answerListDepths, readAnswerContent, readAnswerInline, readTaskItem, } from "./answer-content.js";
+export { writeAnswerMarkdown } from "./write-markdown.js";
+export { reuseAnswerBlocks } from "./reuse-blocks.js";
