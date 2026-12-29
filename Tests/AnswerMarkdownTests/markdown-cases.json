@@ -1,5 +1,17 @@
 [
   {
+    "name": "a later link keeps its balanced destination",
+    "markdown": "[draft](a(b) and [guide](docs_(v2)) later)",
+    "visible": ["","d","dr","dra","draf","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","draft","[draft](a(b) and guide later)"],
+    "blocks": [{"type":"p","runs":[{"text":"[draft](a(b) and "},{"text":"guide","link":true,"href":"docs_(v2)"},{"text":" later)"}]}]
+  },
+  {
+    "name": "bold heading with a star in the destination",
+    "markdown": "**[site](a*b)**:",
+    "beforeFinish": [{"type":"p","runs":[{"text":"site","link":true,"href":"a*b","bold":true},{"text":":"}]}],
+    "blocks": [{"type":"heading","level":3,"runs":[{"text":"site","link":true,"href":"a*b","bold":true},{"text":":"}]}]
+  },
+  {
     "name": "a trailing parenthesis cannot absorb a separate link",
     "markdown": "See [draft](a(b) and [guide](url) later)",
     "blocks": [{"type":"p","runs":[{"text":"See [draft](a(b) and "},{"text":"guide","link":true,"href":"url"},{"text":" later)"}]}]

@@ -284,9 +284,7 @@ struct InlineReader {
     guard first < hi, units.find(91, first + 1, hi) < hi, units.find(93, first, hi) < hi else { return [] }
     var links: [Int] = []
     InlineReader(units: units, math: math, extended: false).scan(lo, hi, failed: { _, _ in false }, span: { s in
-      if s.kind == .link && units.findOpen(40, s.bracket + 2, s.end - 1, from: lo) == s.end - 1 {
-        links.append(s.start)
-      }
+      if s.kind == .link { links.append(s.start) }
     })
     return links
   }
@@ -516,15 +514,19 @@ struct InlineReader {
 
   /// An open formula hides every marker after it: from here the text is one raw run.
   /// `watch` gets the openers before it that have no closer.
-  private func beforeOpenFormula(_ lo: Int, _ hi: Int, watch: inout Openers) -> Int {
+  private func beforeOpenFormula(_ lo: Int, _ hi: Int, watch: inout Openers, checkpoint: Bool = false) -> Int {
     var body = hi
     if math {
       var open: Openers = []
       scan(lo, hi, failed: { at, why in
-        if why == .openMath { body = at }
+        // Keep the last style the default scan can close earlier as context for later links.
+        if checkpoint && why == .differentClose { body = at }
+        if why == .openMath { body = min(body, at) }
         if why == .open { open.insert(Openers(units[at])) }
         return why == .openMath
-      }, span: { _ in })
+      }, span: { span in
+        if span.start > body && (span.bracket >= 0 || span.kind == .code) { body = hi }
+      })
       watch = open
     }
     return body
@@ -764,7 +766,7 @@ struct InlineReader {
   func decided(_ lo: Int, _ end: Int, afterText: Bool, passesOpeners: Bool = false) -> Decided {
     var found = Decided(last: lo, end: lo)
     var ignored: Openers = []
-    let hi = beforeOpenFormula(lo, end, watch: &ignored)
+    let hi = beforeOpenFormula(lo, end, watch: &ignored, checkpoint: true)
     var bracket = openBracket(lo, hi, passesOpeners: passesOpeners)
     // A bracket in code or math cannot close a label for beforePendingDestination.
     if extended && units.find(91, lo, bracket) < bracket {
@@ -778,12 +780,13 @@ struct InlineReader {
     var passed: Openers = []
     scan(lo, hi, failed: { at, why in
       if stopped || at > bracket { return true }
+      if why == .differentClose { return false }
       if why != .dead && at < blocker { blocker = at }
       if passesOpeners && why == .open {
         passed.insert(Openers(units[at]))
         return false
       }
-      return why == .open || why == .openMath || why == .differentClose
+      return why == .open || why == .openMath
     }, span: { span in
       if stopped { return }
       // The last star of `**bold*` ends a span now, and with one more star it does not.
@@ -916,7 +919,7 @@ struct OpenText: Sendable {
       }
       guard text[0] == 42, hi < 2 || text[1] == 42 else { return false }
       if hi <= 2 { return true }
-      let close = text.find(42, 2, hi)
+      let close = boldStar(text, 0, hi, extended: true, pending: true)
       if close == hi { return true }
       if close == 2 || text.isEscaped(close, from: 0) { return false }
       if close + 1 == hi { return true }
@@ -1574,7 +1577,7 @@ struct BlockReader {
       if first != 0x2022 && isDivider(lo, hi) { return .divider }
       if first != 95, let text = itemText(lo + 1, hi) { return .item(ordered: false, text: text) }
       // The next character can end a bold line or go on with it, so it waits for its newline.
-      if first == 42 && !(provisional && !line.complete) && boldEnd(units, lo, hi) != nil { return .heading }
+      if first == 42 && !(provisional && !line.complete) && boldEnd(units, lo, hi, extended: extended) != nil { return .heading }
     case 62:
       let text = lo + 1 < hi && isJSTrimWhitespace(units[lo + 1]) ? lo + 2 : lo + 1
       if !units.hasLineBreak(text, hi) { return .quote(text: text) }
@@ -1800,7 +1803,7 @@ struct BlockReader {
         return end + 1
       }
       let whole = units.trimmed(prose.lineStart, feed)
-      if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound) != nil { return nil }
+      if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound, extended: extended) != nil { return nil }
       if feed == end {
         flushProse(&prose, fresh: fresh, isOpen: false)
         return end + 1
@@ -1910,7 +1913,7 @@ struct BlockReader {
   private func isHeading(_ text: OpenText) -> Bool {
     text.tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
-      return boldEnd(units, 0, hi) != nil || headingText(units, 0, hi) != nil
+      return boldEnd(units, 0, hi, extended: extended) != nil || headingText(units, 0, hi) != nil
     }
   }
 
@@ -1919,7 +1922,7 @@ struct BlockReader {
     if prose.isWhole {
       let heading = prose.text.tail.withUnsafeBufferPointer { units -> AnswerBlock? in
         let hi = units.trimmedEnd(0, units.count)
-        return canBeBold || boldEnd(units, 0, hi) == nil ? self.heading(units, 0, hi, streaming: streaming) : nil
+        return canBeBold || boldEnd(units, 0, hi, extended: extended) == nil ? self.heading(units, 0, hi, streaming: streaming) : nil
       }
       if let heading { return .block(heading) }
     }
@@ -1932,7 +1935,7 @@ struct BlockReader {
       return .heading(
         level: level, runs: InlineReader(units: text, math: document, extended: extended).runs(start..<hi, streaming: streaming))
     }
-    guard let close = boldEnd(text, lo, hi) else { return nil }
+    guard let close = boldEnd(text, lo, hi, extended: extended) else { return nil }
     var runs = InlineReader(units: text, math: document, extended: extended).runs(lo..<(close + 2), streaming: false)
     if close + 2 < hi {
       if runs[0].link || runs[0].ref != nil { runs.append(AnswerRun(text: ":")) }
@@ -2189,10 +2192,22 @@ extension UnsafeBufferPointer where Element == UInt16 {
   }
 }
 
-/// `^\*\*([^*]+)\*\*(:?)$`. Returns the position of the closing stars.
-private func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int) -> Int? {
+/// A link that fills the heading can contain stars of its own.
+private func boldStar(_ units: AnswerUnits, _ lo: Int, _ hi: Int, extended: Bool, pending: Bool = false) -> Int {
+  if extended && units[lo + 2] == 91 {
+    let label = units.findOpen(93, lo + 3, hi, from: lo)
+    if label > lo + 3 && label + 1 < hi && units[label + 1] == 40 {
+      let end = InlineReader(units: units, math: false).destination(label + 2, hi).end
+      if pending && end + 1 >= hi { return hi }
+      if end > label + 2 && end + 1 < hi && units[end + 1] == 42 { return end + 1 }
+    }
+  }
+  return units.find(42, lo + 2, hi)
+}
+
+private func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int, extended: Bool) -> Int? {
   guard hi - lo >= 5, units[lo] == 42, units[lo + 1] == 42, units[hi - 1] == 42 || units[hi - 1] == 58 else { return nil }
-  let close = units.find(42, lo + 2, hi)
+  let close = boldStar(units, lo, hi, extended: extended)
   guard close > lo + 2, close + 1 < hi, units[close + 1] == 42, !units.isEscaped(close, from: lo) else { return nil }
   return close + 2 == hi || (close + 3 == hi && units[close + 2] == 58) ? close : nil
 }

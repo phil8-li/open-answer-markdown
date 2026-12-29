@@ -685,6 +685,18 @@ final class DocumentTests: XCTestCase {
 
   /// What the next read starts from. This is the cost of an update, which no result shows.
   func testOpenTextIsNotReadAgain() {
+    for piece in ["**[x](a*b)** ", "*[x](a*b)* ", "***[x](a*b)*** ", "`c` **[x](a*b)** "] {
+      var text = OpenText()
+      var work = 0, half = 0
+      for i in 1...400 {
+        piece.withAnswerUnits { text.add($0, 0..<$0.count) }
+        work += text.count
+        let start = text.start()
+        _ = text.grow(from: start, heals: true)
+        if i == 200 { half = work }
+      }
+      XCTAssertLessThanOrEqual(work * 10, half * 22, piece)
+    }
     func add(_ piece: String, to text: inout OpenText) -> OpenText.Start {
       piece.withAnswerUnits { text.add($0, 0..<$0.count) }
       let start = text.start()

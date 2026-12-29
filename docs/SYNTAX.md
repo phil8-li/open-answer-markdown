@@ -41,7 +41,7 @@ Documents always use the following rules. To use them with `parseAnswerMarkdown`
 - In `**[site](a*b)**` the star in `a*b` belongs to the destination. The same rule applies to italics.
 - `**[site](path)**` and `*[site](path)*` give one link run with `bold` or `italic`, even while the closing stars are still arriving. The link must fill the span. A whole bold line keeps its level 3 heading. In `**[site](path)**:` the colon stays outside the link.
 - Nested labels such as `[a [b] c](path)` stay literal. An empty label cannot start a link, so `[]([a](b))` links only `a` to `b`.
-- On finish, `[draft](a(b) and [guide](url)` leaves the unfinished destination as text and links `guide`. A later `)` cannot absorb that separate link.
+- On finish, a destination cannot extend across a separate link recognized by the default parser, so `[draft](a(b) and [guide](docs_(v2)) later)` links only `guide` to `docs_(v2)`.
 - In a table, `x\|y` gives one cell containing `x|y`, including inside backticks. An odd number of backslashes before a pipe removes one backslash and keeps the pipe. An even number leaves the pipe as a delimiter.
 - A single column needs outer pipes on both the header and the separator, as below. A bare `---` stays a divider.
 

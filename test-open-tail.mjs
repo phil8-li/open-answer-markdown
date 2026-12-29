@@ -448,6 +448,21 @@ test("intermediate oracle: unclosed ** promoted, aborted, or escaped at every bo
 })
 
 function verifyExtendedMarkdown() {
+  const bold = "**[x](a*b)** ", italic = "*[x](a*b)* "
+  for (const [start, piece] of [
+    ["", bold], ["", italic], ["", bold + italic], ["", "***[x](a*b)*** "], ["", "`c` " + bold],
+    ["# ", bold], ["- ", bold], ["| a | b |\n|---|---|\n| x | ", bold], ["", "[x](a(b)) "], ["", "[a](a) [b](b) [c](c) "],
+    [bold, "[x](a) "], ["", bold.trimEnd()], ["", italic.trimEnd() + ", "],
+  ]) {
+    const doc = createAnswerDocument()
+    if (start) doc.append(start)
+    for (let i = 0; i < 200; i++) doc.append(piece)
+    const work = doc.stats().parsed
+    for (let i = 0; i < 200; i++) doc.append(piece)
+    assert.ok(doc.stats().parsed <= work * 2.2, `${start}${piece}: ${work} -> ${doc.stats().parsed}`)
+    doc.finish()
+    assert.deepEqual(plain(doc.snapshot().nodes), plain(parseAnswerDocument(start + piece.repeat(400)).nodes))
+  }
   const split = ["a".repeat(520) + " ", "`[x](u) [a](", "` and more"]
   const defaultStream = createAnswerMarkdownStream()
   const doc = createAnswerDocument()
@@ -508,6 +523,9 @@ function verifyExtendedMarkdown() {
   for (const text of [
     `| a |\r\n| --- |\r\n| ${PAD} \`x\\|y\` |\r\n`,
     `# ${PAD}**[site](a(b)c)**`,
+    `**[site](${PAD}a*b)**:`,
+    `**[site](${PAD}**\n`,
+    `${PAD}\n**[site](a*b)**:\nnext`,
     `text **[site](${"a".repeat(550)}*b)** more`,
     `text *[site](${"a".repeat(550)}*b)* more`,
     `\`[x](\` [guide](${PAD}a(b)\\(c)`,

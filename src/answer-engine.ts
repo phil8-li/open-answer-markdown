@@ -173,6 +173,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
     return close === bracket + 2 && close < text.length ? -1 : close
   }
   let healFrom = -1
+  let differentClose = text.length
   const missing = [false, false, false]
   for (let i = 0; i < text.length; i++) {
     const ch = text.charCodeAt(i)
@@ -199,11 +200,8 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
       const body = i + width
       if (g.extended && text[body] === "[") link = linkEnd(body)
       const from = link >= 0 && link < text.length ? link + 1 : body
-      // The default scan for preserved links can close this style earlier.
-      if (decided && from > body && text.slice(body, from).includes("*")) {
-        decided.open = i
-        break
-      }
+      // Keep the last style that the default scan can close earlier as context for later links.
+      if (decided && from > body && text.slice(body, from).includes("*")) differentClose = i
       if (width === 2) {
         end = nextDelimiter(text, "*", from)
         if (end < 0 || (end > i + 2 && end + 1 === text.length)) {
@@ -254,7 +252,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
       }
       continue
     }
-    if (links && ch === 91 && nextDelimiter(text.slice(bracket + 2, end), "(", 0) < 0) links.push(i)
+    if (links && ch === 91) links.push(i)
     if (protectedSpans && (ch === 96 || formula)) protectedSpans.push({ start: i, end: end + width })
     if (runs) {
       if (i > last) runs.push({ text: text.slice(last, i) })
@@ -272,6 +270,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
       }
     }
     if (decided) {
+      if (i > differentClose && (ch === 91 || ch === 96 || link === end - 1)) differentClose = text.length
       if (healFrom >= 0) decided.healed.push({ start: healFrom, end: end + width })
       healFrom = -1
       decided.spans.push({ start: i, end: end + width })
@@ -280,7 +279,10 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
     last = end + width
     i = last - 1
   }
-  if (decided && healFrom >= 0) decided.healed.push({ start: healFrom, end: Infinity })
+  if (decided) {
+    decided.open = Math.min(decided.open, differentClose)
+    if (healFrom >= 0) decided.healed.push({ start: healFrom, end: Infinity })
+  }
   return { last, italicAt, formulaAt: -1 }
 }
 
@@ -392,7 +394,6 @@ function healInline(text: string, g: Grammar, runs: AnswerRun[], isEnd: boolean,
 // ---- Lines ----
 
 const BREAK = /[\r\u2028\u2029]/
-const WHOLE_BOLD = /^\*\*([^*]+)\*\*(:?)$/
 
 const ATX = /^(#{1,3})\s+/
 
@@ -402,9 +403,23 @@ function atxLevel(line: string): number {
   return atx && atx[0].length < line.length && !BREAK.test(line.slice(atx[0].length)) ? atx[1].length : 0
 }
 
-function isWholeBold(line: string): boolean {
-  const bold = line.startsWith("**") ? WHOLE_BOLD.exec(line) : null
-  return !!bold && !escapedDelimiter(line, 2 + bold[1].length)
+function boldStar(line: string, g: Grammar) {
+  const star = line.indexOf("*", 2)
+  if (g.extended && line.startsWith("**[")) {
+    const label = nextDelimiter(line, "]", 3)
+    if (label > 3 && line[label + 1] === "(") {
+      const end = destination(line, label + 2, true).end
+      if (end + 1 >= line.length && !/^\*\*:?$/.test(line.slice(star))) return -1
+      if (end > label + 2 && line[end + 1] === "*") return end + 1
+    }
+  }
+  return star
+}
+
+function isWholeBold(line: string, g: Grammar): boolean {
+  if (!line.startsWith("**")) return false
+  const star = boldStar(line, g)
+  return star > 2 && !escapedDelimiter(line, star) && /^\*\*:?$/.test(line.slice(star))
 }
 
 function asHeading(line: string, streaming: boolean, g: Grammar, bold = true): Extract<AnswerBlock, { type: "heading" }> | null {
@@ -416,7 +431,7 @@ function asHeading(line: string, streaming: boolean, g: Grammar, bold = true): E
       runs: parseInlineRuns(line.slice(level).trimStart(), streaming, g),
     }
   }
-  if (bold && isWholeBold(line)) {
+  if (bold && isWholeBold(line, g)) {
     const colon = line.endsWith(":")
     const runs = parseInlineRuns(colon ? line.slice(0, -1) : line, false, g)
     if (colon && !runs[0].link && !runs[0].ref) runs[0].text += ":"
@@ -485,7 +500,7 @@ function startsBlock(line: string, complete: boolean, g: Grammar): boolean {
     case 35: return atxLevel(line) > 0
     case 36: case 92: return g.document && complete && opensFormula(line)
     case 95: return isDivider(line)
-    case 42: if ((complete || !provisional(g)) && isWholeBold(line)) return true
+    case 42: if ((complete || !provisional(g)) && isWholeBold(line, g)) return true
     // falls through
     default: return isDivider(line) || itemMarker(line) !== null
   }
@@ -500,7 +515,10 @@ function isUndecided(line: string, afterPipe: boolean, g: Grammar): boolean {
     case 35: return /^#{1,3}(?:\s|$)/.test(line)
     case 36: case 92: return g.document && (opensFormula(line) || line === "$" || line === "\\")
     case 95: return /^_(?: *_)*$/.test(line)
-    case 42: if (/^\*\*[^*]*(?:\*|\*\*:?)?$/.test(line)) return true
+    case 42: if (line.startsWith("**")) {
+      const star = boldStar(line, g)
+      if (star < 0 || /^\*(?:\*:?)?$/.test(line.slice(star))) return true
+    }
     // falls through
     default: return /^([-*])(?: *\1)*$/.test(line) || /^[-*•](?:\s|$)/.test(line) || /^\d+(?:$|[.)](?:\s|$))/.test(line)
   }
@@ -1839,7 +1857,7 @@ function extendProse(cache: ProseCache, input: string, update: Update): Extended
       } else {
         const joined = (started ? " " : "") + value
         if (!complete && started && isUndecided(value, pipe, g)) {
-          if (value.length >= 64 && /^\*\*[^*]+$/.test(value)) bold ??= { before: cache, more: newText(input) }
+          if (value.length >= 64 && value.startsWith("**") && boldStar(value, g) < 0) bold ??= { before: cache, more: newText(input) }
           else {
             extra = joined
             known = before
@@ -2315,10 +2333,10 @@ function openCache(text: string, offset: number, line: number, update: Update, l
     if (startsBlock(first, complete, g)) return
     if (first.startsWith("**")) {
       // A joined paragraph can still become a bold heading.
-      const start = text.indexOf("**") + 2
-      const star = text.indexOf("*", start)
+      const start = text.indexOf("**")
+      const star = boldStar(text.slice(start), g)
       if (star < 0 && (complete || first.length > 2)) bold = "paragraph"
-      else if (star < 0 || (star > start && /^\*?:?\s*$/.test(lineAt(text, star + 1)))) return
+      else if (star < 0 || (star > 2 && /^\*?:?\s*$/.test(lineAt(text, start + star + 1)))) return
     } else if (/^#{1,3}$/.test(first) || (!complete && isUndecided(first, false, g))) return
   }
   const rest = level ? text.trimStart().slice(level).trimStart() : text
