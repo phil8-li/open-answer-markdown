@@ -14,6 +14,9 @@ assert.doesNotMatch(css, /100v[wh]|transition:\s*all\b|@import/i)
 // Obsidian ends, white paper between them, one licensed font pair and no shaders.
 assert.equal(html.match(/\sdata-hero[\s>]/g).length, 1)
 assert.equal(html.match(/\sdata-paper[\s>]/g).length, 1)
+assert.equal((html.match(/\sdata-beat[\s=>]/g) ?? []).length, 1, 'Expected one data-beat')
+const factsList = html.match(/<ul\b[^>]*\bid="facts"[^>]*>([\s\S]*?)<\/ul>/)?.[1] ?? ''
+assert.equal((factsList.match(/<li\b/g) ?? []).length, 4, 'Expected four items in #facts')
 assert.match(html, /id="footer-stage"/)
 assert.deepEqual(files.filter(name => name.endsWith('.woff2')).sort(), ['fonts/FragmentMono-latin.woff2', 'fonts/InstrumentSans-wdth-wght-latin.woff2'])
 for (const name of files.filter(name => name.endsWith('.woff2'))) assert(css.includes(`url("./${name}")`), name)

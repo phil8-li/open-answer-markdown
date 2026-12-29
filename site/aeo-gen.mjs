@@ -373,13 +373,13 @@ function comparisonHTML() {
 <body id="top">
 <a class="skip-link" href="#main">Skip to content</a>
 
-<header class="nav" data-nav data-on="paper">
+<header class="nav" data-nav data-on="white">
   <div class="nav-id">
     <a class="nav-name" href="../">${escape(name)}</a>
   </div>
   <nav class="nav-links" aria-label="Page">
     <a href="../#demo" data-wide>Demo</a>
-    <a href="../#start">How to use it</a>
+    <a href="../#start">Get started</a>
     <a href="${repo}">GitHub</a>
   </nav>
 </header>
@@ -404,7 +404,7 @@ ${compare.fit.map(([heading, body]) => `      <section><h2>${escape(heading)}</h
       <h2 id="faq-heading">Frequently asked questions</h2>
 ${compare.faq.map(([question, answer]) => `      <article><h3>${escape(question)}</h3><p>${escape(answer)}</p></article>`).join('\n')}
     </section>
-    <div class="steps-foot">
+    <div class="links">
       <a class="link" href="../#demo">Try the demo</a>
       <a class="link" href="./index.md">This comparison in Markdown</a>
       <a class="link" href="${source}Tests/AnswerMarkdownTests/cases.json">Shared fixtures</a>
@@ -414,8 +414,8 @@ ${compare.faq.map(([question, answer]) => `      <article><h3>${escape(question)
   </article>
 </main>
 
-<footer class="footer stage-section" id="footer" data-compact>
-  <div class="utility">
+<footer class="footer" id="footer" data-scheme="black" data-compact>
+  <div class="end">
     <nav aria-label="Project">
       <ul>
         <li><a href="https://github.com/phil8-li/open-answer-markdown">GitHub</a></li>
@@ -427,7 +427,7 @@ ${compare.faq.map(([question, answer]) => `      <article><h3>${escape(question)
       </ul>
     </nav>
     <nav aria-label="Open source by Phil Li">
-      <details open data-more>
+      <details name="end">
         <summary>More open source</summary>
         <ul>
           <li><a href="https://phil8-li.github.io/open-design-system/">Design System</a></li>
@@ -443,17 +443,17 @@ ${compare.faq.map(([question, answer]) => `      <article><h3>${escape(question)
         </ul>
       </details>
     </nav>
-    <div class="utility-end">
-      <details class="notices">
-        <summary>Licenses and notices</summary>
+    <details class="notices" name="end">
+      <summary>Licenses and notices</summary>
+      <div>
         <p>Open Answer Markdown is available under the <a href="../LICENSE">MIT License</a>.</p>
         <p>This page uses <a href="../fonts/OFL-InstrumentSans.txt">Instrument Sans</a> and <a href="../fonts/OFL-FragmentMono.txt">Fragment Mono</a>, both under the SIL Open Font License 1.1.</p>
-      </details>
-      <a href="#top">Back to top <span aria-hidden="true">&nbsp;↑</span></a>
-    </div>
+      </div>
+    </details>
+    <a href="#top">Back to top <span aria-hidden="true">&nbsp;↑</span></a>
   </div>
 </footer>
-<script type="module">if(matchMedia("(max-width: 860px)").matches)document.querySelector("[data-more]").removeAttribute("open");const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
+<script type="module">import { initFolds } from "../family-motion.js";initFolds();const t=()=>import("../track.js").then(m=>m.initTracking?.()).catch(()=>{});document.readyState==="complete"?t():addEventListener("load",t,{once:true});</script>
 </body>
 </html>
 `

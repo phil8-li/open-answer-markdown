@@ -1,22 +1,14 @@
-// The live parts of the page: the hero, the demo and the last frame. The parser is the shipped build in ./dist/.
+// The live parts of the page: the hero and the demo. The parser is the shipped build in ./dist/.
 // The parser returns data only. The views below belong to this page.
 import { createAnswerDocument } from './dist/index.js'
 
 const $ = selector => document.querySelector(selector)
-const reduce = matchMedia('(prefers-reduced-motion: reduce)')
 const FENCE = '```'
 
-const report = [
-  '# Library re',
-  'port\n\nMonthly loans, Jan',
-  `uary to June.\n\n${FENCE}chart\n{"kind":"bar","title":"Books lent",\n"labels":["Jan","Feb","Mar","Apr","May","Jun"],\n`,
-  '"series":[{"label":"Books","values":[310,480,390,',
-  '670,580,',
-  `860]}]}\n${FENCE}`,
-  '\n\nJune set a **new',
-  ' high** of **860** loans.',
+const heroChunks = [
+  '[the setup guide](https://phil8-li.github.io/open-answer-markdown/setup.md',
+  ')',
 ]
-const START = 4
 
 const samples = {
   link: {
@@ -138,56 +130,47 @@ function show(target, nodes, before = []) {
 }
 
 /** Read the first n chunks through one document. Returns the last two states, so a view can mark what is new. */
-function read(chunks, n) {
+function read(chunks, n, finalize = true) {
   const answer = createAnswerDocument()
   let before = []
   chunks.slice(0, n).forEach((chunk, i) => {
     if (i === n - 1) before = answer.snapshot().nodes
     answer.append(chunk)
   })
-  if (n === chunks.length) answer.finish()
+  if (finalize && n === chunks.length) answer.finish()
   return { before, nodes: answer.snapshot().nodes, held: answer.stats().held }
 }
-const NAMES = { p: 'paragraph' }
 
 /* ---------- Hero ---------- */
 function hero() {
-  const page = $('#hero-page'), rows = $('#hero-rows'), button = $('#hero-run'), status = $('#hero-status')
-  const timing = { duration: 420, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
-  let n = START, moving
+  const galley = $('#hero-galley'), paren = $('#hero-paren'), output = $('#hero-output')
+  const button = $('#hero-run'), status = $('#hero-status')
+  let n = 1
 
-  const wait = from => rows.replaceChildren(...report.slice(from).map(chunk => el('span', 'chunk', chunk.replace(/^\n+|\n+$/g, ''))))
   const paint = () => {
-    const { nodes, before } = read(report, n)
-    show(page, nodes, before)
-    const last = nodes.at(-1)
-    // An unfinished chart is still a code block. The bars are this page's preview of it.
-    const state = n === report.length ? 'every block final'
-      : last.block.type === 'code' ? 'chart preview from code' : `${NAMES[last.block.type] ?? last.block.type} not final`
-    status.textContent = `${n} of ${report.length} chunks · ${state}`
-    button.textContent = n === report.length ? 'Start again' : 'Add next chunk'
+    const { nodes } = read(heroChunks, n, false)
+    const run = nodes[0]?.block.runs[0]
+    const isLink = Boolean(run?.link && /^https:\/\//i.test(run.href))
+    paren.textContent = n === heroChunks.length ? heroChunks[1] : ''
+    galley.classList.toggle('is-closed', isLink)
+    const node = el(isLink ? 'a' : 'span', '', run?.text ?? '')
+    if (isLink) node.href = run.href
+    output.replaceChildren(node)
+    status.textContent = isLink ? '2 of 2 chunks · working link' : '1 of 2 chunks · plain text'
+    button.textContent = n === heroChunks.length ? 'Start again' : 'Add the next chunk'
   }
   button.onclick = () => {
-    moving?.cancel()
-    const from = n
-    n = n === report.length ? 1 : n + 1
-    const height = page.offsetHeight
-    page.classList.add('is-live')
+    n = n === heroChunks.length ? 1 : n + 1
     paint()
-    wait(n > from ? from : n)
-    if (reduce.matches) return wait(n)
-    page.animate([{ translate: `0 ${page.offsetHeight - height}px` }, { translate: '0 0' }], timing)
-    if (n < from) return
-    moving = rows.animate([{ translate: '0 0' }, { translate: `0 ${-rows.firstElementChild.offsetHeight}px` }], { ...timing, fill: 'forwards' })
-    moving.onfinish = () => { wait(n); moving.cancel() }
   }
   paint()
-  wait(n)
+  button.disabled = false
 }
 
 /* ---------- Demo ---------- */
 function demo() {
   const range = $('#demo-range'), source = $('#demo-source'), sheet = $('#demo-sheet'), copy = $('#demo-copy')
+  const tabs = $('[data-tabs]')
   let sample
   const paint = () => {
     const n = +range.value, { chunks } = sample
@@ -211,22 +194,15 @@ function demo() {
     copy.dataset.copy = sample.chunks.join('')
     paint()
   }
-  range.oninput = paint
-  $('[data-index]').addEventListener('index:change', event => choose(event.detail.value))
-  choose('link')
-}
-
-/* ---------- Last frame ---------- */
-function finale() {
-  const text = report.join('')
-  const last = read(report, report.length).nodes.at(-1)
-  $('#final-number').textContent = last.block.runs.findLast(run => run.bold).text
-  $('#final-source').textContent = text.slice(+last.key)
-  $('#footer-run').dataset.copy = text
+  range.oninput = () => { sheet.classList.add('is-live'); paint() }
+  tabs.addEventListener('tabs:change', event => { sheet.classList.add('is-live'); choose(event.detail.value) })
+  choose('table')
+  range.disabled = false
+  copy.disabled = false
+  for (const button of tabs.querySelectorAll('button[data-value]')) button.disabled = false
 }
 
 export function init() {
   hero()
   demo()
-  finale()
 }
