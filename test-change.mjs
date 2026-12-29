@@ -256,6 +256,15 @@ test("snapshot version mismatch, hostile foreign JSON, and deep-check safety thr
     () => applyAnswerChange({ ...emptyAnswerSnapshot, revision: 9007199254740992 }, { v: 1, from: 0, to: 1, ops: [] }),
     (err) => err instanceof AnswerDocumentError && err.code === "invalid",
   )
+  // A list without its marks, in a snapshot from another program.
+  const items = [[{ text: "a" }]]
+  assert.throws(
+    () => applyAnswerChange(
+      { ...emptyAnswerSnapshot, nodes: [{ key: "0", settled: false, block: { type: "list", items }, marks: 1 }] },
+      { v: 2, from: 0, to: 1, ops: [{ op: "text", at: 0, item: 0, run: 0, keep: 1, add: "b" }] },
+    ),
+    (err) => err instanceof AnswerDocumentError && err.code === "invalid",
+  )
   assert.throws(
     () => applyAnswerChange(null, { v: 1, from: 0, to: 1, ops: [] }),
     (err) => err instanceof AnswerDocumentError && err.code === "invalid",

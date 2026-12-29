@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 @testable import AnswerMarkdown
@@ -925,7 +926,8 @@ final class DocumentTests: XCTestCase {
     }
   }
 
-  /// Format of the corpus: [{ markdown, cuts, edit, snapshots, edited, final }], cuts in Unicode scalars.
+  /// Format of the corpus: [{ markdown, cuts, edit, snapshots, edited, final, changes }], cuts in Unicode scalars.
+  /// `changes` has the JSON of the change of each call, in version 2.
   func testDocumentCorpus() throws {
     guard let path = ProcessInfo.processInfo.environment["ANSWER_DOCUMENT_CORPUS"] else {
       throw XCTSkip("Set ANSWER_DOCUMENT_CORPUS to the generated JSON file")
@@ -937,19 +939,31 @@ final class DocumentTests: XCTestCase {
       let cuts = try XCTUnwrap(row["cuts"]?.array).compactMap(\.int)
       let snapshots = try XCTUnwrap(row["snapshots"]?.array)
       XCTAssertEqual(cuts.count, snapshots.count)
-      var document = AnswerDocument()
+      var changes = try XCTUnwrap(row["changes"]?.array).compactMap(\.text)[...]
+      // One receiver gets the changes of Swift, and one those of TypeScript.
+      var document = AnswerDocument(options: .init(changeVersion: .v2))
+      var own = AnswerSnapshot()
+      var other = AnswerSnapshot()
+      func check(_ change: AnswerChange, _ expected: JSONTree, _ place: String) throws {
+        assertSame(tree(document.snapshot), expected, "document \(index), \(place)")
+        try own.apply(AnswerChange(json: change.json()))
+        assertSame(tree(own), expected, "document \(index), \(place), change of Swift")
+        try other.apply(AnswerChange(json: Data(XCTUnwrap(changes.popFirst()).utf8)))
+        assertSame(tree(other), expected, "document \(index), \(place), change of TypeScript")
+      }
       var start = 0
       for (cut, expected) in zip(cuts, snapshots) {
-        _ = try document.append(String(String.UnicodeScalarView(scalars[start..<cut])))
+        let change = try document.append(String(String.UnicodeScalarView(scalars[start..<cut])))
         start = cut
-        assertSame(tree(document.snapshot), expected, "document \(index), cut \(cut)")
+        try check(change, expected, "cut \(cut)")
       }
       if let edit = row["edit"]?.text {
-        _ = try document.sync(edit)
-        assertSame(tree(document.snapshot), try XCTUnwrap(row["edited"]), "document \(index), edited")
+        let change = try document.sync(edit)
+        try check(change, try XCTUnwrap(row["edited"]), "edited")
       }
-      _ = document.finish()
-      assertSame(tree(document.snapshot), try XCTUnwrap(row["final"]), "document \(index), final")
+      let change = document.finish()
+      try check(change, try XCTUnwrap(row["final"]), "final")
+      XCTAssertTrue(changes.isEmpty)
     }
   }
 }

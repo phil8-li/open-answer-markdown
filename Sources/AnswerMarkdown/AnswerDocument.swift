@@ -7,15 +7,19 @@ public struct AnswerDocumentOptions: Sendable {
   public var customFences: [String: @Sendable (String, String) -> AnswerBlock?]
   /// The longest text, in UTF-16 units.
   public var maxUnits: Int
+  /// Version of the changes. Use `.v2` when all receivers can read it: they reject an unknown version.
+  public var changeVersion: AnswerChangeVersion
 
   /// Without `acceptReference`, a context fence accepts the same IDs as `parseAnswerMarkdown`.
   public init(
     acceptReference: (@Sendable (String) -> Bool)? = nil,
-    customFences: [String: @Sendable (String, String) -> AnswerBlock?] = [:], maxUnits: Int = 16_777_216
+    customFences: [String: @Sendable (String, String) -> AnswerBlock?] = [:], maxUnits: Int = 16_777_216,
+    changeVersion: AnswerChangeVersion = .v1
   ) {
     self.acceptReference = acceptReference ?? isAnswerContextReference
     self.customFences = customFences
     self.maxUnits = maxUnits
+    self.changeVersion = changeVersion
   }
 }
 
@@ -91,7 +95,7 @@ public struct AnswerDocument: Sendable {
 
   /// Parses the end as final and settles every node. A second call changes nothing.
   public mutating func finish() -> AnswerChange {
-    var edit = Edit(snapshot)
+    var edit = Edit(snapshot, options.changeVersion)
     if snapshot.finished { return edit.change(to: &snapshot) }
     let first = settledCount
     paused = Paused(
@@ -113,7 +117,7 @@ public struct AnswerDocument: Sendable {
   // MARK: Appended text
 
   private mutating func parseMore() -> AnswerChange {
-    var edit = Edit(snapshot)
+    var edit = Edit(snapshot, options.changeVersion)
     undoFinish(edit: &edit)
     let next = units.withUnsafeBufferPointer { hold.shownEnd($0) }
     if next > shown {
@@ -258,7 +262,7 @@ public struct AnswerDocument: Sendable {
 
   /// Parses from the last boundary before the first difference to the first one after the last difference.
   private mutating func rewrite(_ next: [UInt16], same: Int) -> AnswerChange {
-    var edit = Edit(snapshot)
+    var edit = Edit(snapshot, options.changeVersion)
     let old = boundaries
     let shift = next.count - units.count
     let suffix = commonSuffix(units, next, atMost: min(units.count, next.count) - same)
@@ -542,11 +546,14 @@ private struct Hold: Sendable {
 /// Collects the operations of one update.
 private struct Edit {
   var ops: [AnswerChangeOp] = []
+  private var places: [Int: AnswerPlace] = [:]
+  private let version: AnswerChangeVersion
   private let revision: Int
   private let finished: Bool
   private let withheld: Int
 
-  init(_ snapshot: AnswerSnapshot) {
+  init(_ snapshot: AnswerSnapshot, _ version: AnswerChangeVersion) {
+    self.version = version
     revision = snapshot.revision
     finished = snapshot.finished
     withheld = snapshot.withheld
@@ -556,7 +563,17 @@ private struct Edit {
     let finished = snapshot.finished == finished ? nil : snapshot.finished
     let withheld = snapshot.withheld == withheld ? nil : snapshot.withheld
     if !ops.isEmpty || finished != nil || withheld != nil { snapshot.revision += 1 }
-    return AnswerChange(from: revision, to: snapshot.revision, ops: ops, finished: finished, withheld: withheld)
+    return AnswerChange(
+      version: version, from: revision, to: snapshot.revision, ops: ops, places: places, finished: finished, withheld: withheld)
+  }
+
+  /// Adds the op for a change of the runs of a block, or of the item or cell at `place`.
+  private mutating func add(_ edit: RunEdit, at: Int, in place: AnswerPlace? = nil) {
+    if let place { places[ops.count] = place }
+    switch edit {
+    case .text(let run, let keep, let add): ops.append(.text(at: at, run: run, keep: keep, add: add))
+    case .runs(let keep, let add): ops.append(.children(at: at, keep: keep, add: .runs(add), marks: []))
+    }
   }
 
   /// Changes one open node in place. The payload leaves the enum first (the node is a divider for a moment),
@@ -596,6 +613,10 @@ private struct Edit {
     node.block = .divider
     var same = 0
     while same < rows.count && keep + same < old.count && sameCells(old[keep + same], rows[same]) { same += 1 }
+    if version == .v2 && keep + same < old.count && same < rows.count {
+      changeRow(&old[keep + same], at: at, row: keep + same, keep: 0, to: rows[same])
+      same += 1
+    }
     if keep + same < old.count || same < rows.count {
       let add = Array(rows[same...])
       old.removeSubrange((keep + same)...)
@@ -614,6 +635,11 @@ private struct Edit {
     while same < items.count && keep + same < old.count && sameRuns(old[keep + same], items[same])
       && node.marks[keep + same] == marks[same]
     { same += 1 }
+    if version == .v2 && keep + same < old.count && same < items.count && node.marks[keep + same] == marks[same] {
+      let place = AnswerPlace.item(keep + same)
+      applyRuns(RunsChange(runs: items[same]), to: &old[keep + same]) { add($0, at: at, in: place) }
+      same += 1
+    }
     if keep + same < old.count || same < items.count {
       let add = Array(items[same...])
       let addMarks = Array(marks[same...])
@@ -626,10 +652,29 @@ private struct Edit {
     node.block = .list(ordered: ordered, items: old)
   }
 
+  /// Version 2: says which cells changed, and how.
+  private mutating func changeRow(_ old: inout [[AnswerRun]], at: Int, row: Int, keep: Int, to cells: [[AnswerRun]]) {
+    var rest = cells[...]
+    var cell = keep
+    while cell < old.count, let next = rest.first {
+      let place = AnswerPlace.cell(row: row, cell: cell)
+      applyRuns(RunsChange(runs: next), to: &old[cell]) { add($0, at: at, in: place) }
+      rest.removeFirst()
+      cell += 1
+    }
+    if cell == old.count && rest.isEmpty { return }
+    old.removeSubrange(cell...)
+    old.append(contentsOf: rest)
+    places[ops.count] = .row(row)
+    ops.append(.children(at: at, keep: cell, add: .items(Array(rest)), marks: []))
+  }
+
   private mutating func changeCells(_ node: inout AnswerNode, at: Int, row: Int, keep: Int, to cells: [[AnswerRun]]) {
     guard case .table(let header, var rows) = node.block else { return }
     node.block = .divider
-    if !sameCells(Array(rows[row][keep...]), cells) {
+    if version == .v2 {
+      changeRow(&rows[row], at: at, row: row, keep: keep, to: cells)
+    } else if !sameCells(Array(rows[row][keep...]), cells) {
       rows[row].replaceSubrange(keep..., with: cells)
       ops.append(.children(at: at, keep: row, add: .rows([rows[row]]), marks: []))
     }
@@ -642,8 +687,14 @@ private struct Edit {
     let isNew = cell == rows[row].count
     if isNew { rows[row].append([]) }
     var isChanged = isNew
-    applyRuns(change, to: &rows[row][cell]) { _ in isChanged = true }
-    if isChanged { ops.append(.children(at: at, keep: row, add: .rows([rows[row]]), marks: [])) }
+    let isV2 = version == .v2
+    applyRuns(change, to: &rows[row][cell]) {
+      if isV2 && !isNew { add($0, at: at, in: .cell(row: row, cell: cell)) } else { isChanged = true }
+    }
+    if isV2 && isNew {
+      places[ops.count] = .row(row)
+      ops.append(.children(at: at, keep: cell, add: .items([rows[row][cell]]), marks: []))
+    } else if isChanged { ops.append(.children(at: at, keep: row, add: .rows([rows[row]]), marks: [])) }
     node.block = .table(header: header, rows: rows)
   }
 
@@ -651,7 +702,10 @@ private struct Edit {
     guard case .list(let ordered, var items) = node.block else { return }
     node.block = .divider
     var isChanged = false
-    applyRuns(change, to: &items[item]) { _ in isChanged = true }
+    let isV2 = version == .v2
+    applyRuns(change, to: &items[item]) {
+      if isV2 { add($0, at: at, in: .item(item)) } else { isChanged = true }
+    }
     if isChanged {
       ops.append(.children(at: at, keep: item, add: .items([items[item]]), marks: [node.marks[item]]))
     }
@@ -668,12 +722,7 @@ private struct Edit {
     default: return
     }
     node.block = .divider
-    applyRuns(change, to: &old) { edit in
-      switch edit {
-      case .text(let run, let keep, let add): ops.append(.text(at: at, run: run, keep: keep, add: add))
-      case .runs(let keep, let add): ops.append(.children(at: at, keep: keep, add: .runs(add), marks: []))
-      }
-    }
+    applyRuns(change, to: &old) { add($0, at: at) }
     switch level {
     case nil: node.block = .paragraph(runs: old)
     case 0: node.block = .quote(runs: old)

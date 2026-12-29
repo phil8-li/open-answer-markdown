@@ -30,7 +30,7 @@ There are no tags and no npm releases. A version is a commit on `main`.
 - **Swift arrays in an enum.** One hidden reference to the block makes each update copy the whole table. Measure after a change in `AnswerChange.swift`.
 - **Callbacks.** A read that may be thrown away must not call one. Read rows directly, not by a trial parse.
 - **The hold rule** has a reference in `scripts/hold-oracle.mjs`. Change both, and Swift, in one commit.
-- **The receiver is strict.** A new field in a change breaks every client that is installed. It needs `v: 2`.
+- **The receiver is strict.** A new field in a change breaks every client that is installed. Versions 1 and 2 are closed, so it needs a new version that a sender turns on. Do not add a case to `AnswerChangeOp` either, in TypeScript or in Swift: programs switch over it without a default.
 - **A long README** counts for the size of the archive.
 - **Two test counts.** A new top-level test or shared case changes `facts.tests` in `site/entity.json` and the number on the home page. `site/aeo-audit.mjs` says so.
 

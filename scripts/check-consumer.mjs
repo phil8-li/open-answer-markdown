@@ -258,15 +258,19 @@ console.log("consumer-0.1.0: all 7 exports, ./schema/v1, AnswerBlockPatch, and e
   validateAnswerBlocks,
   type AnswerChange,
   type AnswerChangeOp,
+  type AnswerChangeOpV2,
+  type AnswerChangeV2,
   type AnswerContent,
   type AnswerDocument,
   type AnswerDocumentOptions,
+  type AnswerDocumentOptionsV2,
   type AnswerDocumentStats,
   type AnswerInline,
   type AnswerNode,
   type AnswerSnapshot,
 } from "@phil8-li/open-answer-markdown"
 import schema from "@phil8-li/open-answer-markdown/schema/change-v1" with { type: "json" }
+import schemaV2 from "@phil8-li/open-answer-markdown/schema/change-v2" with { type: "json" }
 
 function check(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg)
@@ -320,6 +324,21 @@ try {
   check(error instanceof AnswerDocumentError && error.code === "finished", "expected the code finished")
 }
 console.log("consumer-0.2.0: all 11 new exports and ./schema/change-v1 passed")
+
+// The same receiver with changes of version 2, and the same view as with version 1.
+check(schemaV2["x-schema-version"] === 2, "expected change schema v2")
+const newer: AnswerDocumentOptionsV2 = { acceptReference: options.acceptReference, changeVersion: 2 }
+const [older, longRow]: [AnswerDocument, AnswerDocument<AnswerChangeV2>] = [createAnswerDocument({ changeVersion: 1 }), createAnswerDocument(newer)]
+const table = "| a | b |\\n| --- | --- |\\n| 1 | " + "word ".repeat(200)
+let views: AnswerSnapshot[] = [emptyAnswerSnapshot, emptyAnswerSnapshot]
+const placed: AnswerChangeOpV2[] = []
+for (const unit of table) {
+  const change: AnswerChangeV2 = longRow.append(unit)
+  for (const op of change.ops) if ("row" in op) placed.push(op)
+  views = [applyAnswerChange(views[0], older.append(unit)), applyAnswerChange(views[1], change)]
+}
+check(placed.length > 500 && JSON.stringify(views[0]) === JSON.stringify(views[1]), "both versions must give the same view")
+console.log("changes of version 2: AnswerChangeV2, AnswerDocumentOptionsV2 and ./schema/change-v2 passed")
 `
   writeFileSync(join(consumerDir, "document.ts"), documentSource)
 

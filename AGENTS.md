@@ -45,7 +45,7 @@ Run these before you say that a change is done, and `swift test` with Swift 6. I
 
 - The [11 invariants](docs/ARCHITECTURE.md#invariants).
 - Names, options, results and errors of 0.1.0. `test.mjs` proves them: do not change its expectations. Block schema v1 is closed: no new field and no new type.
-- The JSON of changes with `v: 1`. Receivers reject unknown fields, so an addition needs a new version.
+- The JSON of changes with `v: 1` and with `v: 2`. Receivers reject unknown fields, so an addition needs a new version.
 - No runtime dependency, no global state, no network, no log, and no text of the answer in an error.
 - The parser does not check links, load documents or run tools. That is the job of the app.
 - `answer-engine.ts` and `answer-shape.ts` stay internal.

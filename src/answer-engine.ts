@@ -1063,9 +1063,9 @@ function attachRange(block: AnswerBlock, startOffset: number, startLine: number,
 // the final part, not a copy, so an update never touches the values that it did not change.
 export type Shared<T> = { list: T[]; size: number; tail: T[] }
 
-const ownList = <T>(values: T[]): Shared<T> => ({ list: [], size: 0, tail: values })
+export const ownList = <T>(values: T[]): Shared<T> => ({ list: [], size: 0, tail: values })
 export const sharedLength = (values: Shared<unknown>) => values.size + values.tail.length
-const sharedAt = <T>(values: Shared<T>, i: number) => (i < values.size ? values.list[i] : values.tail[i - values.size])
+export const sharedAt = <T>(values: Shared<T>, i: number) => (i < values.size ? values.list[i] : values.tail[i - values.size])
 
 /** Define `key` as an array that is built on its first read. */
 export function defineShared(target: object, key: string, { list, size, tail }: Shared<unknown>) {
@@ -1121,7 +1121,11 @@ function detach(value: string): string {
 type Lead = { at: number; id: object; length: number; loose: string; from: number; added: string }
 const leadOf = (at: number, { id, length, from, added }: Text, loose: string): Lead => ({ at, id, length, loose, from, added })
 
-type Parts = Shared<unknown> & { leads?: Lead[] }
+type Parts = Shared<unknown> & {
+  leads?: Lead[]
+  /** The runs of the item, or of the cell, that still grows: child number `at` of the block, and the cell in that row. */
+  last?: { at: number; cell: number; runs: Parts }
+}
 // Kept on the block, out of sight of copies, comparisons and JSON. A WeakMap would keep a table for every block
 // that lived between two collections, which is megabytes when an answer arrives one character at a time.
 const PARTS = Symbol("parts")
@@ -1140,7 +1144,7 @@ function shareBlock(block: AnswerBlock, values: Parts): AnswerBlock {
   return block
 }
 
-function partsOf(block: AnswerBlock): Parts {
+export function partsOf(block: AnswerBlock): Parts {
   const known = knownParts(block)
   if (known) return known
   const key = childKey(block)
@@ -1153,14 +1157,14 @@ export function freezeBlock(block: AnswerBlock) {
   if (block.range) Object.freeze(block.range)
   if (!shared) return freezeTree(block)
   for (const value of shared.tail) freezeTree(value)
-  if (shared.leads) for (const lead of shared.leads) lead.added = ""
+  for (const leads of [shared.leads, shared.last?.runs.leads]) if (leads) for (const lead of leads) lead.added = ""
   Object.freeze(block)
 }
 
 /** Forget how the text of a final block grew. */
 export function closeBlock(block: AnswerBlock) {
-  const shared = block.type === "p" || block.type === "quote" || block.type === "heading" || block.type === "code" ? knownParts(block) : undefined
-  if (shared) shared.leads = undefined
+  const shared = knownParts(block)
+  if (shared) shared.leads = shared.last = undefined
 }
 
 export type TextDiff = { keep: number; add: string }
@@ -1184,8 +1188,13 @@ function diffText(a: string, b: string, left?: Lead, right?: Lead): TextDiff | n
   return keep === a.length && keep === b.length ? null : { keep: base + keep, add: b.slice(keep) }
 }
 
-/** `keep` children are the same. `text`: child number `keep` is the same run with another text. Null: nothing changed. */
-export type BlockDiff = { keep: number; text?: TextDiff } | null
+/**
+ * `keep` children are the same. `text`: child number `keep` is the same run with another text. `runs`: only the runs that
+ * still grow in child number `keep` changed. Null: nothing changed.
+ */
+export type BlockDiff = { keep: number; text?: TextDiff; runs?: RunsDiff } | null
+/** A change of the runs of one item or cell. */
+export type RunsDiff = { cell: number; from: Parts; to: Parts; diff: NonNullable<BlockDiff> }
 
 const sameRunStyle = (a: AnswerRun, b: AnswerRun) => {
   const keys = Object.keys(a) as (keyof AnswerRun)[]
@@ -1214,13 +1223,17 @@ export function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt = true, texts = 
   if (a.type === "table" && !sameTree(a.header, (b as typeof a).header)) return undefined
   if (a.type === "options" && a.prompt !== (b as typeof a).prompt) return undefined
   if (a.type === "chart" || a.type === "divider") return sameTree(a, b) ? null : undefined
-  const left = partsOf(a)
-  const right = partsOf(b)
+  return diffParts(partsOf(a), partsOf(b), adopt, texts, childKey(a) === "runs")
+}
+
+/** The same for two lists of children. `isRuns`: a child is a run, and not an item or a row. */
+export function diffParts(left: Parts, right: Parts, adopt: boolean, texts: boolean, isRuns: boolean): BlockDiff {
   const before = sharedLength(left)
   const after = sharedLength(right)
   const total = Math.min(before, after)
   let keep = left.list === right.list ? Math.min(left.size, right.size) : 0
   let text: TextDiff | null | undefined
+  let runs: RunsDiff | undefined
   for (; keep < total; keep++) {
     const old = sharedAt(left, keep)
     const now = sharedAt(right, keep)
@@ -1232,8 +1245,18 @@ export function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt = true, texts = 
         text = sameRunStyle(old as AnswerRun, now as AnswerRun)
           ? diffText((old as AnswerRun).text, (now as AnswerRun).text, was, lead) : undefined
         if (text !== null) break
+      } else if (left.last?.at === keep && right.last?.at === keep && left.last.cell === right.last.cell &&
+          sameCells(old as unknown[], now as unknown[], left.last.cell)) {
+        // Both views end in the runs that grow, so the text before is not read again.
+        const { cell, runs: from } = left.last
+        const to = right.last.runs
+        const diff = diffParts(from, to, false, true, true)
+        if (diff) {
+          runs = { cell, from, to, diff }
+          break
+        }
       } else if (!sameTree(old, now)) {
-        if (texts && childKey(a) === "runs" && sameRunStyle(old as AnswerRun, now as AnswerRun)) {
+        if (texts && isRuns && sameRunStyle(old as AnswerRun, now as AnswerRun)) {
           text = diffText((old as AnswerRun).text, (now as AnswerRun).text)
         }
         break
@@ -1243,11 +1266,13 @@ export function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt = true, texts = 
       else right.tail[keep - right.size] = old
     }
   }
-  return keep === before && keep === after ? null : { keep, ...(text ? { text } : {}) }
+  return keep === before && keep === after ? null : { keep, ...(text && { text }), ...(runs && { runs }) }
 }
 
-/** The children of `block` from position `from`. */
-export const childrenFrom = (block: AnswerBlock, from: number) => sharedFrom(partsOf(block), from)
+function sameCells(a: unknown[], b: unknown[], count: number): boolean {
+  for (let i = 0; i < count; i++) if (!sameTree(a[i], b[i])) return false
+  return true
+}
 
 export function sharedFrom<T>(values: Shared<T>, from: number): T[] {
   const out: T[] = []
@@ -1650,6 +1675,7 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
   const rest = text.slice(at)
   const isTail = !rest || (!rest.includes("\n") && !rest.trim())
   let row: RowCache["row"]
+  let last: Parts["last"]
   if (resume || (source && end === base + text.length && !update.final && (table || !/^[-*]$/.test(source)))) {
     const cells = resume?.cells.slice() ?? []
     let inline = resume?.inline
@@ -1659,14 +1685,16 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
     const escape = table && g.extended && escapedDelimiter(part, part.length) ? "\\" : ""
     let runs: AnswerRun[] = []
     for (let i = 0; i < pieces.length; i++) {
-      const last = i === pieces.length - 1
+      const isLast = i === pieces.length - 1
       const add = inline ? pieces[i].trimEnd() : pieces[i].trim()
-      const extra = last ? escape : ""
-      const next = growInline(inline ?? newInline(), extra ? add.slice(0, -1) : add, g, extra ? undefined : last && g.streaming)
+      const extra = isLast ? escape : ""
+      const next = growInline(inline ?? newInline(), extra ? add.slice(0, -1) : add, g, extra ? undefined : isLast && g.streaming)
       update.work += next.again
-      runs = sharedFrom(viewInline(next.inline, extra, last && g.streaming, g), 0) as AnswerRun[]
-      if (!last) cells.push(runs)
-      inline = last && (inline || add) ? next.inline : undefined
+      const view = viewInline(next.inline, extra, isLast && g.streaming, g, next.closed)
+      runs = sharedFrom(view, 0) as AnswerRun[]
+      inline = isLast && (inline || add) ? next.inline : undefined
+      if (!isLast) cells.push(runs)
+      else if (inline || !table) last = { at: cache.count + values.length, cell: cells.length, runs: view }
     }
     values.push(!table ? runs : inline || !cells.length ? [...cells, runs] : cells)
     const raw = resume ? grow(resume.raw, input, false) : newText(text.slice(from))
@@ -1694,7 +1722,7 @@ function extendRows(cache: RowCache, input: string, update: Update): Extended | 
     size += values.length - 1
   }
   if (facts) update.facts[position].marks = { list: cache.marks, size, tail: marks.slice(size - cache.count) }
-  shareBlock(block, { list: cache.values, size, tail: size === cache.count ? values : [values[values.length - 1]] })
+  shareBlock(block, { list: cache.values, size, tail: size === cache.count ? values : [values[values.length - 1]], last })
   if (ended) return { region: text.slice(update.start - base) }
   if (values.length < 2) committed = cache.end
   return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, ordered: cache.ordered, header: cache.header,

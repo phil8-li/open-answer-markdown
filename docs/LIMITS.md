@@ -10,7 +10,7 @@ An `AnswerDocumentError` has a `code`. Its message gives the cause and the next 
 | `finished` | `append` | The document is finished. | Call `sync` with the full text, or start a new document. |
 | `recursive` | `append`, `sync`, `finish`, only TypeScript | A callback updated its own document. | Return from the callback first, then update. |
 | `gap` | `applyAnswerChange`, `apply` | A change is missing or came in the wrong order. | Stop applying changes. Ask the sender for a snapshot and go on from it. |
-| `version` | `applyAnswerChange`, Swift `init(json:)` | `v` is not 1. | Update the client. Until then, send v1 patches or blocks to it. |
+| `version` | `applyAnswerChange`, Swift `init(json:)` | `v` of a change is not 1 or 2, or `v` of a snapshot is not 1. | Update the client. Until then, send v1 patches or blocks to it. |
 | `invalid` | `applyAnswerChange`, `apply`, Swift `init(json:)` | A field, a position or a shape is wrong. In Swift, also broken JSON. | Drop the change, report the transport error, and ask for a snapshot. |
 
 Other errors: broken JSON in TypeScript is a `SyntaxError` from `JSON.parse`; treat it as `invalid`. An error of your `acceptReference` comes out of the call unchanged. The stream of 0.1.0 throws an `Error` for an update from its own callback, and `applyAnswerBlockPatches` throws a `RangeError` for a wrong position.
@@ -53,11 +53,11 @@ These cases still read or send more than the new text:
 - **Degenerate unclosed markers without a completed span:** an unclosed `**` followed by repeated `[x] ` (no closed span) or repeated `a\* `, an unclosed backtick or `[` followed by repeated bare `*`, or an unclosed backtick followed by `$` in document mode (linear in `createAnswerMarkdownStream`). At 8 KB in pieces of 1 character, these remain quadratic (~22M to 33.6M units read, ~4x per doubling); `**` + repeated `[x] ` is also ~1.45x slower in wall-clock time at 4 KB in TypeScript (and ~1.3x slower at 16 KB in Swift) than in 0.2.0.
 - **Open link destination followed by stop markers:** `[x](https://` followed by repeated `*`, backticks, or `$` stays quadratic in TypeScript; in Swift, `*` stays linear outside heading-candidate paragraphs, while backticks, `$`, and `\` remain quadratic.
 - **Adjacent-block transitions and trailing spaces:** a long open list item directly after an unseparated paragraph (`intro\n- ` + text in TypeScript; linear in Swift), text directly after a table row before its first pipe, `#` alone on a line (`#\n` + long text in both TypeScript and Swift), and long runs of trailing spaces on open lines.
-- **Wire JSON and cell copies for one very long open row or item:** `children` ops in schema v1 still carry the whole open row or list item on each update (and wide rows with many cells copy and freeze the cell array), so wire bytes for a single growing row remain quadratic in both languages until schema v2 adds cell-level `text` ops.
+- **One very long open row or item in changes of version 1:** each `children` op has the whole open row or item again, so the bytes for one row grow with the square of its length, in both languages. [Changes of version 2](API.md#changes-of-version-2) send only the new text. In both versions a row with many cells, or an item with many runs, copies its list of cells or runs for each update.
 - **`stream(text)`, the callable of 0.1.0**, copies the whole answer. Use a document, or `append`.
 - **The first read of `nodes` or `blocks`** after an update makes a new list. If a server only sends changes, it does not need to read them.
 - **`includeRanges`** turns off the reuse of blocks after an edit.
-- **Swift, a `text` change with characters outside ASCII:** the receiver counts the units of that one string. This takes about 0.2 ms for 100 KB and 2 ms for 1 MB on a development machine.
+- **Swift, a `text` change with characters outside ASCII:** the receiver counts the units of that one string, also inside a cell or an item. This takes about 0.2 ms for 100 KB and 2 ms for 1 MB on a development machine.
 
 ## What your app must do
 

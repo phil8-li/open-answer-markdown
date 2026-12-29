@@ -1,5 +1,5 @@
 import { ANSWER_CHANGE_VERSION, AnswerDocumentError, } from "./answer-document-types.js";
-import { advance, childrenFrom, closeBlock, continuation, defineShared, diffBlock, freezeBlock, isAnswerContextReference, newState, readBlocks, reading, rewrite, sameMarks, sharedFrom, sharedLength, wellFormed, } from "./answer-engine.js";
+import { advance, closeBlock, continuation, defineShared, diffBlock, diffParts, freezeBlock, isAnswerContextReference, newState, ownList, partsOf, readBlocks, reading, rewrite, sameMarks, sameTree, sharedAt, sharedFrom, sharedLength, wellFormed, } from "./answer-engine.js";
 const MAX_CHARS = 16_777_216;
 const grammarOf = (options, streaming) => ({
     streaming,
@@ -39,10 +39,12 @@ class Changes {
     ops = [];
     nodes = [];
     start;
+    isV2;
     splice;
     settles = [];
-    constructor(start) {
+    constructor(start, isV2) {
         this.start = start;
+        this.isV2 = isV2;
     }
     get at() {
         return this.start + this.nodes.length;
@@ -100,30 +102,66 @@ class Changes {
     }
     patch(old, block, facts, diff, common) {
         const at = this.at;
-        const text = diff?.text;
         if (block.type === "code") {
-            this.ops.push({ op: "text", at, ...text });
+            this.ops.push({ op: "text", at, ...diff.text });
             return true;
         }
-        if (block.type === "list") {
-            const keep = Math.min(diff ? diff.keep : common, common);
-            this.ops.push({ op: "children", at, keep, add: childrenFrom(block, keep), marks: sharedFrom(facts.marks, keep) });
+        const left = partsOf(old);
+        const right = partsOf(block);
+        if (block.type === "p" || block.type === "quote" || block.type === "heading") {
+            this.runs({}, left, right, diff);
             return true;
         }
-        if (block.type !== "table" && block.type !== "p" && block.type !== "quote" && block.type !== "heading")
+        if (block.type !== "list" && block.type !== "table")
             return false;
-        let keep = diff.keep;
+        const isList = block.type === "list";
+        let keep = isList ? Math.min(diff ? diff.keep : common, common) : diff.keep;
+        if (this.isV2 && (!isList || common > keep) && this.child(isList, keep, left, right, diff?.runs)) {
+            keep++;
+            if (sharedLength(left) === keep && sharedLength(right) === keep)
+                return true;
+        }
+        this.ops.push({
+            op: "children", at, keep, add: sharedFrom(right, keep),
+            ...(isList && { marks: sharedFrom(facts.marks, keep) }),
+        });
+        return true;
+    }
+    runs(place, left, right, { keep, text }) {
+        const { at } = this;
         if (text) {
-            const rest = childrenFrom(block, keep + 1);
-            const isLast = !rest.length && childrenFrom(old, keep + 1).length === 0;
+            const isLast = sharedLength(left) === keep + 1 && sharedLength(right) === keep + 1;
             if (isLast || text.keep >= SHORT) {
-                this.ops.push({ op: "text", at, run: keep, ...text });
+                this.ops.push({ op: "text", at, ...place, run: keep, ...text });
                 if (isLast)
-                    return true;
+                    return;
                 keep++;
             }
         }
-        this.ops.push({ op: "children", at, keep, add: childrenFrom(block, keep) });
+        this.ops.push({ op: "children", at, ...place, keep, add: sharedFrom(right, keep) });
+    }
+    child(isList, index, left, right, known) {
+        const was = sharedAt(left, index);
+        const now = sharedAt(right, index);
+        if (!was || !now)
+            return false;
+        let { cell, from, to, diff } = known ?? { cell: 0 };
+        if (!known) {
+            while (!isList && cell < was.length && cell < now.length && sameTree(was[cell], now[cell]))
+                cell++;
+            const [a, b] = (isList ? [was, now] : [was[cell], now[cell]]);
+            if (a && b)
+                diff = diffParts((from = ownList(a)), (to = ownList(b)), false, true, true) ?? undefined;
+        }
+        if (diff) {
+            if (!cell && !diff.keep && !(diff.text && diff.text.keep >= SHORT))
+                return false;
+            this.runs(isList ? { item: index } : { row: index, cell }, from, to, diff);
+            cell++;
+        }
+        if (!isList && (was.length > cell || now.length > cell)) {
+            this.ops.push({ op: "children", at: this.at, row: index, keep: cell, add: now.slice(cell) });
+        }
         return true;
     }
     finish() {
@@ -131,6 +169,10 @@ class Changes {
     }
 }
 export function createAnswerDocument(options = {}) {
+    const { changeVersion = ANSWER_CHANGE_VERSION } = options;
+    if (changeVersion !== 1 && changeVersion !== 2)
+        throw new RangeError("changeVersion must be 1 or 2");
+    const isV2 = changeVersion === 2;
     const grammar = grammarOf(options, true);
     const lastGrammar = grammarOf(options, false);
     const { maxChars } = options;
@@ -160,7 +202,7 @@ export function createAnswerDocument(options = {}) {
     function commit(ops, isFinished, rejected) {
         const from = revision;
         const change = {
-            v: ANSWER_CHANGE_VERSION, from, to: from, ops,
+            v: changeVersion, from, to: from, ops: ops,
             ...(isFinished !== !!paused ? { finished: isFinished } : {}),
             ...(rejected !== withheld ? { withheld: rejected } : {}),
         };
@@ -172,7 +214,7 @@ export function createAnswerDocument(options = {}) {
         return { ...change, to: revision };
     }
     function readStep(step, all) {
-        const changes = new Changes(final.length);
+        const changes = new Changes(final.length, isV2);
         const slots = [];
         let i = 0;
         for (let j = 0; j < step.blocks.length; j++) {
@@ -220,7 +262,7 @@ export function createAnswerDocument(options = {}) {
         const total = final.length + open.length;
         const nodeAt = (i) => (i < final.length ? final[i] : open[i - final.length].node);
         const end = read.resume < 0 ? total : read.resume;
-        const changes = new Changes(read.kept);
+        const changes = new Changes(read.kept, isV2);
         let i = read.kept;
         let paired = true;
         for (let j = 0; j < read.blocks.length; j++) {

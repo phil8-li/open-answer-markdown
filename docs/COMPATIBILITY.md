@@ -42,6 +42,7 @@ Only in TypeScript: `includeRanges`, `customFences` for `parseAnswerMarkdown`, t
 | Blocks, schema v1 | Yes | Yes |
 | v1 patches | Yes, from both versions | Yes, from both versions |
 | Snapshots and changes, `v: 1` | No. [Convert them first](MIGRATION.md#go-back) | Yes |
+| Changes, `v: 2` | No | Only builds that have the option `changeVersion`. Older ones throw `version`. |
 
 A receiver rejects unknown fields and another `v`. A new kind of block, op or field therefore needs a new version number.
 

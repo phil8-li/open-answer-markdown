@@ -1037,9 +1037,9 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
 function attachRange(block, startOffset, startLine, endOffset, endLine) {
     Object.defineProperty(block, "range", { value: { startOffset, endOffset, startLine, endLine } });
 }
-const ownList = (values) => ({ list: [], size: 0, tail: values });
+export const ownList = (values) => ({ list: [], size: 0, tail: values });
 export const sharedLength = (values) => values.size + values.tail.length;
-const sharedAt = (values, i) => (i < values.size ? values.list[i] : values.tail[i - values.size]);
+export const sharedAt = (values, i) => (i < values.size ? values.list[i] : values.tail[i - values.size]);
 export function defineShared(target, key, { list, size, tail }) {
     let snapshot;
     Object.defineProperty(target, key, {
@@ -1090,7 +1090,7 @@ function shareBlock(block, values) {
     setParts(block, values);
     return block;
 }
-function partsOf(block) {
+export function partsOf(block) {
     const known = knownParts(block);
     if (known)
         return known;
@@ -1105,15 +1105,16 @@ export function freezeBlock(block) {
         return freezeTree(block);
     for (const value of shared.tail)
         freezeTree(value);
-    if (shared.leads)
-        for (const lead of shared.leads)
-            lead.added = "";
+    for (const leads of [shared.leads, shared.last?.runs.leads])
+        if (leads)
+            for (const lead of leads)
+                lead.added = "";
     Object.freeze(block);
 }
 export function closeBlock(block) {
-    const shared = block.type === "p" || block.type === "quote" || block.type === "heading" || block.type === "code" ? knownParts(block) : undefined;
+    const shared = knownParts(block);
     if (shared)
-        shared.leads = undefined;
+        shared.leads = shared.last = undefined;
 }
 function commonPrefix(a, b) {
     let i = samePrefix(a, b);
@@ -1163,13 +1164,15 @@ export function diffBlock(a, b, adopt = true, texts = false) {
         return undefined;
     if (a.type === "chart" || a.type === "divider")
         return sameTree(a, b) ? null : undefined;
-    const left = partsOf(a);
-    const right = partsOf(b);
+    return diffParts(partsOf(a), partsOf(b), adopt, texts, childKey(a) === "runs");
+}
+export function diffParts(left, right, adopt, texts, isRuns) {
     const before = sharedLength(left);
     const after = sharedLength(right);
     const total = Math.min(before, after);
     let keep = left.list === right.list ? Math.min(left.size, right.size) : 0;
     let text;
+    let runs;
     for (; keep < total; keep++) {
         const old = sharedAt(left, keep);
         const now = sharedAt(right, keep);
@@ -1183,8 +1186,18 @@ export function diffBlock(a, b, adopt = true, texts = false) {
                 if (text !== null)
                     break;
             }
+            else if (left.last?.at === keep && right.last?.at === keep && left.last.cell === right.last.cell &&
+                sameCells(old, now, left.last.cell)) {
+                const { cell, runs: from } = left.last;
+                const to = right.last.runs;
+                const diff = diffParts(from, to, false, true, true);
+                if (diff) {
+                    runs = { cell, from, to, diff };
+                    break;
+                }
+            }
             else if (!sameTree(old, now)) {
-                if (texts && childKey(a) === "runs" && sameRunStyle(old, now)) {
+                if (texts && isRuns && sameRunStyle(old, now)) {
                     text = diffText(old.text, now.text);
                 }
                 break;
@@ -1197,9 +1210,14 @@ export function diffBlock(a, b, adopt = true, texts = false) {
                 right.tail[keep - right.size] = old;
         }
     }
-    return keep === before && keep === after ? null : { keep, ...(text ? { text } : {}) };
+    return keep === before && keep === after ? null : { keep, ...(text && { text }), ...(runs && { runs }) };
 }
-export const childrenFrom = (block, from) => sharedFrom(partsOf(block), from);
+function sameCells(a, b, count) {
+    for (let i = 0; i < count; i++)
+        if (!sameTree(a[i], b[i]))
+            return false;
+    return true;
+}
 export function sharedFrom(values, from) {
     const out = [];
     for (let i = from; i < sharedLength(values); i++)
@@ -1508,6 +1526,7 @@ function extendRows(cache, input, update) {
     const rest = text.slice(at);
     const isTail = !rest || (!rest.includes("\n") && !rest.trim());
     let row;
+    let last;
     if (resume || (source && end === base + text.length && !update.final && (table || !/^[-*]$/.test(source)))) {
         const cells = resume?.cells.slice() ?? [];
         let inline = resume?.inline;
@@ -1516,15 +1535,18 @@ function extendRows(cache, input, update) {
         const escape = table && g.extended && escapedDelimiter(part, part.length) ? "\\" : "";
         let runs = [];
         for (let i = 0; i < pieces.length; i++) {
-            const last = i === pieces.length - 1;
+            const isLast = i === pieces.length - 1;
             const add = inline ? pieces[i].trimEnd() : pieces[i].trim();
-            const extra = last ? escape : "";
-            const next = growInline(inline ?? newInline(), extra ? add.slice(0, -1) : add, g, extra ? undefined : last && g.streaming);
+            const extra = isLast ? escape : "";
+            const next = growInline(inline ?? newInline(), extra ? add.slice(0, -1) : add, g, extra ? undefined : isLast && g.streaming);
             update.work += next.again;
-            runs = sharedFrom(viewInline(next.inline, extra, last && g.streaming, g), 0);
-            if (!last)
+            const view = viewInline(next.inline, extra, isLast && g.streaming, g, next.closed);
+            runs = sharedFrom(view, 0);
+            inline = isLast && (inline || add) ? next.inline : undefined;
+            if (!isLast)
                 cells.push(runs);
-            inline = last && (inline || add) ? next.inline : undefined;
+            else if (inline || !table)
+                last = { at: cache.count + values.length, cell: cells.length, runs: view };
         }
         values.push(!table ? runs : inline || !cells.length ? [...cells, runs] : cells);
         const raw = resume ? grow(resume.raw, input, false) : newText(text.slice(from));
@@ -1555,7 +1577,7 @@ function extendRows(cache, input, update) {
     }
     if (facts)
         update.facts[position].marks = { list: cache.marks, size, tail: marks.slice(size - cache.count) };
-    shareBlock(block, { list: cache.values, size, tail: size === cache.count ? values : [values[values.length - 1]] });
+    shareBlock(block, { list: cache.values, size, tail: size === cache.count ? values : [values[values.length - 1]], last });
     if (ended)
         return { region: text.slice(update.start - base) };
     if (values.length < 2)

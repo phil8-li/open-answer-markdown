@@ -1,5 +1,12 @@
-/// Version of the change and snapshot JSON. A receiver rejects any other value.
+/// Version of the snapshot JSON, and of the changes that a document makes without `changeVersion`.
 public let answerChangeVersion = 1
+
+/// Versions of the change JSON. A receiver reads both and rejects any other value.
+public enum AnswerChangeVersion: Int, Equatable, Sendable {
+  case v1 = 1
+  /// A growing row or item sends its new text, not the whole row or item.
+  case v2 = 2
+}
 
 /// What a list block cannot say about one item. `indent` counts columns; a tab goes to the next multiple of 4.
 public struct AnswerItemMark: Equatable, Sendable {
@@ -61,6 +68,16 @@ public enum AnswerChangeOp: Equatable, Sendable {
   case settle(at: Int, count: Int)
 }
 
+/// Where a `children` or `text` op of version 2 works inside its block. All positions count from 0.
+public enum AnswerPlace: Equatable, Hashable, Sendable {
+  /// The runs of one item of a list.
+  case item(Int)
+  /// The cells of one row of a table. The header is not a row.
+  case row(Int)
+  /// The runs of one cell.
+  case cell(row: Int, cell: Int)
+}
+
 public struct AnswerChange: Equatable, Sendable {
   public var from: Int
   /// `from + 1`. Equal to `from` when nothing changed: `ops` is then empty and the next two values are nil.
@@ -70,11 +87,24 @@ public struct AnswerChange: Equatable, Sendable {
   public var finished: Bool?
   /// Total context references that the host rejected. Set only when the value changes.
   public var withheld: Int?
+  public var version: AnswerChangeVersion
+  /// The place of `ops[key]`. Empty in version 1. An op without an entry works on the whole block.
+  /// In an item or a cell, `children` adds `.runs`. In a row it adds `.items`: the runs of each new cell.
+  public var places: [Int: AnswerPlace]
 
   public init(from: Int, to: Int, ops: [AnswerChangeOp], finished: Bool? = nil, withheld: Int? = nil) {
+    self.init(version: .v1, from: from, to: to, ops: ops, finished: finished, withheld: withheld)
+  }
+
+  public init(
+    version: AnswerChangeVersion, from: Int, to: Int, ops: [AnswerChangeOp], places: [Int: AnswerPlace] = [:],
+    finished: Bool? = nil, withheld: Int? = nil
+  ) {
+    self.version = version
     self.from = from
     self.to = to
     self.ops = ops
+    self.places = places
     self.finished = finished
     self.withheld = withheld
   }

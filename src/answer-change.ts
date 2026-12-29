@@ -1,6 +1,6 @@
 import type { AnswerBlock } from "./types.ts"
 import {
-  ANSWER_CHANGE_VERSION, AnswerDocumentError, type AnswerChange, type AnswerChangeOp, type AnswerItemMark,
+  ANSWER_CHANGE_VERSION, AnswerDocumentError, type AnswerChange, type AnswerChangeOpV2, type AnswerChangeV2, type AnswerItemMark,
   type AnswerNode, type AnswerSnapshot,
 } from "./answer-document-types.ts"
 import {
@@ -18,6 +18,8 @@ const OP_KEYS: ReadonlyMap<unknown, ReadonlySet<string>> = new Map([
   ["text", new Set(["op", "at", "run", "keep", "add"])],
   ["settle", new Set(["op", "at", "count"])],
 ])
+/** The fields that version 2 adds to `children` and `text`: the place inside the block. */
+const PLACE_KEYS = new Set(["item", "row", "cell"])
 
 /** Revision 0: no node, not finished. */
 export const emptyAnswerSnapshot: AnswerSnapshot = Object.freeze({
@@ -158,6 +160,7 @@ function replaceEndInPlace(values: unknown[], keep: number, add: readonly unknow
 
 /** The field that grows in each type with children, the check of one child, and the names in errors. */
 const RUNS = { field: "runs", isValid: isRun, child: "run child", node: "Node", parts: "runs" }
+const CELLS = { ...RUNS, isValid: isRuns, child: "table cell" }
 const CHILDREN: ReadonlyMap<unknown, typeof RUNS> = new Map([
   ["p", RUNS],
   ["heading", RUNS],
@@ -170,13 +173,13 @@ const CHILDREN: ReadonlyMap<unknown, typeof RUNS> = new Map([
  * Returns a new snapshot. Shares every node, row, item and run that did not change.
  * Throws AnswerDocumentError and leaves the input as it was.
  */
-export function applyAnswerChange(snapshot: AnswerSnapshot, change: AnswerChange): AnswerSnapshot {
+export function applyAnswerChange(snapshot: AnswerSnapshot, change: AnswerChange | AnswerChangeV2): AnswerSnapshot {
   if (!isRecord(snapshot)) invalid("Snapshot must be an object")
   if (!isRecord(change)) invalid("Change must be an object")
 
   // 1. Version check
   for (const [what, { v }] of [["snapshot", snapshot], ["change", change]] as const) {
-    if (v !== ANSWER_CHANGE_VERSION) {
+    if (v !== ANSWER_CHANGE_VERSION && (v !== 2 || what === "snapshot")) {
       throw new AnswerDocumentError("version", `Unsupported ${what} version. Update this client, or ask the sender for blocks.`)
     }
   }
@@ -222,11 +225,34 @@ export function applyAnswerChange(snapshot: AnswerSnapshot, change: AnswerChange
     revision: to,
     finished: finished ?? snapshot.finished,
     withheld: withheld ?? snapshot.withheld,
-    nodes: ops.length ? applyOps(snapshot.nodes, ops) : snapshot.nodes,
+    nodes: ops.length ? applyOps(snapshot.nodes, ops, change.v === 2) : snapshot.nodes,
   }
 }
 
-function applyOps(before: readonly AnswerNode[], ops: readonly unknown[]): readonly AnswerNode[] {
+/** What `item`, `row` and `cell` of an op name in the items or rows `outer`: a list of runs, or the cells of a row. */
+function findPlace({ op, item, row, cell, run, marks }: Record<string, unknown>, type: unknown, outer: unknown) {
+  const index = item ?? row
+  const isRow = row !== undefined && cell === undefined
+  if (index === undefined || (item !== undefined && (row !== undefined || cell !== undefined)) || marks !== undefined ||
+      (op === "text" && (isRow || run === undefined))) {
+    invalid(`${op} op has no valid place`)
+  }
+  if (type !== (row === undefined ? "list" : "table") || !Array.isArray(outer)) invalid(`${op} op has a place that this block does not have`)
+  if (!isCount(index) || index >= outer.length) invalid(`${op} item or row out of range (length ${outer.length})`)
+  const child: unknown = outer[index]
+  if (cell === undefined) return { children: isRow ? CELLS : RUNS, target: child, index, wrap: (next: unknown[]) => next }
+  if (!Array.isArray(child) || !isCount(cell) || cell >= child.length) invalid(`${op} cell out of range`)
+  return {
+    children: RUNS, target: child[cell] as unknown, index,
+    wrap(next: unknown[]) {
+      const cells = child.slice()
+      cells[cell] = next
+      return cells
+    },
+  }
+}
+
+function applyOps(before: readonly AnswerNode[], ops: readonly unknown[], isV2: boolean): readonly AnswerNode[] {
   let nodes = before.slice() as MutableNode[]
   // Nodes that this change made. It writes in place only there.
   const own = new Set<MutableNode>()
@@ -247,8 +273,10 @@ function applyOps(before: readonly AnswerNode[], ops: readonly unknown[]): reado
     if (!isRecord(rawOp) || typeof rawOp.op !== "string") invalid(`Invalid op at index ${opIndex}`)
     const keys = OP_KEYS.get(rawOp.op)
     if (!keys) invalid(`Unknown op at index ${opIndex}`)
-    const op = rawOp as AnswerChangeOp
-    if (!hasOnlyKeys(rawOp, keys)) invalid(`${op.op} op at index ${opIndex} contains unexpected property`)
+    const op = rawOp as AnswerChangeOpV2
+    const hasPlace = isV2 && (op.op === "children" || op.op === "text") && !hasOnlyKeys(rawOp, keys)
+    const allowed = hasPlace ? { has: (key: string) => keys.has(key) || PLACE_KEYS.has(key) } : keys
+    if (!hasOnlyKeys(rawOp, allowed)) invalid(`${op.op} op at index ${opIndex} contains unexpected property`)
     const { at } = op
     const { length } = nodes
     if (!isCount(at) || at > length || (at === length && op.op !== "splice")) invalid(`${op.op} at out of range (length ${length})`)
@@ -280,16 +308,33 @@ function applyOps(before: readonly AnswerNode[], ops: readonly unknown[]): reado
     if (node.settled) invalid(`Cannot apply ${op.op} op to settled node at ${at}`)
     const { block } = node
     const { type } = block
-    const children = CHILDREN.get(type)
+    const outer = CHILDREN.get(type)
+    const place = hasPlace ? findPlace(rawOp, type, outer && block[outer.field]) : undefined
+    if (place && type === "list" && !Array.isArray(node.marks)) invalid(`List node at ${at} has invalid marks`)
+    const children = place ? place.children : outer
+    const target = place ? place.target : outer && block[outer.field]
+    const isList = type === "list" && !place
+    /** Version 2: put the new version of `target` into its item or row. */
+    const putInside = (next: unknown[]) => {
+      const { index, wrap } = place!
+      const { field } = outer!
+      let into = node
+      if (!own.has(node)) {
+        into = put(at, node, { ...block, [field]: (block[field] as unknown[]).slice() })
+        // A later op of this change writes the marks in place too.
+        if (type === "list") into.marks = into.marks!.slice()
+      }
+      ;(into.block[field] as unknown[])[index] = wrap(next)
+    }
 
     if (op.op === "children") {
       const { keep, add } = op
       if (!Array.isArray(add)) invalid("children add must be an array")
       if (!children) invalid("children op is not supported on this block type")
       const { field, isValid, child, parts } = children
-      const isList = type === "list"
-      if (!isList && op.marks !== undefined) invalid(`children marks is only allowed on list nodes, got ${type}`)
-      const current = block[field]
+      const addMarks: readonly AnswerItemMark[] = isList ? (rawOp.marks as AnswerItemMark[]) : []
+      if (!isList && rawOp.marks !== undefined) invalid(`children marks is only allowed on list nodes, got ${type}`)
+      const current = target
       const marks = isList ? node.marks : []
       if (!Array.isArray(current) || !Array.isArray(marks)) {
         invalid(`${children.node} at ${at} has invalid ${parts}`)
@@ -297,16 +342,18 @@ function applyOps(before: readonly AnswerNode[], ops: readonly unknown[]): reado
       if (!isCount(keep) || keep > current.length || (isList && keep > marks.length)) {
         invalid(`children keep out of range (length ${current.length})`)
       }
-      const addMarks: readonly AnswerItemMark[] = isList ? op.marks! : []
       if (isList && (!Array.isArray(addMarks) || addMarks.length !== add.length)) {
         invalid("children on list requires marks matching add length")
       }
-      if (type !== "table" && keep + add.length === 0) invalid(`${type} node cannot become empty`)
+      if (keep + add.length === 0 && (place ? children === RUNS : type !== "table")) {
+        invalid(place ? "An item or a cell cannot become empty" : `${type} node cannot become empty`)
+      }
       for (let i = 0; i < add.length; i++) {
         if (!isValid(add[i])) invalid(`Invalid ${child} at index ${i}`)
         if (isList && !isMark(addMarks[i])) invalid(`Invalid list mark at index ${i}`)
       }
-      if (own.has(node)) {
+      if (place) putInside(replaceEnd(current, keep, add))
+      else if (own.has(node)) {
         replaceEndInPlace(current, keep, add)
         if (isList) replaceEndInPlace(marks, keep, addMarks)
       } else {
@@ -319,7 +366,7 @@ function applyOps(before: readonly AnswerNode[], ops: readonly unknown[]): reado
     const { run, keep, add } = op
     if (typeof add !== "string") invalid("text add must be a string")
     if (!isCount(keep)) invalid("text keep must be a non-negative safe integer")
-    const { runs } = block
+    const runs = target
     // The code block or the run that has the text.
     let old = block
     if (run === undefined) {
@@ -336,11 +383,12 @@ function applyOps(before: readonly AnswerNode[], ops: readonly unknown[]): reado
     if (splitsSurrogatePair(text, keep)) invalid(`text keep ${keep} splits a UTF-16 surrogate pair`)
     const next = { ...old, text: (keep === text.length ? text : text.slice(0, keep)) + add }
     if (run === undefined) put(at, node, next)
-    else if (own.has(node)) (runs as unknown[])[run] = next
+    else if (own.has(node) && !place) (runs as unknown[])[run] = next
     else {
       const copy = (runs as unknown[]).slice()
       copy[run] = next
-      put(at, node, { ...block, runs: copy })
+      if (place) putInside(copy)
+      else put(at, node, { ...block, runs: copy })
     }
   }
   return nodes as unknown as readonly AnswerNode[]

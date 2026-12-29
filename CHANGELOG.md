@@ -13,6 +13,8 @@ There are no tags and no npm releases. A version is a commit on `main`.
 
 ### Added
 
+- **Changes of version 2,** in both languages. With `changeVersion: 2`, a growing table row or list item sends its new text and not the whole row or item. For 16,384 characters in one cell, one at a time, that is 1.8 MB in place of 404 MB. `applyAnswerChange` and Swift `apply` read both versions, and the snapshots are the same. The default stays version 1, whose JSON is unchanged. [Changes of version 2](docs/API.md#changes-of-version-2) · [How to turn it on](docs/MIGRATION.md#send-changes-of-version-2)
+- **JSON Schema** for them: `@phil8-li/open-answer-markdown/schema/change-v2`.
 - **Rewindable local parse points** in both TypeScript (`src/answer-engine.ts`) and Swift (`Sources/AnswerMarkdown/`) for open table rows, open list items, open ATX headings, provisional whole-line bold (`**`) headings, open link destinations, and unclosed openers followed by completed inline spans. Cuts single-character open-row and unclosed-`**` parse work by >99.5% at 8 KB with 1.03x–1.20x doubling growth from 4 KB to 16 KB, while preserving all v1 block/change schemas, node keys, `acceptReference` filtering, and old snapshot immutability.
 - **Open-tail adversarial suite (`test-open-tail.mjs`)** and **independent alternating AB/BA offline benchmark (`scripts/bench-open-tail.mjs`)**, plus Swift regression tests in `Tests/AnswerMarkdownTests/DocumentTests.swift`.
 

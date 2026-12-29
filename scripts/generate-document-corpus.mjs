@@ -213,24 +213,26 @@ export function generateDocumentCorpus(createAnswerDocument, { count = 10000, se
   for (let i = 0; i < inputs.length; i++) {
     const { markdown, cuts, edit } = inputs[i]
     const pts = Array.from(markdown)
-    const doc = createAnswerDocument()
+    const doc = createAnswerDocument({ changeVersion: 2 })
     const snapshots = new Array(cuts.length)
+    // The change of each call, as the JSON that a receiver gets.
+    const changes = []
     let prev = 0
     for (let c = 0; c < cuts.length; c++) {
       const cut = cuts[c]
       const delta = pts.slice(prev, cut).join("")
-      doc.append(delta)
+      changes.push(JSON.stringify(doc.append(delta)))
       snapshots[c] = stripSnapshot(doc.snapshot())
       prev = cut
     }
     let edited = null
     if (edit !== null) {
-      doc.sync(edit)
+      changes.push(JSON.stringify(doc.sync(edit)))
       edited = stripSnapshot(doc.snapshot())
     }
-    doc.finish()
+    changes.push(JSON.stringify(doc.finish()))
     const final = stripSnapshot(doc.snapshot())
-    out[i] = { markdown, cuts, edit, snapshots, edited, final }
+    out[i] = { markdown, cuts, edit, snapshots, edited, final, changes }
   }
   return out
 }
