@@ -153,4 +153,27 @@ export function formulaCloser(text, at) {
     return opener === "$$" ? opener : opener === "\\(" ? "\\)" : opener === "\\[" ? "\\]" : undefined;
 }
 export const isFormulaLine = (line) => line.startsWith("$$") && nextDelimiter(line, "$$", 2) === line.length - 2 && !!line.slice(2, -2).trim();
+export const isAddressUnit = (text) => /^[!#-)+-;=?-Z_a-z~]+$/.test(text);
+const ADDRESS = /https?:\/\/[a-z\d][!#-)+-;=?-Z_a-z~]*/iy;
+export function addressAt(text, at, final, formulas) {
+    ADDRESS.lastIndex = at;
+    const found = /(?:\w|\]\()$/.test(text.slice(Math.max(0, at - 2), at)) ? undefined : ADDRESS.exec(text)?.[0];
+    if (!found)
+        return;
+    let stop = at + found.length;
+    let isOpen = !final && stop === text.length;
+    for (let i = formulas ? found.indexOf("$$") : -1; i >= 0; i = found.indexOf("$$", i + 1)) {
+        const close = nextDelimiter(text, "$$", at + i + 2);
+        if (close === at + i + 2 || (final && close < 0))
+            continue;
+        stop = at + i;
+        isOpen = close < 0;
+        break;
+    }
+    let end = stop;
+    let extra = text.slice(at, end).replace(/[^)]/g, "").length - text.slice(at, end).replace(/[^(]/g, "").length;
+    while (/[.,;:!?]/.test(text[end - 1]) || (text[end - 1] === ")" && extra-- > 0))
+        end--;
+    return { end, stop, isOpen };
+}
 export const withoutCR = (line) => (line.endsWith("\r") ? line.slice(0, -1) : line);

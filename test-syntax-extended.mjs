@@ -20,8 +20,7 @@ const {
 } = api
 
 const ALL_GROUPS = ["bold-italic", "display-math", "tilde-fence", "empty-list-item", "autolink"]
-// The rules that exist so far.
-const ACTIVE_GROUPS = ["bold-italic", "display-math", "tilde-fence", "empty-list-item"]
+const ACTIVE_GROUPS = ALL_GROUPS
 
 const CASES = JSON.parse(readFileSync(path.join(HERE, "Tests/AnswerMarkdownTests/syntax-extended-cases.json"), "utf8"))
 const SEED = 20261230

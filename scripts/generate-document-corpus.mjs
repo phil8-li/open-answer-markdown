@@ -68,6 +68,7 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
       () => `$$${word()}+${word()}$$`,
       () => `[${word()}](https://example.com/${pick(["a", "b"])})`,
       () => `[${word()}](ref:doc-${pick(["a", "b"])})`,
+      () => `https://example.com/${pick(["a", "b_(c)", "d."])}`,
       () => `[${pick([1, 2])}]`,
       () => `[^${pick(["1", "fn-a"])}]`,
     ])()
@@ -129,6 +130,9 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
     "\n~~~\n",
     "$$",
     "\n$$x$$\n",
+    "https://",
+    "https://a.b",
+    "HTTP://a.b/(c). ",
     "\\(",
     "\\)",
     "\\[",

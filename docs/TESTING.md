@@ -41,7 +41,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `test-engine.mjs` | The engine: fences, cost, callbacks, edits, every short string |
 | `test-document.mjs` | Documents: any pieces, edits, keys, held text, errors, callbacks |
 | `test-open-tail.mjs` | Open table rows, list items, headings, unclosed markers and links, rewind boundaries, adversarial splits |
-| `test-limits-linear.mjs` | Worst-case adversarial inputs: linear read and copy scaling from 4 KB to 64 KB, rewind correctness, plain-text overhead |
+| `test-limits-linear.mjs` | Worst-case adversarial inputs: linear read and copy scaling from 4 KB to 64 KB, also for the syntax that only documents have, rewind correctness, plain-text overhead |
 | `test-syntax-extended.mjs` | The syntax that documents add: where each rule acts, where it must not, and what shows while text arrives |
 | `test-change.mjs` | The receiver: each op, lost, repeated and broken changes, replay |
 | `test-change-v2.mjs` | Changes of version 2: each op with a place, bytes for a long row and item, the same snapshots as version 1 |
@@ -63,7 +63,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `change-v2-cases.json` | 69 | The same for changes of version 2 |
 | `content-cases.json` | 146 | Blocks to content |
 | `roundtrip-cases.json` | 28 | Text to blocks, to text, to the same blocks |
-| `write-cases.json` | 47 | Text to blocks, and the exact text that both languages write |
+| `write-cases.json` | 53 | Text to blocks, and the exact text that both languages write |
 | `reuse-cases.json` | 13 | Two texts, and which nodes and keys of the first stay |
 
 ## Budgets

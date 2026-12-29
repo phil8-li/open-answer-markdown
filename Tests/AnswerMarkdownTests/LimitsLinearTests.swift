@@ -125,6 +125,42 @@ final class LimitsLinearOracleTests: XCTestCase {
       closer: "tail\n\nbody",
       hasFormula: false
     ),
+    AdversarialCase(
+      id: "12-unclosed-bold-italic-repeated-escaped-star",
+      make: { "***" + repeatToLength("a\\* ", $0) },
+      closer: "*** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "13-formula-line-after-paragraph",
+      make: { "intro\n$$" + repeatToLength("a ", $0) },
+      closer: "$$\nend",
+      hasFormula: true
+    ),
+    AdversarialCase(
+      id: "14-long-bare-address",
+      make: { "https://a.b/" + repeatToLength("c", $0) },
+      closer: ". end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "15-bare-address-repeated-dollar",
+      make: { "https://a.b/" + repeatToLength("$", $0) },
+      closer: " end",
+      hasFormula: true
+    ),
+    AdversarialCase(
+      id: "16-unclosed-bracket-repeated-address",
+      make: { "[" + repeatToLength("https://a.b ", $0) },
+      closer: "](https://example.com) end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "17-lone-star-repeated-address",
+      make: { "2*3 " + repeatToLength("https://a.b ", $0) },
+      closer: "x* end",
+      hasFormula: false
+    ),
   ]
 
   // MARK: - Standalone UTF-16 exact AST comparators
@@ -266,7 +302,7 @@ final class LimitsLinearOracleTests: XCTestCase {
     }
   }
 
-  // MARK: - Tests for all 11 adversarial input families
+  // MARK: - Tests for the adversarial input families
 
   func test01RepeatedBracketA() throws {
     try verifyAdversarialLinear(Self.adversarialCases[0])
@@ -308,6 +344,30 @@ final class LimitsLinearOracleTests: XCTestCase {
 
   func test10BareHashNewlineThenText() throws {
     try verifyAdversarialLinear(Self.adversarialCases[12])
+  }
+
+  func test12UnclosedBoldItalic() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[17])
+  }
+
+  func test13FormulaLineAfterParagraph() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[18])
+  }
+
+  func test14LongBareAddress() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[19])
+  }
+
+  func test15BareAddressRepeatedDollar() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[20])
+  }
+
+  func test16UnclosedBracketRepeatedAddress() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[21])
+  }
+
+  func test17LoneStarRepeatedAddress() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[22])
   }
 
   func test11TrailingSpacesOnOpenLines() throws {

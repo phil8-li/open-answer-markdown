@@ -159,6 +159,7 @@ type Inline = {
         plain: Text;
         count: number;
         source: Text;
+        streaming: boolean | undefined;
     };
     /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
     closer?: string;
@@ -170,6 +171,9 @@ type Inline = {
         text: Text;
         streaming: boolean;
         lead?: Lead;
+        quiet: boolean;
+        /** It ends in a bare address, which goes on until another character ends it. */
+        address: boolean;
     };
 };
 /** A long rest without a complete span, in a short form that later text reads in the same way. */

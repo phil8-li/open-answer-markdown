@@ -56,6 +56,17 @@ export declare const isBoldLine: (line: string, star?: number) => boolean;
 export declare function formulaCloser(text: string, at: number): string | undefined;
 /** A line that is only `$$x$$`. */
 export declare const isFormulaLine: (line: string) => boolean;
+/** Units that a bare address can have after its host starts. */
+export declare const isAddressUnit: (text: string) => boolean;
+/**
+ * The bare address at `at`: `stop` is where its characters end, and `end` is before the marks that close a sentence or a bracket.
+ * A complete formula ends it. Without `final`, `isOpen` says that later text can change it.
+ */
+export declare function addressAt(text: string, at: number, final: boolean, formulas: boolean): {
+    end: number;
+    stop: number;
+    isOpen: boolean;
+} | undefined;
 /** A line without the CR of its CRLF. */
 export declare const withoutCR: (line: string) => string;
 export {};

@@ -164,6 +164,14 @@ extension UnsafeBufferPointer where Element == UInt16 {
   }
 }
 
+/// A unit that a bare address can have after its host starts.
+func isAddressUnit(_ unit: UInt16) -> Bool {
+  switch unit {
+  case 33, 35...41, 43...59, 61, 63...90, 95, 97...122, 126: return true
+  default: return false
+  }
+}
+
 /// A unit that can start or end a span, or that can change what an earlier one means.
 private func isInlineUnit(_ unit: UInt16) -> Bool {
   switch unit {
@@ -231,7 +239,7 @@ struct InlineReader {
   let math: Bool
   var extended = true
 
-  enum Kind { case code, link, style, math }
+  enum Kind { case code, link, style, math, address }
 
   struct Span {
     var start: Int
@@ -245,14 +253,17 @@ struct InlineReader {
     var close = -1
   }
 
-  /// What one or two stars at the end of the text are after `***text`.
-  enum PartialClose {
-    /// The start of the closer, so the text has its style now.
-    case shown
-    /// The start of the closer, so nothing is decided.
-    case open
-    /// All stars that there are.
-    case final
+  /// What follows the text of a scan. One or two stars at the end of `***text` can be the start of the closer, and a bare address
+  /// at the end can go on.
+  enum Ending {
+    /// More text can arrive. The start of a closer already gives the text its style.
+    case arriving
+    /// The same, but the scan says what no text can change, so nothing is decided there.
+    case undecided
+    /// The text is complete.
+    case complete
+    /// An open formula: no star follows. `$$` can belong to an address, and a backslash ends one.
+    case dollars, backslash
   }
 
   /// Why an opener did not start a span.
@@ -263,6 +274,8 @@ struct InlineReader {
     case open
     /// The same, for a formula.
     case openMath
+    /// Later text can still make a bare address longer, or end it at a formula.
+    case openAddress
     /// It is literal text for ever.
     case dead
     /// It is literal text for the scan, but the healing of an open tail still sees it.
@@ -292,14 +305,14 @@ struct InlineReader {
 
   // Only ambiguous inputs need a second pass. A wider span cannot swallow
   // a complete link that the default grammar already recognized.
-  private func existingLinks(_ lo: Int, _ hi: Int, _ partial: PartialClose) -> [Int] {
+  private func existingLinks(_ lo: Int, _ hi: Int, _ ending: Ending) -> [Int] {
     guard extended else { return [] }
     let first = units.find(91, lo, hi)
     guard first < hi, units.find(91, first + 1, hi) < hi, units.find(93, first, hi) < hi else { return [] }
     var links: [Int] = []
     // It has the three stars too, so both scans end this style at the same place.
     InlineReader(units: units, math: math, extended: false).scan(
-      lo, hi, partial: partial == .open ? .shown : partial, triples: true, failed: { _, _ in false },
+      lo, hi, ending: ending == .undecided ? .arriving : ending, triples: true, failed: { _, _ in false },
       span: { s in
         if s.kind == .link { links.append(s.start) }
       })
@@ -311,13 +324,19 @@ struct InlineReader {
     units.hasPrefix("***", at: at, hi) && (at + 3 == hi || (units[at + 3] != 42 && !isJSTrimWhitespace(units[at + 3])))
   }
 
+  /// `quiet`: an open mark at the end gives the text after it a style, so an address there stays text.
+  /// `address`: a bare address touches the end.
+  @discardableResult
   private func scan(
-    _ lo: Int, _ hi: Int, partial: PartialClose = .shown, triples: Bool = false, failed: (Int, Failure) -> Bool, span: (Span) -> Void
-  ) {
-    let keep = existingLinks(lo, hi, partial)
+    _ lo: Int, _ hi: Int, ending: Ending = .arriving, triples: Bool = false, failed: (Int, Failure) -> Bool, span: (Span) -> Void
+  ) -> (quiet: Bool, address: Bool) {
+    let keep = existingLinks(lo, hi, ending)
     var last = lo
+    var quiet = false
+    var address = false
     func emit(_ found: Span) {
       last = found.end
+      quiet = false
       span(found)
     }
     var next = 0
@@ -343,12 +362,25 @@ struct InlineReader {
       let start = i
       let unit = units[i]
       i += 1
-      guard unit == 42 || unit == 91 || unit == 96 || (math && (unit == 36 || unit == 92)) else { continue }
-      if unit != 92 && units.isEscaped(start, from: lo) { continue }
+      let isH = extended && unit | 32 == 104
+      guard unit == 42 || unit == 91 || unit == 96 || isH || (math && (unit == 36 || unit == 92)) else { continue }
+      if unit != 92 && !isH && units.isEscaped(start, from: lo) { continue }
       while next < keep.count && keep[next] <= start { next += 1 }
       let limit = next < keep.count ? keep[next] : hi
       var failure = Failure.dead
+      var stars = 0
       switch unit {
+      case 72, 104:
+        guard !quiet, let found = units.address(start, from: lo, hi, isComplete: ending == .complete || ending == .backslash, math: math)
+        else { continue }
+        address = found.stop == hi
+        if !found.isOpen {
+          i = found.end
+          emit(Span(start: start, end: i, kind: .address))
+          continue
+        }
+        i = found.stop
+        failure = .openAddress
       case 96:
         let close = units.findOpen(96, i, hi, from: lo)
         if close < hi && close > limit { break }
@@ -373,12 +405,13 @@ struct InlineReader {
           let body = start + 3
           let link = extended && body < hi && units[body] == 91 ? linkEnd(body) : -1
           let from = link >= 0 && link < hi ? link + 1 : body
-          if from > body && units.find(42, body, from) < from && failed(start, .differentClose) { return }
+          if from > body && units.find(42, body, from) < from && failed(start, .differentClose) { return (quiet, address) }
           let close = units.findOpen(42, from, hi, from: lo)
           let isWhole = units.hasPrefix("***", at: close, hi)
-          let isPart = !isWhole && partial != .final && close < hi && units.trimmedStars(close, hi) == hi
-          if close == hi || (isPart && partial == .open) {
+          let isPart = !isWhole && (ending == .arriving || ending == .undecided) && close < hi && units.trimmedStars(close, hi) == hi
+          if close == hi || (isPart && ending == .undecided) {
             failure = .open
+            stars = 3
             break
           }
           if isWhole || isPart {
@@ -390,9 +423,10 @@ struct InlineReader {
           // The first of the three stars is text.
         }
         let body = i < hi && units[i] == 42 ? i + 1 : i
+        stars = body - start
         let link = extended && body < hi && units[body] == 91 ? linkEnd(body) : -1
         let from = link >= 0 && link < hi ? link + 1 : body
-        if from > body && units.find(42, body, from) < from && failed(start, .differentClose) { return }
+        if from > body && units.find(42, body, from) < from && failed(start, .differentClose) { return (quiet, address) }
         if i == hi {
           failure = .open
         } else if units[i] == 42 {
@@ -421,7 +455,7 @@ struct InlineReader {
         }
       case 36:
         guard i < hi, units[i] == 36 else { continue }
-        let close = noDollars ? hi : findDollars(i + 1, hi, from: lo)
+        let close = noDollars ? hi : units.findDollars(i + 1, hi, from: lo)
         noDollars = close == hi
         if close < hi && close > limit { break }
         if close > i + 1 && close < hi {
@@ -433,7 +467,7 @@ struct InlineReader {
       default:
         // The scan consumes a backslash with the unit after it, so this one is never escaped.
         guard i < hi else { continue }
-        i += 1
+        if units[i] | 32 != 104 { i += 1 }
         guard units[start + 1] == 40 || units[start + 1] == 91 else { continue }
         let isInline = units[start + 1] == 40
         let close = (isInline ? noParen : noBracket) ? hi : findBackslash(isInline ? 41 : 93, i, hi)
@@ -446,17 +480,13 @@ struct InlineReader {
         }
         failure = close == hi ? .openMath : .dead
       }
-      if failed(start, failure) { return }
+      if failure == .open && ending != .complete && !quiet {
+        quiet = unit != 42 || (stars > 1 ? start + stars == hi || !isJSTrimWhitespace(units[start + stars])
+          : start == last || !isHealWord(before: start, from: lo))
+      }
+      if failed(start, failure) { return (quiet, address) }
     }
-  }
-
-  private func findDollars(_ start: Int, _ hi: Int, from lo: Int) -> Int {
-    var i = units.findOpen(36, start, hi, from: lo)
-    while i < hi {
-      if i + 1 < hi && units[i + 1] == 36 { return i }
-      i = units.findOpen(36, i + 1, hi, from: lo)
-    }
-    return hi
+    return (quiet, address)
   }
 
   /// An unescaped backslash with `unit` after it. `start` follows an opener, so it is not escaped.
@@ -473,6 +503,7 @@ struct InlineReader {
     for i in lo..<hi {
       let unit = units[i]
       if unit == 42 || unit == 91 || unit == 96 || (math && (unit == 36 || unit == 92)) { return true }
+      if unit == 58 && extended && units.hasPrefix("://", at: i, hi) { return true }
     }
     return false
   }
@@ -494,8 +525,10 @@ struct InlineReader {
   enum End {
     /// It can change any of them.
     case closed
-    /// Ordinary text only makes the last run longer.
-    case text
+    /// Ordinary text only makes the last run longer. `quiet`: also a bare address does.
+    case text(quiet: Bool)
+    /// The last run ends in a bare address, which goes on until another unit ends it.
+    case address
     /// The last run is an open formula. Only its closer, or one of an opener before it, does more than make it longer.
     case formula(closer: UInt16, watch: Openers)
     /// A destination that is still arriving hides it.
@@ -531,6 +564,13 @@ struct InlineReader {
     var starts: [Int] = []
     /// Whether `scan` matched at least one complete span.
     var hasSpan = false
+    /// It has a short form when it is long.
+    var canBeShort: Bool {
+      switch end {
+      case .hidden, .address: return false
+      default: return !hasSpan
+      }
+    }
   }
 
   /// `continues`: runs exist before this range, so an empty result is valid.
@@ -544,17 +584,17 @@ struct InlineReader {
     var out = Output(last: lo, recordStarts: recordStarts)
     var end = End.closed
     if !streaming {
-      scan(lo, hi, partial: .final, failed: { _, _ in false }, span: { add($0, to: &out) })
+      scan(lo, hi, ending: .complete, failed: { _, _ in false }, span: { add($0, to: &out) })
       if out.last < hi {
         if recordStarts { out.starts.append(out.last) }
         out.runs.append(AnswerRun(text: units.string(out.last, hi)))
-        end = .text
+        end = .text(quiet: false)
       }
     } else {
       var watch: Openers = []
       let visible = beforePendingDestination(lo, hi)
       let body = beforeOpenFormula(lo, visible, watch: &watch)
-      if body > lo { end = heal(lo, body, isEnd: body == visible, into: &out) }
+      if body > lo { end = heal(lo, body, ending: body == visible ? .arriving : units[body] == 36 ? .dollars : .backslash, into: &out) }
       if body < visible {
         if out.runs.isEmpty { out.opensWithMath = true }
         if recordStarts { out.starts.append(body) }
@@ -597,7 +637,7 @@ struct InlineReader {
     var body = hi
     if math {
       var open: Openers = []
-      scan(lo, hi, partial: checkpoint ? .open : .shown, failed: { at, why in
+      scan(lo, hi, ending: checkpoint ? .undecided : .arriving, failed: { at, why in
         // Keep the last style the default scan can close earlier as context for later links.
         if checkpoint && why == .differentClose { body = at }
         if why == .openMath { body = min(body, at) }
@@ -648,10 +688,13 @@ struct InlineReader {
     case .code: return AnswerRun(text: units.string(span.start + 1, span.end - 1), code: true)
     case .style:
       let lo = span.start + span.width
-      let body = span.bracket < 0 ? AnswerRun(text: units.string(lo, span.close))
-        : run(Span(start: lo, end: span.close, kind: .link, bracket: span.bracket))
-      return styled(body, span.width)
+      if span.bracket >= 0 { return styled(run(Span(start: lo, end: span.close, kind: .link, bracket: span.bracket)), span.width) }
+      let isAddress = extended && units.address(lo, from: lo, span.close, isComplete: true, math: math)?.end == span.close
+      return styled(isAddress ? run(Span(start: lo, end: span.close, kind: .address)) : AnswerRun(text: units.string(lo, span.close)), span.width)
     case .math: return AnswerRun(text: units.string(span.start, span.end))
+    case .address:
+      let text = units.string(span.start, span.end)
+      return AnswerRun(text: text, link: true, href: text)
     case .link:
       let label = units.string(span.start + 1, span.bracket)
       let target = span.bracket + 2..<span.end - 1
@@ -664,9 +707,10 @@ struct InlineReader {
   }
 
   /// Runs of a text that is still arriving: an opener without its closer already has its style.
-  private func heal(_ lo: Int, _ hi: Int, isEnd: Bool, into out: inout Output) -> End {
+  private func heal(_ lo: Int, _ hi: Int, ending: Ending, into out: inout Output) -> End {
+    let isEnd = ending == .arriving
     var final: Span?
-    scan(lo, hi, partial: isEnd ? .shown : .final, failed: { _, _ in false }, span: { span in
+    let state = scan(lo, hi, ending: ending, failed: { _, _ in false }, span: { span in
       add(span, to: &out)
       final = span
     })
@@ -698,7 +742,7 @@ struct InlineReader {
     guard let opener = healOpener(last, hi) else {
       if out.recordStarts { out.starts.append(last) }
       out.runs.append(AnswerRun(text: pendingLabel(last, hi)))
-      return labelStaysOpen(last, hi) ? .text : .closed
+      return !labelStaysOpen(last, hi) ? .closed : isEnd && state.address ? .address : .text(quiet: state.quiet)
     }
     if opener.at > last {
       if out.recordStarts { out.starts.append(last) }
@@ -709,13 +753,13 @@ struct InlineReader {
     if opener.width == 0 {
       if start == hi { return .closed }
       out.runs.append(AnswerRun(text: units.string(start, hi), code: true))
-      return .text
+      return .text(quiet: state.quiet)
     }
     var stop = hi
     while opener.width > 1 && stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
     if units.trimmed(start, stop).isEmpty { return .closed }
     out.runs.append(styled(AnswerRun(text: pendingLabel(start, stop)), opener.width))
-    return labelStaysOpen(start, stop) ? .text : .closed
+    return !labelStaysOpen(start, stop) ? .closed : isEnd && state.address ? .address : .text(quiet: state.quiet)
   }
 
   /// The first mark that later text can close, with its number of stars, or 0 for code.
@@ -864,10 +908,11 @@ struct InlineReader {
         bracket = min(bracket, pending.start)
       }
     }
+    bracket = min(bracket, units.beforeAddress(lo, end))
     var blocker = bracket
     var stopped = false
     var passed: Openers = []
-    scan(lo, hi, partial: .open, failed: { at, why in
+    scan(lo, hi, ending: .undecided, failed: { at, why in
       if stopped || at > bracket { return true }
       if why == .differentClose { return false }
       if why != .dead && at < blocker { blocker = at }
@@ -875,7 +920,7 @@ struct InlineReader {
         passed.insert(Openers(units[at]))
         return false
       }
-      return why == .open || why == .openMath
+      return why == .open || why == .openMath || why == .openAddress
     }, span: { span in
       if stopped { return }
       // The last star of `**bold*` ends a span now, and with one more star it does not.
@@ -978,8 +1023,11 @@ struct InlineReader {
   func shorten(_ lo: Int, _ hi: Int) -> (low: Int, high: Int, run: Int)? {
     if hasLinkPair(lo, hi) { return nil }
     var openers: [Int: Int] = [:]
+    // Only a cut inside one run of a single mark keeps an open address.
+    var needsRun = false
     var hasAnySpan = false
     scan(lo, hi, failed: { at, why in
+      if why == .openAddress { needsRun = true }
       if why == .open || why == .openMath {
         let key: Int
         if why == .openMath {
@@ -998,7 +1046,7 @@ struct InlineReader {
     if let heal = healOpener(lo, hi) { keep.append(heal.at) }
     keep.sort()
     let pending = pendingLink(lo, hi)?.start
-    var end = hi - 4
+    var end = min(hi - 4, units.beforeAddress(lo, hi) - 2)
     for key in 0...2 {
       if let at = openers[key] { end = min(end, at) }
     }
@@ -1031,6 +1079,7 @@ struct InlineReader {
       }
     }
     if high <= low {
+      if needsRun { return nil }
       low = findSeam(lo, hi, start: lowStart, step: 1, low: lo + 1, high: plainEnd, test: isPlainSeam)
       if low < 0 || low - lo > 64 { return nil }
       var limit = plainEnd
@@ -1389,15 +1438,13 @@ struct OpenText: Sendable {
       work.read += hi
       guard let cut = reader.shorten(0, hi) else { return nil }
       let fullRead = reader.runs(0, hi, streaming: true, continues: false, recordStarts: true)
-      if case .hidden = fullRead.end { return nil }
-      guard !fullRead.hasSpan else { return nil }
+      guard fullRead.canBeShort else { return nil }
       let nextUnits = Array(units[0..<cut.low]) + Array(units[cut.high..<hi])
       work.copied += nextUnits.count
       let read = nextUnits.withUnsafeBufferPointer { buf in
         InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
       }
-      if case .hidden = read.end { return nil }
-      guard !read.hasSpan, fullRead.runs.count == read.runs.count, fullRead.opensWithText == read.opensWithText,
+      guard read.canBeShort, fullRead.runs.count == read.runs.count, fullRead.opensWithText == read.opensWithText,
         let at = read.starts.firstIndex(of: cut.run), fullRead.starts.firstIndex(of: cut.run) == at
       else { return nil }
       guard sameRunList(Array(fullRead.runs[0..<at]), Array(read.runs[0..<at])) else { return nil }
@@ -1457,8 +1504,7 @@ struct OpenText: Sendable {
     let read = short.units.withUnsafeBufferPointer { buf in
       InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
     }
-    if read.hasSpan { return nil }
-    if case .hidden = read.end { return nil }
+    if !read.canBeShort { return nil }
     guard read.opensWithText == short.opensWithText, let at = read.starts.firstIndex(of: short.run) else { return nil }
     let shift = base.text.units > 0 && !read.opensWithText ? 1 : 0
     let change: RunsChange
@@ -1498,9 +1544,7 @@ struct OpenText: Sendable {
           let keptRead = kept.withUnsafeBufferPointer { buf in
             InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
           }
-          let isHidden: Bool
-          if case .hidden = keptRead.end { isHidden = true } else { isHidden = false }
-          if !isHidden && !keptRead.hasSpan && keptRead.runs.count == read.runs.count && keptRead.opensWithText == short.opensWithText,
+          if keptRead.canBeShort && keptRead.runs.count == read.runs.count && keptRead.opensWithText == short.opensWithText,
             let keptAt = keptRead.starts.firstIndex(of: short.run), keptAt == at
           {
             if let style = short.runStyle {
@@ -1552,6 +1596,8 @@ struct OpenText: Sendable {
     case .formula(let closer, let watch):
       if units[hi - 1] == (closer == 36 ? 36 : 92) { return nil }
       kind = .formula(closer: closer, watch: watch.union(point.openers))
+    case .address:
+      if units[hi - 1] == 36 { return nil }
     case .text:
       if isInlineUnit(units[hi - 1]) && !(units[hi - 1] == 91 && units[hi - 2] == 91) { return nil }
     case .hidden: break
@@ -1590,9 +1636,14 @@ struct OpenText: Sendable {
     }
     for i in open.end..<max(open.end, hi) {
       let unit = units[i]
+      if case .address = open.kind {
+        if !isAddressUnit(unit) || unit == 36 { return false }
+        continue
+      }
+      if case .text(quiet: false) = open.kind, units.startsAddress(before: i) { return false }
       if !isInlineUnit(unit) { continue }
       switch open.kind {
-      case .closed, .hidden: return false
+      case .closed, .hidden, .address: return false
       case .text:
         if unit != 91 || i == 0 || units[i - 1] != 91 { return false }
       case .formula(let closer, let watch):
@@ -2167,7 +2218,8 @@ struct BlockReader {
     if afterPipe && (lo..<hi).allSatisfy({ isSeparatorUnit(units[$0]) }) { return true }
     switch units[lo] {
     case 35: return hi - lo <= 3 && (lo..<hi).allSatisfy { units[$0] == 35 }
-    case 36: return hi - lo == 1 || document && units.mayBeFormula(lo, hi)
+    // A longer line is text for now. `readProse` looks again when the line is complete.
+    case 36: return hi - lo == 1 || document && hi - lo < OpenLine.short && units.mayBeFormula(lo, hi)
     case 92: return units.equals("\\", lo, hi) || units.equals("\\[", lo, hi)
     case 96, 126: return hi - lo <= 2 && units[hi - 1] == units[lo]
     case 45, 42, 95: return (lo..<hi).allSatisfy { units[$0] == units[lo] || units[$0] == 32 }
@@ -2730,12 +2782,91 @@ extension UnsafeBufferPointer where Element == UInt16 {
     return i - lo >= 3 && find(self[lo], i, hi) == hi ? i - lo : nil
   }
 
+  /// The first unescaped `$$` from `start` on, or `hi`.
+  func findDollars(_ start: Int, _ hi: Int, from lo: Int) -> Int {
+    var i = findOpen(36, start, hi, from: lo)
+    while i < hi {
+      if i + 1 < hi && self[i + 1] == 36 { return i }
+      i = findOpen(36, i + 1, hi, from: lo)
+    }
+    return hi
+  }
+
+  /// The first unit after `http://` or `https://` at `start`, when it can start a host.
+  private func afterScheme(_ start: Int, _ hi: Int) -> Int? {
+    var i = start
+    for unit in "http".utf8 {
+      guard i < hi, self[i] | 32 == UInt16(unit) else { return nil }
+      i += 1
+    }
+    if i < hi && self[i] | 32 == 115 { i += 1 }
+    return hasPrefix("://", at: i, hi) && i + 3 < hi && isWordByte(self[i + 3]) ? i + 3 : nil
+  }
+
+  /// The bare address at `start`: `stop` is where its units end, and `end` is before the marks that close a sentence or a bracket.
+  /// A complete formula ends it. `isOpen`: later text can change it.
+  func address(_ start: Int, from lo: Int, _ hi: Int, isComplete: Bool, math: Bool) -> (end: Int, stop: Int, isOpen: Bool)? {
+    guard let host = afterScheme(start, hi) else { return nil }
+    if start > lo {
+      let before = self[start - 1]
+      if isWordByte(before) || before == 95 || (before == 40 && start - 1 > lo && self[start - 2] == 93) { return nil }
+    }
+    var stop = host
+    while stop < hi && isAddressUnit(self[stop]) { stop += 1 }
+    var isOpen = !isComplete && stop == hi
+    var i = math ? host : stop
+    while i + 1 < stop {
+      if self[i] == 36 && self[i + 1] == 36 {
+        let close = findDollars(i + 2, hi, from: lo)
+        let isMissing = close == hi
+        if isMissing ? !isComplete : close != i + 2 {
+          stop = i
+          isOpen = isMissing
+          break
+        }
+      }
+      i += 1
+    }
+    var extra = 0
+    for i in host..<stop { extra += self[i] == 41 ? 1 : self[i] == 40 ? -1 : 0 }
+    var end = stop
+    while true {
+      switch self[end - 1] {
+      case 33, 44, 46, 58, 59, 63: end -= 1
+      case 41 where extra > 0:
+        extra -= 1
+        end -= 1
+      default: return (end, stop, isOpen)
+      }
+    }
+  }
+
+  /// Unit `at` is the first one of the host of a bare address.
+  fileprivate func startsAddress(before at: Int) -> Bool {
+    guard at >= 7, self[at - 1] == 47, isWordByte(self[at]) else { return false }
+    return afterScheme(at - 7, at + 1) == at || (at >= 8 && afterScheme(at - 8, at + 1) == at)
+  }
+
+  /// The end of the text without a scheme that is still arriving there.
+  func beforeAddress(_ lo: Int, _ hi: Int) -> Int {
+    for start in Swift.max(lo, hi - 8)..<hi where self[start] | 32 == 104 {
+      let count = hi - start
+      let isSecure = count > 4 && self[start + 4] | 32 == 115
+      let scheme: StaticString = isSecure ? "https://" : "http://"
+      let isStart = count <= scheme.utf8CodeUnitCount && (0..<count).allSatisfy { at in
+        let unit = UInt16(scheme.utf8Start[at])
+        return self[start + at] == unit || (unit >= 97 && self[start + at] | 32 == unit)
+      }
+      if isStart { return start }
+    }
+    return hi
+  }
+
   /// The end of the first formula in a line that starts with `$$`. Nil: the line starts in another way, or the formula is open.
   private func formulaEnd(_ lo: Int, _ hi: Int) -> Int? {
     guard hasPrefix("$$", at: lo, hi) else { return nil }
-    var i = findOpen(36, lo + 2, hi, from: lo)
-    while i + 1 < hi && self[i + 1] != 36 { i = findOpen(36, i + 1, hi, from: lo) }
-    return i + 1 < hi ? i + 2 : nil
+    let close = findDollars(lo + 2, hi, from: lo)
+    return close < hi ? close + 2 : nil
   }
 
   /// A trimmed line that is only `$$x$$`.

@@ -46,8 +46,7 @@ final class SyntaxExtendedTests: XCTestCase {
   ]
 
   private func activeGroups() -> [String] {
-    // The rules that exist so far.
-    ["bold-italic", "display-math", "tilde-fence", "empty-list-item"]
+    Self.allGroups
   }
 
   private func loadCases() throws -> [[String: Any]] {

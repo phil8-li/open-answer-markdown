@@ -3,8 +3,8 @@ import type { AnswerFenceParser, AnswerMarkdownOptions } from "./answer-markdown
 import type { AnswerItemMark } from "./answer-document-types.ts"
 import type { AnswerBlock, AnswerRun, AnswerOption, AnswerInsight, AnswerToolRun } from "./types.ts"
 import {
-  BREAK, MAX_KIND_DEPTH, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isBoldLine, isBuiltIn, isFormulaLine, isRecord, nextDelimiter,
-  sameTree, splitsSurrogatePair,
+  BREAK, MAX_KIND_DEPTH, addressAt, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isAddressUnit,
+  isBoldLine, isBuiltIn, isFormulaLine, isRecord, nextDelimiter, sameTree, splitsSurrogatePair,
 } from "./answer-shape.ts"
 import { validateAnswerBlocks } from "./schema.ts"
 import { parseAnswerChart } from "./answer-chart.ts"
@@ -127,23 +127,31 @@ type Decisions = {
   guard?: Set<string>
   /** Openers that failed for ever, but that the healing of an open tail still reads: [from, to). */
   healed: Span[]
+  /** The end of the text is healed, so an open mark has its style now. */
+  heals: boolean
 }
-type InlineScan = { last: number; italicAt: number; formulaAt: number }
+type InlineScan = { last: number; italicAt: number; formulaAt: number
+  /** An open mark at the end gives the text after it a style, so an address there stays text. */
+  quiet: boolean
+  /** A bare address touches the end of the text. */
+  address: boolean }
 
 function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
   protectedSpans?: Span[]; stopAtFormula?: boolean; decided?: Decisions; links?: number[]
   /** Gets the first opener of each kind that later text can still complete. */
   openers?: Map<string, number>
-  /** Nothing can follow the last star. */
+  /** The text is complete. */
   final?: boolean
+  /** First character of an open formula that follows the text: `$` or a backslash. No star follows, and a backslash ends an address. */
+  next?: string
 } = {}): InlineScan {
-  const { protectedSpans, stopAtFormula, decided, links, openers, final } = options
+  const { protectedSpans, stopAtFormula, decided, links, openers, final, next: formulaAfter } = options
   let last = 0
   let next = 0
   // Preserve complete links when a wider span competes for the same text.
   const keep: number[] = []
   if (g.extended && text.includes("](") && text.indexOf("[") !== text.lastIndexOf("[")) {
-    scanInline(text, { ...g, extended: false }, undefined, { links: keep, final })
+    scanInline(text, { ...g, extended: false }, undefined, { links: keep, final, next: formulaAfter })
   }
   let italicAt = -1
   let bracket = -1
@@ -163,21 +171,33 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
     const close = pairs?.get(bracket + 1) ?? paren
     return close === bracket + 2 && close < text.length ? -1 : close
   }
+  let quiet = false
+  let address = false
   let healFrom = -1
   let differentClose = text.length
   const missing = new Set<string>()
   for (let i = 0; i < text.length; i++) {
     const ch = text.charCodeAt(i)
-    if (ch !== 96 && ch !== 91 && ch !== 42 && !(g.document && (ch === 36 || ch === 92))) continue
+    const isH = g.extended && (ch | 32) === 104
+    if (ch !== 96 && ch !== 91 && ch !== 42 && !(g.document && (ch === 36 || ch === 92)) && !isH) continue
     // The scan takes a backslash with the unit after it, so this one is never escaped itself.
-    if (ch !== 92 && escapedDelimiter(text, i)) continue
+    if (ch !== 92 && !isH && escapedDelimiter(text, i)) continue
     let end = -1
     let width = 1
     let link = -1
     let open = false
     let heals = false
     let formula = false
-    if (ch === 96) {
+    let skip = 0
+    if (isH) {
+      const found = quiet ? undefined : addressAt(text, i, !!final || formulaAfter === "\\", g.document)
+      if (!found) continue
+      address = found.stop === text.length
+      open = found.isOpen
+      skip = found.stop - i - 1
+      end = found.end
+      width = 0
+    } else if (ch === 96) {
       end = nextDelimiter(text, "`", i + 1)
       open = end < 0
       heals = end === i + 1
@@ -203,7 +223,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
         } else {
           // One or two stars at the end are the start of the closer. Elsewhere, the first of the three is text.
           const isPart = end >= 0 && !text.startsWith("***", end)
-          if (isPart && (final || !/^\*\*?$/.test(text.slice(end)))) continue
+          if (isPart && (final || formulaAfter || !/^\*\*?$/.test(text.slice(end)))) continue
           open = end < 0 || (isPart && !!decided)
         }
         break
@@ -213,7 +233,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
       if (!closer) {
         if (i + 1 === text.length) open = true
         if (!open) {
-          if (ch === 92) i++
+          if (ch === 92 && (text.charCodeAt(i + 1) | 32) !== 104) i++
           continue
         }
       } else {
@@ -222,7 +242,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
         if (!missing.has(closer)) end = nextDelimiter(text, closer, i + 2)
         if (end < 0) {
           missing.add(closer)
-          if (stopAtFormula) return { last, italicAt, formulaAt: i }
+          if (stopAtFormula) return { last, italicAt, formulaAt: i, quiet, address }
           open = true
         } else if (end === i + 2) end = -1
       }
@@ -235,7 +255,10 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
         const kind = formula ? text.slice(i, i + 2) : text[i]
         if (!openers.has(kind)) openers.set(kind, i)
       }
-      const skip = ch === 92 || (decided && open) ? width - 1 : 0
+      if (ch === 92 || (decided && open && !isH)) skip = width - 1
+      if (open && (decided ? decided.heals : !final)) {
+        quiet ||= ch === 96 || ch === 91 || (ch === 42 && (width > 1 ? !isHealSpace(text[i + width]) : i === last || !isHealWord(text, i)))
+      }
       if (decided) {
         if (open) {
           // Rewind on a possible closer.
@@ -256,7 +279,8 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
     if (protectedSpans && (ch === 96 || formula)) protectedSpans.push({ start: i, end: end + width })
     if (runs) {
       if (i > last) runs.push({ text: text.slice(last, i) })
-      if (ch === 91 || link === end - 1) {
+      if (isH) runs.push(linkRun(text.slice(i, end), text.slice(i, end)))
+      else if (ch === 91 || link === end - 1) {
         const start = ch === 91 ? i : i + width
         const run = linkRun(text.slice(start + 1, bracket), text.slice(bracket + 2, ch === 91 ? end : link))
         runs.push(ch === 42 ? styled(run, width) : run)
@@ -265,8 +289,9 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
         formulas.add(run)
         runs.push(run)
       } else {
-        const run: AnswerRun = { text: text.slice(i + width, end) }
-        runs.push(ch === 96 ? { ...run, code: true } : styled(run, width))
+        const body = text.slice(i + width, end)
+        runs.push(ch === 96 ? { text: body, code: true }
+          : styled(g.extended && addressAt(body, 0, true, g.document)?.end === body.length ? linkRun(body, body) : { text: body }, width))
       }
     }
     if (decided) {
@@ -276,6 +301,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
       decided.spans.push({ start: i, end: end + width })
     }
     italicAt = ch === 42 && width === 1 ? i : -1
+    quiet = false
     last = Math.min(end + width, text.length)
     i = last - 1
   }
@@ -283,7 +309,7 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
     decided.open = Math.min(decided.open, differentClose)
     if (healFrom >= 0) decided.healed.push({ start: healFrom, end: Infinity })
   }
-  return { last, italicAt, formulaAt: -1 }
+  return { last, italicAt, formulaAt: -1, quiet, address }
 }
 
 function beforePendingDestination(text: string, g: Grammar): string {
@@ -306,8 +332,8 @@ function pendingLabel(tail: string, g: Grammar, end?: InlineEnd): string {
   return tail.slice(0, pending.start) + tail.slice(pending.start + 1, pending.end)
 }
 
-const MARKER = /[`*\[]/
-const MATH_MARKER = /[`*\[$\\]/
+const MARKER = /[`*\[]|:\/\//
+const MATH_MARKER = /[`*\[$\\]|:\/\//
 
 /** What a read of an open text says beside its runs. */
 type InlineEnd = {
@@ -318,17 +344,17 @@ type InlineEnd = {
   hasSpan: boolean
   /** Length of the text before an open destination, which is not shown. */
   cut?: number
-}
-const newEnd = (): InlineEnd => ({ endsOpen: false, starts: [], hasSpan: false })
+} & Pick<InlineScan, "quiet" | "address">
+const newEnd = (): InlineEnd => ({ endsOpen: false, starts: [], hasSpan: false, quiet: false, address: false })
 
 function parseInlineRuns(source: string, streaming: boolean, g: Grammar, hasPrefix = false, end = newEnd()): AnswerRun[] {
   if (!(g.document ? MATH_MARKER : MARKER).test(source)) return [{ text: source }]
   const runs: AnswerRun[] = []
   if (!streaming) {
-    const { last } = scanInline(source, g, runs, { final: true })
+    const { last, address } = scanInline(source, g, runs, { final: true })
     if (last < source.length) {
       runs.push({ text: source.slice(last) })
-      end.endsOpen = true
+      end.endsOpen = !address
     }
     return runs.length || hasPrefix ? runs : [{ text: source }]
   }
@@ -338,7 +364,7 @@ function parseInlineRuns(source: string, streaming: boolean, g: Grammar, hasPref
   const text = formulaAt < 0 ? visible : visible.slice(0, formulaAt)
   end.endsOpen = text.length === source.length
   if (formulaAt < 0 && !end.endsOpen) end.cut = text.length
-  healInline(text, g, runs, formulaAt < 0, end)
+  healInline(text, g, runs, visible[text.length], end)
   if (formulaAt >= 0) {
     end.endsOpen = true
     end.starts[runs.length] = formulaAt
@@ -350,13 +376,15 @@ function parseInlineRuns(source: string, streaming: boolean, g: Grammar, hasPref
 }
 
 // At the end, `**bold*` can still become bold.
-function healInline(text: string, g: Grammar, runs: AnswerRun[], isEnd: boolean, end: InlineEnd) {
-  const { last, italicAt } = scanInline(text, g, runs, { final: !isEnd })
+function healInline(text: string, g: Grammar, runs: AnswerRun[], next: string | undefined, end: InlineEnd) {
+  const { last, italicAt, quiet, address } = scanInline(text, g, runs, { next })
   end.hasSpan = last > 0
+  end.quiet = quiet
+  end.address = !next && address
   if (last === text.length) {
     end.endsOpen = false
     const before = runs.at(-2)
-    if (!isEnd || !before || !isPlain(before) || !before.text.endsWith("*")) return
+    if (next || !before || !isPlain(before) || !before.text.endsWith("*")) return
     const span = runs.at(-1)!
     if (italicAt > 0 && !escapedDelimiter(text, italicAt - 1)) {
       delete span.italic
@@ -1173,12 +1201,14 @@ type Inline = {
   /** A destination hides all its text, not just its syntax. */
   hidden?: { runs: AnswerRun[]; guard: string[]; depth: number; slash: boolean }
   /** Before a provisional span: a possible closer reopens this suffix, never a previous block. */
-  back?: { guard: string[]; plain: Text; count: number; source: Text }
+  back?: { guard: string[]; plain: Text; count: number; source: Text; streaming: boolean | undefined }
   /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
   closer?: string
   short?: Short
   /** A long rest whose last run only gets longer while ordinary characters arrive. */
-  open?: { before: AnswerRun[]; last: AnswerRun; text: Text; streaming: boolean; lead?: Lead }
+  open?: { before: AnswerRun[]; last: AnswerRun; text: Text; streaming: boolean; lead?: Lead; quiet: boolean
+    /** It ends in a bare address, which goes on until another character ends it. */
+    address: boolean }
 }
 
 /** A long rest without a complete span, in a short form that later text reads in the same way. */
@@ -1220,8 +1250,13 @@ function shorten(text: string, starts: number[], g: Grammar): { context: string;
   const heal = healOpener(text, g)
   const keep = [...openers.values(), ...(heal ? [heal.at] : [])].sort((a, b) => a - b)
   const pending = pendingLink(text, g.extended)?.start ?? Infinity
-  let end = text.length - 4
-  for (const [kind, at] of openers) if (/^[$\\]/.test(kind)) end = Math.min(end, at)
+  let end = Math.min(text.length - 4, beforeAddress(text, g) - 2)
+  let needsRun = false
+  for (const [kind, at] of openers) {
+    // Only a cut inside one run of a single mark keeps an open address.
+    needsRun ||= /h/i.test(kind)
+    if (/^[$\\]/.test(kind)) end = Math.min(end, at)
+  }
   const near = keep.filter((at) => at + 3 < end)
   end = Math.min(end, ...keep.slice(near.length))
   const from = near.length ? near.at(-1)! + 2 : 1
@@ -1242,6 +1277,7 @@ function shorten(text: string, starts: number[], g: Grammar): { context: string;
     if (high <= low) end = start
   }
   if (high <= low) {
+    if (needsRun) return
     low = findSeam(text, from, end, 1, isPlainSeam)
     if (low < 0 || low > 64) return
     high = findSeam(text, pending < low ? end : Math.min(end, pending), low + 1, -1, isPlainSeam)
@@ -1251,6 +1287,12 @@ function shorten(text: string, starts: number[], g: Grammar): { context: string;
   const run = starts.filter((at) => at <= low).at(-1)
   if (run === undefined || (starts.find((at) => at > low) ?? high) < high) return
   return { context: text.slice(0, low), end: high, run }
+}
+
+/** The length of the text without a scheme that is still arriving at its end. */
+function beforeAddress(text: string, g: Grammar): number {
+  const at = g.extended ? text.search(/h(?:tt?|ttps?(?::\/{0,2})?)?$/i) : -1
+  return at < 0 ? text.length : at
 }
 
 const newInline = (): Inline => ({ runs: [], count: 0, plain: newText(), source: newText() })
@@ -1290,13 +1332,15 @@ function openBrackets(text: string, out: Span[], extended: boolean) {
 }
 
 // Keep the preceding scalar and trailing escapes.
-function decideInline(source: string, g: Grammar, runs: AnswerRun[], speculate: boolean):
+function decideInline(source: string, g: Grammar, runs: AnswerRun[], streaming: boolean | undefined):
   { count: number; last: number; end: number; guard?: Set<string>; closer?: string } {
-  if (!MATH_MARKER.test(source)) return { count: 0, last: 0, end: Math.max(0, source.length - 2) }
-  const decided: Decisions = { spans: [], open: source.length, healed: [], guard: speculate && source.length >= 64 ? new Set() : undefined }
+  const open = beforeAddress(source, g)
+  if (!MATH_MARKER.test(source)) return { count: 0, last: 0, end: Math.max(0, open - 2) }
+  const guard = streaming !== undefined && source.length >= 64 ? new Set<string>() : undefined
+  const decided: Decisions = { spans: [], open, healed: [], guard, heals: !!streaming }
   const protectedSpans: Span[] | undefined = g.extended && source.includes("[") ? [] : undefined
   scanInline(source, g, runs, { decided, protectedSpans })
-  const { spans, healed: blocked, guard } = decided
+  const { spans, healed: blocked } = decided
   if (!guard?.has("]") && source.includes("[")) openBrackets(source, blocked, g.extended)
   // A bracket inside code or math does not close a label for beforePendingDestination.
   if (protectedSpans?.length && !guard?.has("]")) {
@@ -1352,11 +1396,11 @@ const SHORT_REST = 64
 /** The runs of an open rest and where they start. `loose` is what the cut run shows after the final part of `lead`. */
 type Seen = { runs: AnswerRun[]; starts: number[]; lead?: Lead; loose?: string }
 
-/** Undefined when the rest has a complete span or an open destination. */
+/** Undefined when the rest has a complete span, an open destination or an open address. */
 function readOpen(source: string, g: Grammar): Seen | undefined {
   const end = newEnd()
   const runs = parseInlineRuns(source, true, g, false, end)
-  return end.hasSpan || end.cut !== undefined ? undefined : { runs, starts: end.starts }
+  return end.hasSpan || end.address || end.cut !== undefined ? undefined : { runs, starts: end.starts }
 }
 
 const sameKind = (a: AnswerRun, b: AnswerRun) => sameRunStyle(a, b) && isPlain(a) === isPlain(b)
@@ -1429,7 +1473,7 @@ const hasAny = (text: string, marks: string[]) => marks.some((mark) => text.incl
 // `again` counts reread units. `streaming` is undefined when provisional text follows.
 function growInline(state: Inline, add: string, streaming: boolean | undefined, update: Update): { inline: Inline; closed?: Lead; again: number } {
   const { g } = update
-  if (state.back && (streaming === undefined || hasAny(add, state.back.guard))) state = rewind(state, update)
+  if (state.back && (streaming !== state.back.streaming || hasAny(add, state.back.guard))) state = rewind(state, update)
   const { runs, count: size, short, open } = state
   const plain = settled(state.plain)
   let back = state.back && { ...state.back, source: grow(state.back.source, add, update) }
@@ -1456,13 +1500,18 @@ function growInline(state: Inline, add: string, streaming: boolean | undefined, 
     const marker = reuse.last.code
       ? (g.document ? /[`*\])\\$]/ : /[`*\])\\]/)
       : (g.document ? /[`*[\])\\$]/ : /[`*[\])]/)
-    if (state.closer && streaming ? !(before + add).includes(state.closer) : !marker.test(add) || (before === "[" && /^\[+$/.test(add))) {
+    const isMore = reuse.address ? isAddressUnit(add) && !(g.document && add.includes("$"))
+      : state.closer && streaming ? !(before + add).includes(state.closer)
+      : marker.test(add) ? before === "[" && /^\[+$/.test(add)
+      : reuse.quiet || !g.extended || !/\/[a-z\d]/i.test(before + add) ||
+        !/(?:^|\W)https?:\/\/[a-z\d]/i.test((state.source.head.slice(-10) + state.source.small).slice(-10) + add)
+    if (isMore) {
       return goOn(0, { open: { ...reuse, text: grow(settled(reuse.text), add, update, true) } })
     }
   }
   const source = textOf(state.source) + add
   const matched: AnswerRun[] = []
-  const { count, last, end, closer, guard } = decideInline(source, g, matched, streaming !== undefined)
+  const { count, last, end, closer, guard } = decideInline(source, g, matched, streaming)
   const rest = newText(source.slice(end))
   update.copied += source.length + source.length - last
   if (!count) {
@@ -1472,7 +1521,7 @@ function growInline(state: Inline, add: string, streaming: boolean | undefined, 
   }
   if (guard?.size) {
     if (back) for (const char of back.guard) guard.add(char)
-    back = { ...(back ?? { count: size, plain, source: newText(source) }), guard: [...guard] }
+    back = { ...(back ?? { count: size, plain, source: newText(source), streaming }), guard: [...guard] }
   }
   matched.length = count
   const closed = plain.length ? prependPlain(matched, plain, size) : undefined
@@ -1519,10 +1568,10 @@ function viewInline(state: Inline, extra: string, streaming: boolean, update: Up
     state.hidden = { runs: tail, guard, depth, slash: escapedDelimiter(source, source.length) }
   }
   const last = tail[tail.length - 1]
-  if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) ||
+  if (!extra && end.endsOpen && source.length >= 64 && (end.address ? !(update.g.document && source.endsWith("$")) : (state.closer && streaming) ||
       !/[`*[\])\\$]$/.test(source) || source.endsWith("[[") || (last.code && source.endsWith("[")))) {
     update.copied += last.text.length
-    state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
+    state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming, quiet: end.quiet, address: end.address,
       lead: tail.length > 1 && lead ? { ...lead, from: lead.length, added: "" } : undefined }
     leads.push(leadOf(size + tail.length - 1, state.open.text, ""))
   }

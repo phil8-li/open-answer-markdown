@@ -17,7 +17,7 @@ The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default out
 
 A list has one level. An item is one line: a second, indented line is a paragraph of its own. A list inside a list gives items with a larger `indent` in `marks`; [`answerListDepths`](API.md#content-readers) turns them into levels.
 
-**Not read:** raw HTML, images (`![a](b)` gives `!` and a link), reference links, automatic links, code by indentation, headings with an underline, hard line breaks, `_a_`, `__a__` and `~~a~~`. They stay as text.
+**Not read:** raw HTML, images (`![a](b)` gives `!` and a link), reference links, addresses without `http://` or `https://`, code by indentation, headings with an underline, hard line breaks, `_a_`, `__a__` and `~~a~~`. They stay as text.
 
 ## Text inside a block
 
@@ -59,6 +59,12 @@ These rules are on where the [link and table rules](#links-and-tables-in-documen
 - **A formula on one line,** only in documents. A line that is only `$$x$$` is the same block as the lines `$$`, `x` and `$$`: `code` with `lang: "math"`. It ends an open paragraph. Inside a sentence, an item, a quote, a cell or a heading, `$$x$$` stays a part of the text. If the line has a pipe and a separator line follows, it is the header of a table.
 - **Fences of tildes.** `~~~` works as three backticks do, for [code and for the data tags](#fences): three or more tildes, closed by a line that has only tildes, at least as many. One kind of fence does not close with the other. If the opening line has one more tilde after the first ones, as in `~~~a~~~`, it is text. A backtick is allowed there. `~~a~~` stays text.
 - **Empty items.** A complete line that is only `-`, `*` or `•` is an item with the text `""`. A number alone, `2.` or `2)`, is one when an ordered list is open directly before it, or when the number is 0 or 1. Else it stays text, because `42.` can be an answer. Under an open paragraph such a line belongs to the paragraph.
+- **Bare addresses.** `https://` or `http://`, in any case, and a letter or a digit after it start a link: one run with `link: true`, where `text` and `href` are the address as it was written.
+  - It goes on over ASCII characters. White space, `` < > " ` | \ ^ { } * [ ] `` and each character that is not ASCII end it. Then `.`, `,`, `;`, `:`, `!` and `?` at the end are not a part of it, and neither is a `)` without its `(`. So `(https://example.com/a_(b)).` links `https://example.com/a_(b)`.
+  - A letter, a digit or `_` right before it, or `](`, makes it text.
+  - Code, formulas, links and styles that are complete come first. An address that fills a bold or italic text has that style too.
+  - While text arrives, an address at the end is text, because it can go on. It is also text after an open mark that already gives the end a style, such as `` `curl https://example.com -o ``. So no half address is ever a link.
+  - Nothing checks the address. [Your app decides](LIMITS.md#what-your-app-must-do) which links it opens.
 
 ## Fences
 

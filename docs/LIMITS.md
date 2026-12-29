@@ -52,6 +52,7 @@ These cases still read or send more than the new text:
 - **One very long open row or item in changes of version 1:** each `children` op has the whole open row or item again, so the bytes for one row grow with the square of its length, in both languages. [Changes of version 2](API.md#changes-of-version-2) send only the new text. In both versions a row with many cells, or an item with many runs, copies its list of cells or runs for each update.
 - **`stream(text)`, the callable of 0.1.0**, copies the whole answer. Use a document, or `append`.
 - **The first read of `nodes` or `blocks`** after an update makes a new list. If a server only sends changes, it does not need to read them.
+- **One line of a fence with thousands of characters while it is open:** the opening line, or a line inside that has only the marks of the fence. Each update reads that line again.
 - **`reuseAnswerBlocks`** reads both answers. After one edit it compares each block at most twice. With more edits it also reads the blocks between the first and the last edit one time more.
 - **`includeRanges`** turns off the reuse of blocks after an edit.
 - **Swift, a `text` change with characters outside ASCII:** the receiver counts the units of that one string, also inside a cell or an item. This takes about 0.2 ms for 100 KB and 2 ms for 1 MB on a development machine.
@@ -60,7 +61,7 @@ These cases still read or send more than the new text:
 
 Blocks come from a model or a person. Treat them as untrusted data.
 
-- **Links.** `href` is the text that was written, also `javascript:` and `data:`. Allow only schemes that you list, such as `https:`, `http:` and `mailto:`.
+- **Links.** `href` is the text that was written, also `javascript:` and `data:`. A document also makes links from bare `http://` and `https://` addresses in the text. Allow only schemes that you list, such as `https:`, `http:` and `mailto:`.
 - **References.** `ref`, the IDs of `context`, and the `id` of an `embed` are only names. Check for each one if this person may open it.
 - **`tools`, `options` and `insights`** describe something. Never run a tool because an answer names it.
 - **Text.** Insert it as text, never as HTML.

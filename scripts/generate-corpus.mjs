@@ -445,6 +445,8 @@ export function generateParityCorpus({ each = 3000, seed = 20261223 } = {}) {
     "\u0085",
     "\u2028",
     "ref:",
+    "https://a.b",
+    "https://a.b/(c). ",
     "0",
     ":",
     "{",

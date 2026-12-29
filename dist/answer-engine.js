@@ -1,4 +1,4 @@
-import { BREAK, MAX_KIND_DEPTH, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isBoldLine, isBuiltIn, isFormulaLine, isRecord, nextDelimiter, sameTree, splitsSurrogatePair, } from "./answer-shape.js";
+import { BREAK, MAX_KIND_DEPTH, addressAt, blockFields, chartKind, destination, escapedDelimiter, fieldCopies, formulaCloser, isAddressUnit, isBoldLine, isBuiltIn, isFormulaLine, isRecord, nextDelimiter, sameTree, splitsSurrogatePair, } from "./answer-shape.js";
 import { validateAnswerBlocks } from "./schema.js";
 import { parseAnswerChart } from "./answer-chart.js";
 export const isAnswerContextReference = (id) => /^(?:doc|person|plugin)-[A-Za-z0-9._:-]{1,128}$/.test(id);
@@ -95,12 +95,12 @@ function oddBackticks(text, start = 0) {
 const formulas = new WeakSet();
 const isPlain = (run) => !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run);
 function scanInline(text, g, runs, options = {}) {
-    const { protectedSpans, stopAtFormula, decided, links, openers, final } = options;
+    const { protectedSpans, stopAtFormula, decided, links, openers, final, next: formulaAfter } = options;
     let last = 0;
     let next = 0;
     const keep = [];
     if (g.extended && text.includes("](") && text.indexOf("[") !== text.lastIndexOf("[")) {
-        scanInline(text, { ...g, extended: false }, undefined, { links: keep, final });
+        scanInline(text, { ...g, extended: false }, undefined, { links: keep, final, next: formulaAfter });
     }
     let italicAt = -1;
     let bracket = -1;
@@ -124,14 +124,17 @@ function scanInline(text, g, runs, options = {}) {
         const close = pairs?.get(bracket + 1) ?? paren;
         return close === bracket + 2 && close < text.length ? -1 : close;
     }
+    let quiet = false;
+    let address = false;
     let healFrom = -1;
     let differentClose = text.length;
     const missing = new Set();
     for (let i = 0; i < text.length; i++) {
         const ch = text.charCodeAt(i);
-        if (ch !== 96 && ch !== 91 && ch !== 42 && !(g.document && (ch === 36 || ch === 92)))
+        const isH = g.extended && (ch | 32) === 104;
+        if (ch !== 96 && ch !== 91 && ch !== 42 && !(g.document && (ch === 36 || ch === 92)) && !isH)
             continue;
-        if (ch !== 92 && escapedDelimiter(text, i))
+        if (ch !== 92 && !isH && escapedDelimiter(text, i))
             continue;
         let end = -1;
         let width = 1;
@@ -139,7 +142,18 @@ function scanInline(text, g, runs, options = {}) {
         let open = false;
         let heals = false;
         let formula = false;
-        if (ch === 96) {
+        let skip = 0;
+        if (isH) {
+            const found = quiet ? undefined : addressAt(text, i, !!final || formulaAfter === "\\", g.document);
+            if (!found)
+                continue;
+            address = found.stop === text.length;
+            open = found.isOpen;
+            skip = found.stop - i - 1;
+            end = found.end;
+            width = 0;
+        }
+        else if (ch === 96) {
             end = nextDelimiter(text, "`", i + 1);
             open = end < 0;
             heals = end === i + 1;
@@ -168,7 +182,7 @@ function scanInline(text, g, runs, options = {}) {
                 }
                 else {
                     const isPart = end >= 0 && !text.startsWith("***", end);
-                    if (isPart && (final || !/^\*\*?$/.test(text.slice(end))))
+                    if (isPart && (final || formulaAfter || !/^\*\*?$/.test(text.slice(end))))
                         continue;
                     open = end < 0 || (isPart && !!decided);
                 }
@@ -181,7 +195,7 @@ function scanInline(text, g, runs, options = {}) {
                 if (i + 1 === text.length)
                     open = true;
                 if (!open) {
-                    if (ch === 92)
+                    if (ch === 92 && (text.charCodeAt(i + 1) | 32) !== 104)
                         i++;
                     continue;
                 }
@@ -194,7 +208,7 @@ function scanInline(text, g, runs, options = {}) {
                 if (end < 0) {
                     missing.add(closer);
                     if (stopAtFormula)
-                        return { last, italicAt, formulaAt: i };
+                        return { last, italicAt, formulaAt: i, quiet, address };
                     open = true;
                 }
                 else if (end === i + 2)
@@ -213,7 +227,11 @@ function scanInline(text, g, runs, options = {}) {
                 if (!openers.has(kind))
                     openers.set(kind, i);
             }
-            const skip = ch === 92 || (decided && open) ? width - 1 : 0;
+            if (ch === 92 || (decided && open && !isH))
+                skip = width - 1;
+            if (open && (decided ? decided.heals : !final)) {
+                quiet ||= ch === 96 || ch === 91 || (ch === 42 && (width > 1 ? !isHealSpace(text[i + width]) : i === last || !isHealWord(text, i)));
+            }
             if (decided) {
                 if (open) {
                     const guard = ch === 91 ? "]" : ch === 96 || ch === 42 ? text[i] : "";
@@ -236,7 +254,9 @@ function scanInline(text, g, runs, options = {}) {
         if (runs) {
             if (i > last)
                 runs.push({ text: text.slice(last, i) });
-            if (ch === 91 || link === end - 1) {
+            if (isH)
+                runs.push(linkRun(text.slice(i, end), text.slice(i, end)));
+            else if (ch === 91 || link === end - 1) {
                 const start = ch === 91 ? i : i + width;
                 const run = linkRun(text.slice(start + 1, bracket), text.slice(bracket + 2, ch === 91 ? end : link));
                 runs.push(ch === 42 ? styled(run, width) : run);
@@ -247,8 +267,9 @@ function scanInline(text, g, runs, options = {}) {
                 runs.push(run);
             }
             else {
-                const run = { text: text.slice(i + width, end) };
-                runs.push(ch === 96 ? { ...run, code: true } : styled(run, width));
+                const body = text.slice(i + width, end);
+                runs.push(ch === 96 ? { text: body, code: true }
+                    : styled(g.extended && addressAt(body, 0, true, g.document)?.end === body.length ? linkRun(body, body) : { text: body }, width));
             }
         }
         if (decided) {
@@ -260,6 +281,7 @@ function scanInline(text, g, runs, options = {}) {
             decided.spans.push({ start: i, end: end + width });
         }
         italicAt = ch === 42 && width === 1 ? i : -1;
+        quiet = false;
         last = Math.min(end + width, text.length);
         i = last - 1;
     }
@@ -268,7 +290,7 @@ function scanInline(text, g, runs, options = {}) {
         if (healFrom >= 0)
             decided.healed.push({ start: healFrom, end: Infinity });
     }
-    return { last, italicAt, formulaAt: -1 };
+    return { last, italicAt, formulaAt: -1, quiet, address };
 }
 function beforePendingDestination(text, g) {
     if (!text.includes("]("))
@@ -296,18 +318,18 @@ function pendingLabel(tail, g, end) {
         end.endsOpen = false;
     return tail.slice(0, pending.start) + tail.slice(pending.start + 1, pending.end);
 }
-const MARKER = /[`*\[]/;
-const MATH_MARKER = /[`*\[$\\]/;
-const newEnd = () => ({ endsOpen: false, starts: [], hasSpan: false });
+const MARKER = /[`*\[]|:\/\//;
+const MATH_MARKER = /[`*\[$\\]|:\/\//;
+const newEnd = () => ({ endsOpen: false, starts: [], hasSpan: false, quiet: false, address: false });
 function parseInlineRuns(source, streaming, g, hasPrefix = false, end = newEnd()) {
     if (!(g.document ? MATH_MARKER : MARKER).test(source))
         return [{ text: source }];
     const runs = [];
     if (!streaming) {
-        const { last } = scanInline(source, g, runs, { final: true });
+        const { last, address } = scanInline(source, g, runs, { final: true });
         if (last < source.length) {
             runs.push({ text: source.slice(last) });
-            end.endsOpen = true;
+            end.endsOpen = !address;
         }
         return runs.length || hasPrefix ? runs : [{ text: source }];
     }
@@ -317,7 +339,7 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end = newEnd()
     end.endsOpen = text.length === source.length;
     if (formulaAt < 0 && !end.endsOpen)
         end.cut = text.length;
-    healInline(text, g, runs, formulaAt < 0, end);
+    healInline(text, g, runs, visible[text.length], end);
     if (formulaAt >= 0) {
         end.endsOpen = true;
         end.starts[runs.length] = formulaAt;
@@ -327,13 +349,15 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end = newEnd()
     }
     return runs.length || hasPrefix ? runs : [{ text: "" }];
 }
-function healInline(text, g, runs, isEnd, end) {
-    const { last, italicAt } = scanInline(text, g, runs, { final: !isEnd });
+function healInline(text, g, runs, next, end) {
+    const { last, italicAt, quiet, address } = scanInline(text, g, runs, { next });
     end.hasSpan = last > 0;
+    end.quiet = quiet;
+    end.address = !next && address;
     if (last === text.length) {
         end.endsOpen = false;
         const before = runs.at(-2);
-        if (!isEnd || !before || !isPlain(before) || !before.text.endsWith("*"))
+        if (next || !before || !isPlain(before) || !before.text.endsWith("*"))
             return;
         const span = runs.at(-1);
         if (italicAt > 0 && !escapedDelimiter(text, italicAt - 1)) {
@@ -1048,10 +1072,13 @@ function shorten(text, starts, g) {
     const heal = healOpener(text, g);
     const keep = [...openers.values(), ...(heal ? [heal.at] : [])].sort((a, b) => a - b);
     const pending = pendingLink(text, g.extended)?.start ?? Infinity;
-    let end = text.length - 4;
-    for (const [kind, at] of openers)
+    let end = Math.min(text.length - 4, beforeAddress(text, g) - 2);
+    let needsRun = false;
+    for (const [kind, at] of openers) {
+        needsRun ||= /h/i.test(kind);
         if (/^[$\\]/.test(kind))
             end = Math.min(end, at);
+    }
     const near = keep.filter((at) => at + 3 < end);
     end = Math.min(end, ...keep.slice(near.length));
     const from = near.length ? near.at(-1) + 2 : 1;
@@ -1078,6 +1105,8 @@ function shorten(text, starts, g) {
             end = start;
     }
     if (high <= low) {
+        if (needsRun)
+            return;
         low = findSeam(text, from, end, 1, isPlainSeam);
         if (low < 0 || low > 64)
             return;
@@ -1090,6 +1119,10 @@ function shorten(text, starts, g) {
     if (run === undefined || (starts.find((at) => at > low) ?? high) < high)
         return;
     return { context: text.slice(0, low), end: high, run };
+}
+function beforeAddress(text, g) {
+    const at = g.extended ? text.search(/h(?:tt?|ttps?(?::\/{0,2})?)?$/i) : -1;
+    return at < 0 ? text.length : at;
 }
 const newInline = () => ({ runs: [], count: 0, plain: newText(), source: newText() });
 function openBrackets(text, out, extended) {
@@ -1133,13 +1166,15 @@ function openBrackets(text, out, extended) {
     if (from >= 0)
         out.push({ start: from, end: Infinity });
 }
-function decideInline(source, g, runs, speculate) {
+function decideInline(source, g, runs, streaming) {
+    const open = beforeAddress(source, g);
     if (!MATH_MARKER.test(source))
-        return { count: 0, last: 0, end: Math.max(0, source.length - 2) };
-    const decided = { spans: [], open: source.length, healed: [], guard: speculate && source.length >= 64 ? new Set() : undefined };
+        return { count: 0, last: 0, end: Math.max(0, open - 2) };
+    const guard = streaming !== undefined && source.length >= 64 ? new Set() : undefined;
+    const decided = { spans: [], open, healed: [], guard, heals: !!streaming };
     const protectedSpans = g.extended && source.includes("[") ? [] : undefined;
     scanInline(source, g, runs, { decided, protectedSpans });
-    const { spans, healed: blocked, guard } = decided;
+    const { spans, healed: blocked } = decided;
     if (!guard?.has("]") && source.includes("["))
         openBrackets(source, blocked, g.extended);
     if (protectedSpans?.length && !guard?.has("]")) {
@@ -1194,7 +1229,7 @@ const SHORT_REST = 64;
 function readOpen(source, g) {
     const end = newEnd();
     const runs = parseInlineRuns(source, true, g, false, end);
-    return end.hasSpan || end.cut !== undefined ? undefined : { runs, starts: end.starts };
+    return end.hasSpan || end.address || end.cut !== undefined ? undefined : { runs, starts: end.starts };
 }
 const sameKind = (a, b) => sameRunStyle(a, b) && isPlain(a) === isPlain(b);
 function shrink(short, { runs, starts, loose }, plain, update) {
@@ -1271,7 +1306,7 @@ function viewShort({ source, run: start, context, text, prefix, style }, extra, 
 const hasAny = (text, marks) => marks.some((mark) => text.includes(mark));
 function growInline(state, add, streaming, update) {
     const { g } = update;
-    if (state.back && (streaming === undefined || hasAny(add, state.back.guard)))
+    if (state.back && (streaming !== state.back.streaming || hasAny(add, state.back.guard)))
         state = rewind(state, update);
     const { runs, count: size, short, open } = state;
     const plain = settled(state.plain);
@@ -1298,13 +1333,18 @@ function growInline(state, add, streaming, update) {
         const marker = reuse.last.code
             ? (g.document ? /[`*\])\\$]/ : /[`*\])\\]/)
             : (g.document ? /[`*[\])\\$]/ : /[`*[\])]/);
-        if (state.closer && streaming ? !(before + add).includes(state.closer) : !marker.test(add) || (before === "[" && /^\[+$/.test(add))) {
+        const isMore = reuse.address ? isAddressUnit(add) && !(g.document && add.includes("$"))
+            : state.closer && streaming ? !(before + add).includes(state.closer)
+                : marker.test(add) ? before === "[" && /^\[+$/.test(add)
+                    : reuse.quiet || !g.extended || !/\/[a-z\d]/i.test(before + add) ||
+                        !/(?:^|\W)https?:\/\/[a-z\d]/i.test((state.source.head.slice(-10) + state.source.small).slice(-10) + add);
+        if (isMore) {
             return goOn(0, { open: { ...reuse, text: grow(settled(reuse.text), add, update, true) } });
         }
     }
     const source = textOf(state.source) + add;
     const matched = [];
-    const { count, last, end, closer, guard } = decideInline(source, g, matched, streaming !== undefined);
+    const { count, last, end, closer, guard } = decideInline(source, g, matched, streaming);
     const rest = newText(source.slice(end));
     update.copied += source.length + source.length - last;
     if (!count) {
@@ -1316,7 +1356,7 @@ function growInline(state, add, streaming, update) {
         if (back)
             for (const char of back.guard)
                 guard.add(char);
-        back = { ...(back ?? { count: size, plain, source: newText(source) }), guard: [...guard] };
+        back = { ...(back ?? { count: size, plain, source: newText(source), streaming }), guard: [...guard] };
     }
     matched.length = count;
     const closed = plain.length ? prependPlain(matched, plain, size) : undefined;
@@ -1365,10 +1405,10 @@ function viewInline(state, extra, streaming, update, closed) {
         state.hidden = { runs: tail, guard, depth, slash: escapedDelimiter(source, source.length) };
     }
     const last = tail[tail.length - 1];
-    if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) ||
+    if (!extra && end.endsOpen && source.length >= 64 && (end.address ? !(update.g.document && source.endsWith("$")) : (state.closer && streaming) ||
         !/[`*[\])\\$]$/.test(source) || source.endsWith("[[") || (last.code && source.endsWith("[")))) {
         update.copied += last.text.length;
-        state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
+        state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming, quiet: end.quiet, address: end.address,
             lead: tail.length > 1 && lead ? { ...lead, from: lead.length, added: "" } : undefined };
         leads.push(leadOf(size + tail.length - 1, state.open.text, ""));
     }

@@ -43,7 +43,7 @@ const STREAM_GRAMMAR = {
 }
 
 /**
- * All 11 adversarial input families from docs/LIMITS.md#costs-that-still-grow.
+ * The adversarial input families from docs/LIMITS.md#costs-that-still-grow.
  * Each entry lists the modes where it must scale linearly and a closing suffix
  * to verify that rewind/healing stays exact when the open construct terminates.
  */
@@ -149,6 +149,43 @@ const ADVERSARIAL_CASES = [
     make: (n) => "# abc" + " ".repeat(n),
     modes: ["doc", "stream"],
     closer: "tail\n\nbody",
+  },
+  // Syntax that only documents have.
+  {
+    id: "12-unclosed-bold-italic-repeated-escaped-star",
+    make: (n) => "***" + rep("a\\* ", n),
+    modes: ["doc"],
+    closer: "*** end",
+  },
+  {
+    id: "13-formula-line-after-paragraph",
+    make: (n) => "intro\n$$" + rep("a ", n),
+    modes: ["doc"],
+    closer: "$$\nend",
+  },
+  {
+    id: "14-long-bare-address",
+    make: (n) => "https://a.b/" + rep("c", n),
+    modes: ["doc"],
+    closer: ". end",
+  },
+  {
+    id: "15-bare-address-repeated-dollar",
+    make: (n) => "https://a.b/" + rep("$", n),
+    modes: ["doc"],
+    closer: " end",
+  },
+  {
+    id: "16-unclosed-bracket-repeated-address",
+    make: (n) => "[" + rep("https://a.b ", n),
+    modes: ["doc"],
+    closer: "](https://example.com) end",
+  },
+  {
+    id: "17-lone-star-repeated-address",
+    make: (n) => "2*3 " + rep("https://a.b ", n),
+    modes: ["doc"],
+    closer: "x* end",
   },
 ]
 
