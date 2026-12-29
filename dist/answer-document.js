@@ -183,7 +183,9 @@ export function createAnswerDocument(options = {}) {
             }
             const fresh = { block: step.blocks[j], facts, settled: all || j < step.finals };
             const old = i < open.length && open[i].start === facts.start ? open[i++].node : undefined;
-            slots.push({ node: write(changes, old, fresh, rewrites), start: facts.start });
+            const node = write(changes, old, fresh, rewrites);
+            step.blocks[j] = node.block;
+            slots.push({ node, start: facts.start });
         }
         for (; i < open.length; i++)
             changes.remove();

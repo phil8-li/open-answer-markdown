@@ -41,6 +41,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `test-engine.mjs` | The engine: fences, cost, callbacks, edits, every short string |
 | `test-document.mjs` | Documents: any pieces, edits, keys, held text, errors, callbacks |
 | `test-open-tail.mjs` | Open table rows, list items, headings, unclosed markers and links, rewind boundaries, adversarial splits |
+| `test-limits-linear.mjs` | Worst-case adversarial inputs: linear read and copy scaling from 4 KB to 64 KB, rewind correctness, plain-text overhead |
 | `test-change.mjs` | The receiver: each op, lost, repeated and broken changes, replay |
 | `test-content.mjs` | The content readers |
 | `test-corpus.mjs` | Generated answers, and the scripts that make them |

@@ -1,0 +1,342 @@
+import Foundation
+import XCTest
+
+@testable import AnswerMarkdown
+
+final class LimitsLinearOracleTests: XCTestCase {
+  private static let sizes = [4096, 8192, 16384, 32768, 65536]
+  private static let maxDoubling = 2.3
+  private static let maxSingleSizeSeconds = 20.0
+
+  private static func repeatToLength(_ pattern: String, _ count: Int) -> String {
+    let unitCount = pattern.utf16.count
+    let reps = (count + unitCount - 1) / unitCount
+    let full = String(repeating: pattern, count: reps)
+    return String(full.prefix(count))
+  }
+
+  private struct AdversarialCase: Sendable {
+    let id: String
+    let make: @Sendable (Int) -> String
+    let closer: String
+    let hasFormula: Bool
+  }
+
+  private static let adversarialCases: [AdversarialCase] = [
+    AdversarialCase(
+      id: "01-repeated-bracket-a",
+      make: { repeatToLength("[a", $0) },
+      closer: "](https://example.com) end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "02-unclosed-bold-repeated-bracket-x",
+      make: { "**" + repeatToLength("[x] ", $0) },
+      closer: "** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "03-unclosed-bold-repeated-escaped-star",
+      make: { "**" + repeatToLength("a\\* ", $0) },
+      closer: "** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "04-unclosed-backtick-repeated-star",
+      make: { "`" + repeatToLength("*", $0) },
+      closer: "` after",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "05-unclosed-bracket-repeated-star",
+      make: { "[" + repeatToLength("*", $0) },
+      closer: "](https://example.com) after",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "06-unclosed-backtick-repeated-dollar",
+      make: { "`" + repeatToLength("$", $0) },
+      closer: "` after",
+      hasFormula: true
+    ),
+    AdversarialCase(
+      id: "07a-open-link-dest-repeated-star",
+      make: { "[x](https://" + repeatToLength("*", $0) },
+      closer: ") after",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "07b-open-link-dest-repeated-backtick",
+      make: { "[x](https://" + repeatToLength("`", $0) },
+      closer: ") after",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "07c-open-link-dest-repeated-dollar",
+      make: { "[x](https://" + repeatToLength("$", $0) },
+      closer: ") after",
+      hasFormula: true
+    ),
+    AdversarialCase(
+      id: "07d-open-link-dest-repeated-backslash",
+      make: { "[x](https://" + repeatToLength("\\", $0) },
+      closer: "a) after",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "08-paragraph-then-list-item",
+      make: { "intro\n- " + String(repeating: "文", count: $0) },
+      closer: " **done**\n- next",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "09-text-after-table-row-before-pipe",
+      make: { "| a | b |\n| --- | --- |\n| 1 | 2 |\n" + String(repeating: "文", count: $0) },
+      closer: " | cell\nnext",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "10-bare-hash-newline-then-text",
+      make: { "#\n" + String(repeating: "文", count: $0) },
+      closer: " **end**\n\nbody",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "11a-trailing-spaces-paragraph",
+      make: { "abc" + String(repeating: " ", count: $0) },
+      closer: "tail\nnext",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "11b-trailing-spaces-list-item",
+      make: { "- abc" + String(repeating: " ", count: $0) },
+      closer: "tail\n- next",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "11c-trailing-spaces-table-row",
+      make: { "| a | b |\n| --- | --- |\n| 1 | abc" + String(repeating: " ", count: $0) },
+      closer: "tail |",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "11d-trailing-spaces-heading",
+      make: { "# abc" + String(repeating: " ", count: $0) },
+      closer: "tail\n\nbody",
+      hasFormula: false
+    ),
+  ]
+
+  // MARK: - Standalone UTF-16 exact AST comparators
+
+  private func assertUTF16EqualRuns(
+    _ lhs: [AnswerRun], _ rhs: [AnswerRun], _ context: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(lhs.count, rhs.count, context, file: file, line: line)
+    for (a, b) in zip(lhs, rhs) {
+      XCTAssertEqual(Array(a.text.utf16), Array(b.text.utf16), context, file: file, line: line)
+      XCTAssertEqual(a.bold, b.bold, context, file: file, line: line)
+      XCTAssertEqual(a.italic, b.italic, context, file: file, line: line)
+      XCTAssertEqual(a.code, b.code, context, file: file, line: line)
+      XCTAssertEqual(a.link, b.link, context, file: file, line: line)
+      XCTAssertEqual(a.href.map { Array($0.utf16) }, b.href.map { Array($0.utf16) }, context, file: file, line: line)
+      XCTAssertEqual(a.ref.map { Array($0.utf16) }, b.ref.map { Array($0.utf16) }, context, file: file, line: line)
+    }
+  }
+
+  private func assertBlocksUTF16Equal(
+    _ lhs: [AnswerBlock], _ rhs: [AnswerBlock], _ context: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(lhs.count, rhs.count, context, file: file, line: line)
+    for (a, b) in zip(lhs, rhs) {
+      switch (a, b) {
+      case (.paragraph(let r1), .paragraph(let r2)):
+        assertUTF16EqualRuns(r1, r2, context, file: file, line: line)
+      case (.heading(let l1, let r1), .heading(let l2, let r2)):
+        XCTAssertEqual(l1, l2, context, file: file, line: line)
+        assertUTF16EqualRuns(r1, r2, context, file: file, line: line)
+      case (.quote(let r1), .quote(let r2)):
+        assertUTF16EqualRuns(r1, r2, context, file: file, line: line)
+      case (.code(let t1, let lang1), .code(let t2, let lang2)):
+        XCTAssertEqual(Array(t1.utf16), Array(t2.utf16), context, file: file, line: line)
+        XCTAssertEqual(lang1, lang2, context, file: file, line: line)
+      case (.list(let o1, let items1), .list(let o2, let items2)):
+        XCTAssertEqual(o1, o2, context, file: file, line: line)
+        XCTAssertEqual(items1.count, items2.count, context, file: file, line: line)
+        for (i1, i2) in zip(items1, items2) {
+          assertUTF16EqualRuns(i1, i2, context, file: file, line: line)
+        }
+      case (.table(let h1, let rows1), .table(let h2, let rows2)):
+        XCTAssertEqual(h1.count, h2.count, context, file: file, line: line)
+        for (c1, c2) in zip(h1, h2) {
+          assertUTF16EqualRuns(c1, c2, context, file: file, line: line)
+        }
+        XCTAssertEqual(rows1.count, rows2.count, context, file: file, line: line)
+        for (row1, row2) in zip(rows1, rows2) {
+          XCTAssertEqual(row1.count, row2.count, context, file: file, line: line)
+          for (c1, c2) in zip(row1, row2) {
+            assertUTF16EqualRuns(c1, c2, context, file: file, line: line)
+          }
+        }
+      default:
+        XCTAssertEqual(a, b, context, file: file, line: line)
+      }
+    }
+  }
+
+  private func assertNodesUTF16Equal(
+    _ lhs: [AnswerNode], _ rhs: [AnswerNode], _ context: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(lhs.count, rhs.count, context, file: file, line: line)
+    for (a, b) in zip(lhs, rhs) {
+      XCTAssertEqual(Array(a.key.utf16), Array(b.key.utf16), context, file: file, line: line)
+      XCTAssertEqual(a.settled, b.settled, context, file: file, line: line)
+      XCTAssertEqual(a.indent, b.indent, context, file: file, line: line)
+      XCTAssertEqual(a.marks, b.marks, context, file: file, line: line)
+      XCTAssertEqual(a.dropped, b.dropped, context, file: file, line: line)
+    }
+    assertBlocksUTF16Equal(lhs.map(\.block), rhs.map(\.block), context, file: file, line: line)
+  }
+
+  // MARK: - Core linear-scaling checker
+
+  private func verifyAdversarialLinear(_ entry: AdversarialCase) throws {
+    var prevRead: Int? = nil
+    var prevCopied: Int? = nil
+    var prevSize: Int? = nil
+
+    for n in Self.sizes {
+      let text = entry.make(n)
+      var doc = AnswerDocument()
+      let startNs = DispatchTime.now().uptimeNanoseconds
+      var stepIndex = 0
+
+      for scalar in text.unicodeScalars {
+        if (stepIndex & 255) == 0 {
+          let elapsed = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1e9
+          if elapsed > Self.maxSingleSizeSeconds {
+            XCTFail("\(entry.id)@\(n): exceeded \(Self.maxSingleSizeSeconds)s at scalar \(stepIndex) (superlinear wall time)")
+            return
+          }
+        }
+        _ = try doc.append(String(scalar))
+        stepIndex += 1
+      }
+
+      let work: (read: Int, copied: Int) = doc.work
+      XCTAssertGreaterThan(work.read, 0, "\(entry.id)@\(n): work.read must be > 0")
+      XCTAssertGreaterThan(work.copied, 0, "\(entry.id)@\(n): work.copied must be > 0")
+
+      // Verify exact AST equality before finish against one-shot AnswerDocument
+      var whole = AnswerDocument()
+      _ = try whole.append(text)
+      assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "\(entry.id)@\(n): open snapshot mismatch")
+
+      // Verify exact AST equality after finish against parseAnswerDocument
+      _ = doc.finish()
+      let fullDoc = try parseAnswerDocument(text)
+      assertNodesUTF16Equal(doc.snapshot.nodes, fullDoc.nodes, "\(entry.id)@\(n): finished snapshot mismatch")
+
+      if !entry.hasFormula {
+        let fullBlocks = parseAnswerMarkdown(text, options: .init(streaming: false, extendedMarkdown: true))
+        assertBlocksUTF16Equal(doc.snapshot.blocks, fullBlocks, "\(entry.id)@\(n): parseAnswerMarkdown mismatch")
+      }
+
+      if let pRead = prevRead, let pCopied = prevCopied, let pSize = prevSize {
+        let readRatio = Double(work.read) / Double(pRead)
+        let copiedRatio = Double(work.copied) / Double(pCopied)
+        XCTAssertLessThanOrEqual(
+          readRatio, Self.maxDoubling,
+          "\(entry.id): work.read grew \(String(format: "%.3f", readRatio))x from \(pSize) (\(pRead)) to \(n) (\(work.read)), limit \(Self.maxDoubling)x"
+        )
+        XCTAssertLessThanOrEqual(
+          copiedRatio, Self.maxDoubling,
+          "\(entry.id): work.copied grew \(String(format: "%.3f", copiedRatio))x from \(pSize) (\(pCopied)) to \(n) (\(work.copied)), limit \(Self.maxDoubling)x"
+        )
+        if readRatio > Self.maxDoubling || copiedRatio > Self.maxDoubling {
+          return
+        }
+      }
+      prevRead = work.read
+      prevCopied = work.copied
+      prevSize = n
+    }
+  }
+
+  // MARK: - Tests for all 11 adversarial input families
+
+  func test01RepeatedBracketA() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[0])
+  }
+
+  func test02UnclosedBoldRepeatedBracketX() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[1])
+  }
+
+  func test03UnclosedBoldRepeatedEscapedStar() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[2])
+  }
+
+  func test04UnclosedBacktickRepeatedStar() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[3])
+  }
+
+  func test05UnclosedBracketRepeatedStar() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[4])
+  }
+
+  func test06UnclosedBacktickRepeatedDollar() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[5])
+  }
+
+  func test07OpenLinkDestStopMarkers() throws {
+    for idx in 6...9 {
+      try verifyAdversarialLinear(Self.adversarialCases[idx])
+    }
+  }
+
+  func test08ParagraphThenListItem() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[10])
+  }
+
+  func test09TextAfterTableRowBeforePipe() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[11])
+  }
+
+  func test10BareHashNewlineThenText() throws {
+    try verifyAdversarialLinear(Self.adversarialCases[12])
+  }
+
+  func test11TrailingSpacesOnOpenLines() throws {
+    for idx in 13...16 {
+      try verifyAdversarialLinear(Self.adversarialCases[idx])
+    }
+  }
+
+  func testAdversarialRewindClosingCorrectness() throws {
+    for entry in Self.adversarialCases {
+      let prefix = entry.make(4096)
+      var doc = AnswerDocument()
+      let scalars = Array(prefix.unicodeScalars)
+      for start in stride(from: 0, to: scalars.count, by: 64) {
+        let end = min(scalars.count, start + 64)
+        _ = try doc.append(String(String.UnicodeScalarView(scalars[start..<end])))
+      }
+      var full = prefix
+      for scalar in entry.closer.unicodeScalars {
+        let piece = String(scalar)
+        full.unicodeScalars.append(scalar)
+        _ = try doc.append(piece)
+        var whole = AnswerDocument()
+        _ = try whole.append(full)
+        assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "\(entry.id): open closer mismatch")
+      }
+      _ = doc.finish()
+      let expected = try parseAnswerDocument(full)
+      assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "\(entry.id): finished closer mismatch")
+    }
+  }
+}

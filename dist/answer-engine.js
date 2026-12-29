@@ -101,7 +101,7 @@ function oddBackticks(text, start = 0) {
 const formulas = new WeakSet();
 const isPlain = (run) => !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run);
 function scanInline(text, g, runs, options = {}) {
-    const { protectedSpans, stopAtFormula, decided, links } = options;
+    const { protectedSpans, stopAtFormula, decided, links, openers } = options;
     let last = 0;
     let next = 0;
     const keep = [];
@@ -137,7 +137,7 @@ function scanInline(text, g, runs, options = {}) {
         const ch = text.charCodeAt(i);
         if (ch !== 96 && ch !== 91 && ch !== 42 && !(g.document && (ch === 36 || ch === 92)))
             continue;
-        if (escapedDelimiter(text, i))
+        if (ch !== 92 && escapedDelimiter(text, i))
             continue;
         let end = -1;
         let width = 1;
@@ -194,8 +194,11 @@ function scanInline(text, g, runs, options = {}) {
             if (!closer) {
                 if (i + 1 === text.length)
                     open = true;
-                if (!open)
+                if (!open) {
+                    if (ch === 92)
+                        i++;
                     continue;
+                }
             }
             else {
                 formula = true;
@@ -217,6 +220,12 @@ function scanInline(text, g, runs, options = {}) {
         if (keep[next] < end && !(keep[next] === i + width && link === end - 1))
             end = -1;
         if (end < 0) {
+            if (open && openers) {
+                const kind = formula ? text.slice(i, i + 2) : text[i];
+                if (!openers.has(kind))
+                    openers.set(kind, i);
+            }
+            const skip = ch === 92 || (decided && open) ? width - 1 : 0;
             if (decided) {
                 if (open) {
                     const guard = ch === 91 ? "]" : ch === 96 || ch === 42 ? text[i] : "";
@@ -228,9 +237,8 @@ function scanInline(text, g, runs, options = {}) {
                 }
                 if ((heals || open) && healFrom < 0)
                     healFrom = Math.max(last, i - 2);
-                if (open)
-                    i += width - 1;
             }
+            i += skip;
             continue;
         }
         if (links && ch === 91)
@@ -319,14 +327,21 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end) {
     const visible = beforePendingDestination(source, g);
     const formulaAt = g.document ? scanInline(visible, g, undefined, { stopAtFormula: true }).formulaAt : -1;
     const text = formulaAt < 0 ? visible : visible.slice(0, formulaAt);
-    const last = { endsOpen: text.length === source.length };
+    const last = { endsOpen: text.length === source.length, starts: end?.starts };
     healInline(text, g, runs, formulaAt < 0, last);
     if (end) {
         end.endsOpen = formulaAt >= 0 || last.endsOpen;
-        if (formulaAt < 0 && text.length < source.length)
+        end.hasSpan = last.hasSpan;
+        if (formulaAt < 0 && text.length < source.length) {
+            const openers = new Map();
+            scanInline(text, g, undefined, { openers });
+            end.tick = openers.has("`");
             end.depth = destination(source, text.length + 1, g.extended).depth;
+        }
     }
     if (formulaAt >= 0) {
+        if (end?.starts)
+            end.starts[runs.length] = formulaAt;
         const raw = { text: source.slice(formulaAt) };
         formulas.add(raw);
         runs.push(raw);
@@ -335,6 +350,7 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end) {
 }
 function healInline(text, g, runs, isEnd, end) {
     const { last, italicAt } = scanInline(text, g, runs);
+    end.hasSpan = last > 0;
     if (last === text.length) {
         end.endsOpen = false;
         const before = runs.at(-2);
@@ -360,12 +376,20 @@ function healInline(text, g, runs, isEnd, end) {
     const tail = text.slice(last);
     const opener = healOpener(tail);
     if (!opener) {
+        if (end.starts)
+            end.starts[runs.length] = last;
         runs.push({ text: pendingLabel(tail, g, end) });
         return;
     }
     const prefix = tail.slice(0, opener.at);
-    if (prefix)
+    if (prefix) {
+        if (end.starts)
+            end.starts[runs.length] = last;
         runs.push({ text: pendingLabel(prefix, g) });
+    }
+    const from = last + opener.at + (opener.kind === "bold" ? 2 : 1);
+    if (end.starts)
+        end.starts[runs.length] = from;
     if (opener.kind === "code") {
         const body = tail.slice(opener.at + 1);
         if (body)
@@ -934,6 +958,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             while (i < lines.length && !closes(fence, lines[i], g))
                 i++;
             const closed = i < lines.length;
+            out.fenced = !closed;
             const asks = fence.tag === "context" || (closed && !isBuiltIn(fence.tag) && hasHandler(g, fence.token));
             if (asks && complete && i >= lastLine && out.leave?.())
                 return out;
@@ -1058,13 +1083,15 @@ let flat = 0;
 const newText = (value = "") => ({ id: {}, head: value, small: "", length: value.length, from: 0, added: "" });
 const textOf = (text) => (text.small ? text.head + text.small : text.head);
 const settled = (text) => ({ id: text.id, head: text.head, small: text.small, length: text.length, from: text.length, added: "" });
-function grow(text, value, track = true) {
+function grow(text, value, track = true, counter) {
     if (!value)
         return text;
     let { head, small } = text;
     const joined = small + value;
     if (joined.length >= LEAF) {
         flat = joined.charCodeAt(0);
+        if (counter)
+            counter.copied += joined.length;
         head += joined === value ? detach(value) : joined;
         small = "";
     }
@@ -1072,7 +1099,9 @@ function grow(text, value, track = true) {
         small = joined;
     return { id: text.id, head, small, length: text.length + value.length, from: text.from, added: track ? text.added + value : "" };
 }
-function detach(value) {
+function detach(value, counter) {
+    if (counter)
+        counter.copied += value.length;
     const copy = " " + value;
     flat = copy.charCodeAt(0);
     return copy.slice(1);
@@ -1213,6 +1242,46 @@ export function sameMarks(a, b) {
         i++;
     return i;
 }
+const isSeam = (text, at) => at > 0 && !/[\udc00-\udfff]/.test(text[at] ?? "") && !escapedDelimiter(text, at) &&
+    (((/[^`*[\\]/.test(text[at - 1]) || escapedDelimiter(text, at - 1)) && !/[`*\]$(]/.test(text[at] ?? "")) ||
+        (at >= 4 && /^(.)\1{7}$/.test(text.slice(at - 4, at + 4))));
+function seam(text, at, step, low, high) {
+    for (let i = 0; i < 32 && at >= low && at <= high; i++, at += step)
+        if (isSeam(text, at))
+            return at;
+    return -1;
+}
+function shorten(text, g) {
+    if (text.includes("](") && text.includes("["))
+        return;
+    const openers = new Map();
+    if (scanInline(text, g, undefined, { openers }).last)
+        return;
+    const heal = healOpener(text);
+    const keep = [...openers.values(), ...(heal ? [heal.at] : [])].sort((a, b) => a - b);
+    const pending = pendingLink(text, g.extended)?.start;
+    let end = text.length - 4;
+    for (const kind of ["$$", "\\(", "\\[", "$", "\\"])
+        end = Math.min(end, openers.get(kind) ?? end);
+    const near = keep.filter((at) => at + 3 < end);
+    end = Math.min(end, ...keep.slice(near.length));
+    const low = seam(text, near.length ? near.at(-1) + 2 : 1, 1, 1, end);
+    if (low < 0 || low > 64)
+        return;
+    if (pending !== undefined && pending >= low)
+        end = Math.min(end, pending);
+    let high = seam(text, end, -1, low + 1, end);
+    if (high > 0 && (high - low) % 2)
+        high = isSeam(text, high - 1) ? high - 1 : -1;
+    if (high <= low)
+        return;
+    const starts = [];
+    parseInlineRuns(text, true, g, false, { endsOpen: false, starts });
+    const run = starts.filter((at) => at <= low).at(-1);
+    if (run === undefined || (starts.find((at) => at > low) ?? high) < high)
+        return;
+    return { context: text.slice(0, low), end: high, run };
+}
 const newInline = () => ({ runs: [], count: 0, plain: newText(), source: newText() });
 function openBrackets(text, out, extended) {
     let from = -1;
@@ -1262,7 +1331,7 @@ function decideInline(source, g, runs, speculate) {
     const { spans, healed: blocked, guard } = decided;
     if (!guard?.has("]") && source.includes("["))
         openBrackets(source, blocked, g.extended);
-    if (protectedSpans?.length) {
+    if (protectedSpans?.length && !guard?.has("]")) {
         const pending = pendingLink(source, true, protectedSpans);
         if (pending)
             blocked.push({ start: pending.start, end: Infinity });
@@ -1307,13 +1376,108 @@ function prependPlain(runs, plain, at) {
         runs.unshift({ text: textOf(plain) });
     return lead;
 }
-function rewind(state) {
+function rewind(state, counter) {
     const { back, runs } = state;
-    return back ? { ...back, runs: runs.slice(0, back.count) } : state;
+    if (!back)
+        return state;
+    if (counter)
+        counter.copied += back.count;
+    return { ...back, runs: runs.slice(0, back.count) };
 }
-function growInline(state, add, g, streaming) {
+const SHORT_REST = 64;
+function newShort(rest, plain, g, counter) {
+    if (rest.length < SHORT_REST)
+        return;
+    const source = textOf(rest);
+    if (counter)
+        counter.copied += source.length;
+    const cut = shorten(source, g);
+    if (!cut)
+        return;
+    const { context, end, run } = cut;
+    const starts = [];
+    const next = context + source.slice(end);
+    const runs = parseInlineRuns(next, true, g, false, { endsOpen: false, starts });
+    const at = starts.indexOf(run);
+    if (at < 0)
+        return;
+    const hidden = pendingLink(source, g.extended)?.start ?? -1;
+    const shift = hidden >= run && hidden < end && !runs[at]?.code ? 1 : 0;
+    if (shift && hidden >= context.length)
+        return;
+    const label = (text) => (shift ? text.slice(run, hidden) + text.slice(hidden + 1) : text.slice(run));
+    const joined = at === 0 && run === 0 && plain.length > 0 && isPlain(runs[0]);
+    const shown = label(source.slice(0, end));
+    if (counter)
+        counter.copied += next.length + shown.length;
+    return {
+        source: next, at: context.length, run, context: label(context), joined,
+        text: joined ? grow(plain, shown, true, counter) : newText(shown),
+    };
+}
+function growShort(short, add, g, counter) {
+    const source = short.source + add;
+    const next = { ...short, source, text: settled(short.text) };
+    if (!viewShort(next, "", g, counter))
+        return;
+    if (source.length < SHORT_REST * 2)
+        return next;
+    const cut = shorten(source, g);
+    if (!cut || cut.run !== short.run || cut.end <= short.at || !cut.context.startsWith(short.source.slice(0, short.at)))
+        return next;
+    const more = cut.context.slice(short.at);
+    if (more.includes("["))
+        return next;
+    const kept = cut.context + source.slice(cut.end);
+    if (counter)
+        counter.copied += kept.length + (cut.end - short.at);
+    return {
+        ...next, context: next.context + more, source: kept, at: cut.context.length,
+        text: grow(next.text, source.slice(short.at, cut.end), true, counter),
+    };
+}
+function viewShort(short, extra, g, counter) {
+    const starts = [];
+    const end = { endsOpen: false, starts };
+    const input = extra ? short.source + extra : short.source;
+    if (counter)
+        counter.copied += input.length;
+    const runs = parseInlineRuns(input, true, g, false, end);
+    if (end.hasSpan)
+        return;
+    const at = starts.indexOf(short.run);
+    if (at < 0)
+        return;
+    if (!runs[at])
+        return { runs, end };
+    if (!runs[at].text.startsWith(short.context))
+        return;
+    const loose = runs[at].text.slice(short.context.length);
+    runs[at].text = textOf(short.text) + loose;
+    return { runs, end, lead: leadOf(at, short.text, loose) };
+}
+function growInline(state, add, g, streaming, counter) {
     if (state.back && (streaming === undefined || state.back.guard.some(char => add.includes(char))))
-        state = rewind(state);
+        state = rewind(state, counter);
+    if (state.short && !state.hidden) {
+        if (!add && streaming !== false) {
+            return {
+                again: 0,
+                inline: { ...state, plain: settled(state.plain), short: { ...state.short, text: settled(state.short.text) } },
+            };
+        }
+        const short = streaming !== false && growShort(state.short, add, g, counter);
+        if (short) {
+            return {
+                again: short.source.length,
+                inline: {
+                    ...state, plain: settled(state.plain), short, source: grow(state.source, add, false, counter),
+                    back: state.back && { ...state.back, source: grow(state.back.source, add, false, counter) },
+                },
+            };
+        }
+        state = { ...state, short: undefined };
+    }
     let back = state.back;
     const plain = settled(state.plain);
     const open = state.open && { ...state.open, text: settled(state.open.text) };
@@ -1323,15 +1487,15 @@ function growInline(state, add, g, streaming) {
     if (!add)
         return { inline: { ...state, plain, open: reuse ? open : undefined, hidden }, again: reuse || hidden ? 0 : again };
     if (back)
-        back = { ...back, source: grow(back.source, add, false) };
+        back = { ...back, source: grow(back.source, add, false, counter) };
     const { small, head } = state.source;
     if (hidden) {
         const part = hidden.slash ? "\\" + add : add;
-        if (!/[`*$]|\\(?![()]|$)/.test(part)) {
+        if (!hidden.tick || !add.includes("`")) {
             const { end, depth } = destination(part, 0, g.extended, hidden.depth);
             if (end === part.length) {
-                const next = { runs: hidden.runs, depth, slash: part.endsWith("\\") };
-                return { inline: { ...state, plain, back, hidden: next, source: grow(state.source, add, false) }, again: 0 };
+                const next = { ...hidden, depth, slash: escapedDelimiter(part, part.length) };
+                return { inline: { ...state, plain, back, hidden: next, source: grow(state.source, add, false, counter) }, again: 0 };
             }
         }
     }
@@ -1340,15 +1504,28 @@ function growInline(state, add, g, streaming) {
         : (g.document ? /[`*[\])\\$]/ : /[`*[\])]/);
     if (reuse && (state.closer && open.streaming ? !((small || head).slice(-1) + add).includes(state.closer)
         : !marker.test(add) || ((small || head).endsWith("[") && /^\[+$/.test(add)))) {
-        open.text = grow(open.text, add);
-        return { inline: { ...state, plain, back, open, source: grow(state.source, add, false) }, again: 0 };
+        open.text = grow(open.text, add, true, counter);
+        return { inline: { ...state, plain, back, open, source: grow(state.source, add, false, counter) }, again: 0 };
     }
     const source = textOf(state.source) + add;
+    if (counter)
+        counter.copied += source.length;
     const matched = [];
     const { count, last, end, closer, guard } = decideInline(source, g, matched, streaming !== undefined);
-    const rest = newText(source.slice(end));
-    if (!count)
-        return { inline: { runs: state.runs, count: state.count, plain: grow(plain, source.slice(0, end)), source: rest, closer, back }, again };
+    const restSlice = source.slice(end);
+    if (counter)
+        counter.copied += restSlice.length + (end - last);
+    const rest = newText(restSlice);
+    if (!count) {
+        const next = grow(plain, source.slice(0, end), true, counter);
+        return {
+            inline: {
+                runs: state.runs, count: state.count, plain: next, source: rest, closer, back,
+                short: streaming && again >= SHORT_REST ? newShort(rest, next, g, counter) : undefined,
+            },
+            again,
+        };
+    }
     if (guard?.size) {
         if (back)
             for (const char of back.guard)
@@ -1365,29 +1542,67 @@ function growInline(state, add, g, streaming) {
         closed, again,
     };
 }
-function viewInline(state, extra, streaming, g, closed) {
+function viewInline(state, extra, streaming, g, closed, counter) {
     const { runs, count, plain, open } = state;
     const leads = closed ? [closed] : [];
-    if (state.hidden && streaming && !extra)
+    if (state.hidden && streaming && !extra) {
+        if (counter)
+            counter.copied += state.hidden.runs.length;
         return { list: runs, size: count, tail: state.hidden.runs.slice() };
+    }
     if (open && !extra && open.streaming === streaming) {
         if (open.lead)
             leads.push(open.lead);
         leads.push(leadOf(count + open.before.length, open.text, ""));
+        if (counter)
+            counter.copied += open.before.length + 1;
         return { list: runs, size: count, tail: [...open.before, { ...open.last, text: textOf(open.text) }], leads };
     }
-    const source = textOf(state.source) + extra;
     const hasPrefix = count > 0 || plain.length > 0;
+    const { short } = state;
+    const seen = short && streaming ? viewShort(short, extra, g, counter) : undefined;
+    if (seen) {
+        const { runs: tail, end, lead } = seen;
+        if (hasPrefix && tail.length === 1 && !tail[0].text)
+            tail.pop();
+        const shift = plain.length && !(short.joined && lead?.at === 0) ? 1 : 0;
+        if (shift) {
+            const first = tail[0];
+            leads.push(leadOf(count, plain, first && isPlain(first) ? first.text : ""));
+            if (first && isPlain(first)) {
+                first.text = textOf(plain) + first.text;
+                if (lead)
+                    leads.push({ ...lead, at: count + lead.at });
+            }
+            else {
+                tail.unshift({ text: textOf(plain) });
+                if (lead)
+                    leads.push({ ...lead, at: count + 1 + lead.at });
+            }
+        }
+        else if (lead)
+            leads.push({ ...lead, at: count + lead.at });
+        if (!extra && end.depth !== undefined) {
+            state.hidden = { runs: tail, depth: end.depth, tick: end.tick, slash: escapedDelimiter(short.source, short.source.length) };
+        }
+        return { list: runs, size: count, tail, leads };
+    }
+    const source = textOf(state.source) + extra;
+    if (counter)
+        counter.copied += source.length;
     const end = { endsOpen: false };
     const tail = source || !hasPrefix ? parseInlineRuns(source, streaming, g, hasPrefix, end) : [];
     const lead = plain.length ? prependPlain(tail, plain, count) : undefined;
     if (lead)
         leads.push(lead);
-    if (!extra && end.depth !== undefined)
-        state.hidden = { runs: tail, depth: end.depth, slash: escapedDelimiter(source, source.length) };
+    if (!extra && end.depth !== undefined) {
+        state.hidden = { runs: tail, depth: end.depth, tick: end.tick, slash: escapedDelimiter(source, source.length) };
+    }
     const last = tail[tail.length - 1];
     if (!extra && end.endsOpen && source.length >= 64 && ((state.closer && streaming) ||
         !/[`*[\])\\$]$/.test(source) || source.endsWith("[[") || (last.code && source.endsWith("[")))) {
+        if (counter)
+            counter.copied += last.text.length;
         state.open = { before: tail.slice(0, -1), last, text: newText(last.text), streaming,
             lead: tail.length > 1 && lead ? { ...lead, from: lead.length, added: "" } : undefined };
         leads.push(leadOf(count + tail.length - 1, state.open.text, ""));
@@ -1412,6 +1627,8 @@ class Update {
     left = false;
     verdict;
     work = 0;
+    copied = 0;
+    fenced = false;
     constructor(state, g, final, stop) {
         this.g = g;
         this.final = final;
@@ -1458,7 +1675,9 @@ function extendRows(cache, input, update) {
     const { kind, next: base } = cache;
     const table = kind === "table";
     const resume = cache.row && !update.final && !input.includes("\n") && (table || !BREAK.test(cache.row.gap + input)) ? cache.row : undefined;
-    const text = (resume ? resume.gap : cache.pending) + input;
+    const prevPending = resume ? resume.gap : cache.row ? textOf(cache.row.raw) : cache.pending;
+    const text = prevPending + input;
+    update.copied += text.length;
     const values = [];
     const marks = [];
     let source;
@@ -1510,6 +1729,8 @@ function extendRows(cache, input, update) {
     let row;
     if (resume || (source && end === base + text.length && !update.final && (table || !/^[-*]$/.test(source)))) {
         const cells = resume?.cells.slice() ?? [];
+        if (resume)
+            update.copied += cells.length;
         let inline = resume?.inline;
         const part = resume ? text.trimEnd() : source;
         const pieces = table ? splitCells(resume ? part : part.replace(/^\|/, ""), g) : [part];
@@ -1519,15 +1740,15 @@ function extendRows(cache, input, update) {
             const last = i === pieces.length - 1;
             const add = inline ? pieces[i].trimEnd() : pieces[i].trim();
             const extra = last ? escape : "";
-            const next = growInline(inline ?? newInline(), extra ? add.slice(0, -1) : add, g, extra ? undefined : last && g.streaming);
+            const next = growInline(inline ?? newInline(), extra ? add.slice(0, -1) : add, g, extra ? undefined : last && g.streaming, update);
             update.work += next.again;
-            runs = sharedFrom(viewInline(next.inline, extra, last && g.streaming, g), 0);
+            runs = sharedFrom(viewInline(next.inline, extra, last && g.streaming, g, undefined, update), 0);
             if (!last)
                 cells.push(runs);
             inline = last && (inline || add) ? next.inline : undefined;
         }
         values.push(!table ? runs : inline || !cells.length ? [...cells, runs] : cells);
-        const raw = resume ? grow(resume.raw, input, false) : newText(text.slice(from));
+        const raw = resume ? grow(resume.raw, input, false, update) : newText(text.slice(from));
         row = { cells, inline, raw, mark: marks.at(-1), gap: inline ? escape + text.slice(text.trimEnd().length) : "" };
     }
     else if (source !== undefined)
@@ -1537,8 +1758,7 @@ function extendRows(cache, input, update) {
     const block = (kind === "table" ? { type: "table", header: cache.header } : { type: "list", ordered: cache.ordered || undefined });
     const facts = kind === "list" && g.document ? { indent: 0, marks: ownList(marks) } : undefined;
     emitBlock(update, block, cache, end, cache.line + total + (kind === "table" ? 1 : -1), facts);
-    if (!isTail)
-        readBlocks(rest, g, update, base + at, cache.line + total + (kind === "table" ? 2 : 0));
+    const after = isTail ? undefined : readAfter(text.slice(from, at), rest, base + at, cache.line + total + (kind === "table" ? 2 : 0), update);
     update.quiet = false;
     update.work += text.length;
     const ended = update.finals > position;
@@ -1561,7 +1781,7 @@ function extendRows(cache, input, update) {
     if (values.length < 2)
         committed = cache.end;
     return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, ordered: cache.ordered, header: cache.header,
-            values: cache.values, marks: cache.marks, count: size, end: committed, next: base + from, row, pending: row ? textOf(row.raw) : text.slice(from) } };
+            values: cache.values, marks: cache.marks, count: size, end: committed, next: base + from, row, pending: row || after ? "" : text.slice(from), after } };
 }
 const lineAt = (text, start) => {
     const end = text.indexOf("\n", start);
@@ -1580,11 +1800,12 @@ function extendProse(cache, input, update) {
         bold = undefined;
     }
     else if (bold && bold !== "paragraph")
-        bold = { ...bold, more: grow(bold.more, input, false) };
+        bold = { ...bold, more: grow(bold.more, input, false, update) };
     const text = cache.pending + input;
+    update.copied += text.length;
     const { next: base, kind } = cache;
     let { started, gap, inside, linePipe, pipe, lines, end } = cache;
-    if (cache.level && (text.includes("\n") || BREAK.test(text.trimEnd())))
+    if (cache.level && (kind === "heading" && text.includes("\n") || BREAK.test(text.trimEnd())))
         return;
     let endLine = cache.line + lines - (inside || !lines ? 0 : 1);
     let add = "";
@@ -1672,12 +1893,12 @@ function extendProse(cache, input, update) {
         lines++;
         at = newline + 1;
     }
-    const streaming = g.streaming && !ended && (g.extended || !cache.level);
-    const start = final ? rewind(cache.inline) : cache.inline;
-    const { inline, closed, again } = final ? { inline: { ...start }, again: start.source.length } : growInline(start, add, g, extra ? undefined : streaming);
+    const streaming = g.streaming && !ended && (g.extended || kind !== "heading");
+    const start = final ? rewind(cache.inline, update) : cache.inline;
+    const { inline, closed, again } = final ? { inline: { ...start }, again: start.source.length } : growInline(start, add, g, extra ? undefined : streaming, update);
     update.work += again + (ended === "blank" || ended === "block" ? at : text.length);
-    const view = viewInline(inline, final ? add + extra : extra, streaming, g, closed);
-    emitBlock(update, shareBlock({ type: kind, ...(cache.level && { level: cache.level }) }, view), cache, end, endLine);
+    const view = viewInline(inline, final ? add + extra : extra, streaming, g, closed, update);
+    emitBlock(update, shareBlock({ type: cache.level ? "heading" : kind, ...(cache.level && { level: cache.level }) }, view), cache, end, endLine);
     if (ended === "blank" || ended === "block") {
         const start = ended === "blank" ? text.indexOf("\n", at) + 1 : at;
         const line = cache.line + lines + (ended === "blank" ? 1 : 0);
@@ -1686,10 +1907,9 @@ function extendProse(cache, input, update) {
         return { rest: { text: text.slice(start), offset: base + start, line } };
     }
     const pending = text.slice(at);
-    if (ended)
-        readBlocks(pending, g, update, base + at, cache.line + lines);
+    const after = ended && readAfter("", pending, base + at, cache.line + lines, update) || undefined;
     return { cache: { kind, at: cache.at, line: cache.line, indent: cache.indent, inline, started, gap, inside, linePipe, pipe, lines,
-            end: known ?? end, next: base + at, pending, bold, level: cache.level } };
+            end: known ?? end, next: base + at, pending: after ? "" : pending, bold, level: cache.level, after } };
 }
 function scanJSON(state, text, space) {
     let { depth, string, escaped, complete, failed } = state;
@@ -1756,6 +1976,7 @@ function extendFence(cache, input, update) {
     const { fence, next: base } = cache;
     const { width } = fence;
     const text = cache.pending + input;
+    update.copied += text.length;
     let { inside, lines, gap } = cache;
     const mode = cache.data && (cache.data.mode ?? modeOf(fence.tag, text));
     let at = 0;
@@ -1801,7 +2022,7 @@ function extendFence(cache, input, update) {
     let content = cache.text;
     const shown = stripNewlines(body);
     if (shown) {
-        content = grow(settled(content), gap + shown);
+        content = grow(settled(content), gap + shown, true, update);
         gap = body.slice(shown.length);
     }
     else {
@@ -1895,6 +2116,28 @@ function readData(data, { at, lines: first, fence: { tag } }, body, pending, con
     return { block: shareBlock({ type: tag }, { list: data.entries, size: data.count, tail }), dropped: look.dropped };
 }
 function extend(cache, input, update) {
+    const { after } = cache;
+    if (after) {
+        if (!update.final && !/[\n\r\u2028\u2029]/.test(input) && (cache.kind !== "table" || !input.includes("|"))) {
+            const [block] = after.blocks;
+            for (const lead of knownParts(block)?.leads ?? [])
+                Object.assign(lead, { from: lead.length, added: "" });
+            update.blocks.push(block);
+            if (update.g.document)
+                update.facts.push(after.facts[0]);
+            const next = extend(after.cache, input, update)?.cache;
+            if (next) {
+                const raw = grow(after.raw, input, false, update);
+                return { cache: { ...cache, after: { ...after, cache: next, raw } } };
+            }
+            update.blocks.length = 0;
+            if (update.g.document)
+                update.facts.length = 0;
+        }
+        const pending = textOf(after.raw);
+        update.copied += pending.length;
+        cache = { ...cache, pending, after: undefined };
+    }
     switch (cache.kind) {
         case "table":
         case "list": return extendRows(cache, input, update);
@@ -1903,6 +2146,20 @@ function extend(cache, input, update) {
         case "heading": return extendProse(cache, input, update);
         case "fence": return extendFence(cache, input, update);
     }
+}
+function readAfter(before, text, offset, line, update) {
+    const { blocks, facts, final, g } = update;
+    if (!final && blocks.length === 1 && !text.includes("\n")) {
+        const opened = openCache(text, offset, line, update);
+        const cache = opened && extend(opened.cache, opened.rest, update)?.cache;
+        if (cache)
+            return { cache, raw: newText(before + text), blocks, facts };
+        blocks.length = 1;
+        if (g.document)
+            facts.length = 1;
+    }
+    update.copied += text.length;
+    readBlocks(text, g, update, offset, line);
 }
 const HOLD = 1024;
 const STARTS = /^(?:•|#{1,3}|\d{1,9}[.)]?|`{1,2}|\$\$?|\\\[?|([-*_])(?: *\1)*|(?:[-*•]|\d{1,9}[.)])\s+\[(?:[ xX]\]?)?|>(?:\s?\[(?:![A-Za-z]*\]?)?)?)$/;
@@ -2011,7 +2268,7 @@ const sameHold = (a, b) => a.width === b.width && a.context === b.context && a.m
 export const newState = (g) => ({
     all: newText(), hold: provisional(g) ? newHold(0) : undefined, start: 0, line: 1, region: "", cache: undefined,
     count: 0, v1: { count: 0, end: 0 }, boundaries: { offsets: [], counts: [], withheld: [], size: 0 }, withheld: 0, openWithheld: 0,
-    verdict: undefined,
+    verdict: undefined, spaces: "", open: undefined,
 });
 const SMALL = 512;
 const position = (text, at, line) => ({ at, line, indent: indentOf(lineAt(text, 0)), next: at, pending: "" });
@@ -2075,7 +2332,21 @@ function openCache(text, offset, line, update, left = false) {
             else if (star < 0 || (star > 2 && /^\*?:?\s*$/.test(lineAt(text, start + star + 1))))
                 return;
         }
-        else if (/^#{1,3}$/.test(first) || (!complete && isUndecided(first, false, g)))
+        else if (/^#{1,3}$/.test(first)) {
+            const next = lineAt(text, newline + 1).trim();
+            const ends = text.indexOf("\n", newline + 1) >= 0;
+            if (!complete || !next || startsBlock(next, ends, g) || (!ends && isUndecided(next, false, g)) || next.includes("|"))
+                return;
+            if (!BREAK.test(text)) {
+                update.work += newline + 1;
+                return {
+                    cache: { ...position(text, offset, line), next: offset + newline + 1, kind: "p", level: first.length,
+                        inline: newInline(), started: false, gap: "", inside: false, linePipe: false, pipe: false, lines: 1, end: offset },
+                    rest: text.slice(newline + 1),
+                };
+            }
+        }
+        else if (!complete && isUndecided(first, false, g))
             return;
     }
     const rest = level ? text.trimStart().slice(level).trimStart() : text;
@@ -2087,6 +2358,19 @@ function openCache(text, offset, line, update, left = false) {
         rest,
     };
 }
+function isTrailingSpace(text, mark) {
+    if (!text)
+        return true;
+    if (text.length === 1) {
+        const code = text.charCodeAt(0);
+        if (code <= 32)
+            return code !== 10 && (code === 32 || code === 9 || code === 11 || code === 12 || code === 13);
+        if (code < 128)
+            return mark !== "" && text === mark;
+        return !text.trim();
+    }
+    return !text.includes("\n") && !(mark ? text.replaceAll(mark, "") : text).trim();
+}
 export function advance(state, input, g, half = false, final = false, stop) {
     let hold = state.hold;
     let visible = input;
@@ -2096,29 +2380,62 @@ export function advance(state, input, g, half = false, final = false, stop) {
         else
             ({ hold, visible } = advanceHold(hold, input, half));
     }
+    if (state.open && !final && isTrailingSpace(visible, state.open.mark) &&
+        state.open.g.streaming === g.streaming && state.open.g.legacyFences === g.legacyFences &&
+        state.open.g.extended === g.extended && state.open.g.document === g.document) {
+        const { blocks, facts } = state.open;
+        for (const block of blocks)
+            for (const lead of knownParts(block)?.leads ?? [])
+                Object.assign(lead, { from: lead.length, added: "" });
+        const counter = { copied: 0 };
+        const all = grow(state.all, input, false, counter);
+        return {
+            blocks, facts, withheld: state.withheld + state.openWithheld, finals: 0, work: input.length, copied: counter.copied, stopped: false,
+            state: {
+                ...state, all, hold, spaces: state.spaces ? state.spaces + visible : visible,
+                open: state.open.mark && /[^\S ]/.test(visible) ? { ...state.open, mark: "" } : state.open,
+            },
+        };
+    }
+    if (state.spaces)
+        visible = state.spaces + visible;
     const { offsets, counts, withheld: rejected, size } = state.boundaries;
     if (offsets.length > size)
         offsets.length = counts.length = rejected.length = size;
     const update = new Update(state, g, final, stop);
+    if (hold && visible)
+        update.copied += visible.length;
     let open;
     const { cache } = state;
     const next = cache && extend(cache, visible, update);
     if (next)
         open = next.cache ? next : follow(next, update);
     else {
-        const text = cache ? textOf(state.all).slice(state.start, cache.next + cache.pending.length) + visible : state.region + visible;
-        if (text)
+        const pendingLength = cache
+            ? cache.after ? cache.after.raw.length
+                : (cache.kind === "table" || cache.kind === "list") && cache.row ? cache.row.raw.length
+                    : cache.pending.length
+            : 0;
+        const text = cache ? textOf(state.all).slice(state.start, cache.next + pendingLength) + visible : state.region + visible;
+        if (text) {
+            update.copied += text.length;
             open = readRegion(text, state.start, state.line, update);
+        }
     }
     const { blocks, facts, finals, withheld, finalWithheld } = update;
+    const all = grow(state.all, input, false, update);
+    const openBlocks = finals ? blocks.slice(finals) : blocks;
     return {
-        blocks, facts, withheld: state.withheld + withheld, finals, work: update.work, stopped: update.stopped,
+        blocks, facts, withheld: state.withheld + withheld, finals, work: update.work, copied: update.copied, stopped: update.stopped,
         state: {
-            all: grow(state.all, input, false), hold, start: update.start, line: update.line, region: open?.region ?? "", cache: open?.cache,
+            all, hold, start: update.start, line: update.line, region: open?.region ?? "", cache: open?.cache,
             count: state.count + finals, v1: update.v1,
             boundaries: offsets.length === size ? state.boundaries : { offsets, counts, withheld: rejected, size: offsets.length },
             withheld: state.withheld + finalWithheld, openWithheld: withheld - finalWithheld,
-            verdict: update.verdict && update.verdict.at >= update.start ? update.verdict : undefined,
+            verdict: update.verdict && update.verdict.at >= update.start ? update.verdict : undefined, spaces: "",
+            open: final || g.ranges || update.fenced || open?.cache?.kind === "fence" ? undefined
+                : { blocks: openBlocks, facts: finals ? facts.slice(finals) : facts, withheld: 0, g,
+                    mark: open?.region && openBlocks.at(-1)?.type === "divider" ? open.region.trimEnd().at(-1) : "" },
         },
     };
 }
@@ -2139,6 +2456,7 @@ function follow({ cache, rest, region }, update) {
 function readRest(text, offset, line, update, tried) {
     readBlocks(text, update.g, update, offset, line);
     update.work += text.length;
+    update.copied += text.length;
     return update.stopped ? {} : keepRegion(text.slice(update.start - offset), update, tried && update.start === offset);
 }
 function keepRegion(region, update, tried) {
@@ -2295,11 +2613,11 @@ export function rewrite(old, text, g, half = false) {
         ...out, kept, finals, resume: oldCount, prefix, work, withheld: old.withheld + old.openWithheld + rejected,
         state: {
             all: newText(text), start: old.start + shift, line: old.line, region: old.region,
-            cache: cache && { ...cache, at: cache.at + shift, next: cache.next + shift, ...("end" in cache ? { end: cache.end + shift } : {}) },
+            cache: cache && { ...cache, ...(cache.after ? { pending: textOf(cache.after.raw), after: undefined } : {}), at: cache.at + shift, next: cache.next + shift, ...("end" in cache ? { end: cache.end + shift } : {}) },
             hold: hold && { ...hold, line: hold.line + shift, shown: hold.shown + shift, header: hold.header < 0 ? -1 : hold.header + shift },
             count: old.count + moved, v1: old.v1.end > (resume ? offsets[resume - 1] : 0) ? { count: old.v1.count + moved, end: old.v1.end + shift } : state.v1,
             boundaries: { ...next, size: next.offsets.length }, withheld: old.withheld + rejected, openWithheld: old.openWithheld,
-            verdict: undefined,
+            verdict: undefined, spaces: old.spaces, open: undefined,
         },
     };
 }

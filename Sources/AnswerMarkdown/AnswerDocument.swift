@@ -28,6 +28,7 @@ public struct AnswerDocumentOptions: Sendable {
 /// or a copy of the document, makes the next update copy the lists that it changes.
 public struct AnswerDocument: Sendable {
   public private(set) var snapshot = AnswerSnapshot()
+  internal private(set) var work: (read: Int, copied: Int) = (0, 0)
 
   private let options: AnswerDocumentOptions
   private var units: [UInt16] = []
@@ -74,7 +75,10 @@ public struct AnswerDocument: Sendable {
       throw AnswerDocumentError(.finished, "The document is finished. Call sync with the full text to open it again.")
     }
     try checkLimit(units.count + delta.utf16.count)
-    delta.withAnswerUnits { units.append(contentsOf: $0) }
+    delta.withAnswerUnits {
+      units.append(contentsOf: $0)
+      work.copied += $0.count
+    }
     return parseMore()
   }
 
@@ -86,6 +90,7 @@ public struct AnswerDocument: Sendable {
     let same = commonPrefix(units, next)
     if same < units.count { return rewrite(next, same: same) }
     units.append(contentsOf: next[same...])
+    work.copied += next.count - same
     return parseMore()
   }
 
@@ -117,10 +122,26 @@ public struct AnswerDocument: Sendable {
     undoFinish(edit: &edit)
     let next = units.withUnsafeBufferPointer { hold.shownEnd($0) }
     if next > shown {
+      if canSkipSpaces(from: shown, to: next) {
+        work.read += next - shown
+        shown = next
+        return edit.change(to: &snapshot)
+      }
       parse(to: next, final: false, edit: &edit)
       settle(edit: &edit)
     }
     return edit.change(to: &snapshot)
+  }
+
+  /// Trailing whitespace on an open line outside a fence cannot change any block until more text follows.
+  private func canSkipSpaces(from start: Int, to end: Int) -> Bool {
+    guard start > 0, !hold.inFence else { return false }
+    if case .fence = safe.context { return false }
+    for i in start..<end {
+      let u = units[i]
+      if !isJSTrimWhitespace(u) || u == 10 || u == 13 || u & 0xFFFE == 0x2028 { return false }
+    }
+    return true
   }
 
   /// Puts back the open end as it was before `finish`.
@@ -148,18 +169,22 @@ public struct AnswerDocument: Sendable {
     var start = fast ?? safe
     let isFast = fast != nil
     fast = nil
-    let (base, reader) = units.withUnsafeBufferPointer { units -> (Int, BlockReader) in
+    let (base, reader, extraRead) = units.withUnsafeBufferPointer { units -> (Int, BlockReader, Int) in
+      var scanned = 0
       if isFast {
+        if fastIsGuarded { scanned += max(0, end - start.offset) }
         if !fastIsGuarded || !units.changesTheBlockBefore(start.offset, end) {
           var reader = makeReader(units, to: end, final: final)
-          if reader.read(from: &start) { return (start.node, reader) }
+          if reader.read(from: &start) { return (start.node, reader, scanned) }
+          scanned += reader.work.read
         }
         start = safe
       }
       var reader = makeReader(units, to: end, final: final)
       _ = reader.read(from: &start)
-      return (start.node, reader)
+      return (start.node, reader, scanned)
     }
+    work.read += extraRead
     take(reader)
     shown = end
     apply(reader.drafts, at: base, edit: &edit)
@@ -169,7 +194,11 @@ public struct AnswerDocument: Sendable {
   private mutating func growLine(to end: Int, edit: inout Edit) -> Bool {
     guard var line = openLine else { return false }
     openLine = nil
-    switch units.withUnsafeBufferPointer({ line.grow($0, to: end) }) {
+    var stepWork = ParseWork()
+    let growth = units.withUnsafeBufferPointer({ line.grow($0, to: end, work: &stepWork) })
+    work.read += stepWork.read
+    work.copied += stepWork.copied
+    switch growth {
     case .none: return false
     case .unchanged: break
     case .changed(let draft):
@@ -188,6 +217,8 @@ public struct AnswerDocument: Sendable {
   }
 
   private mutating func take(_ reader: BlockReader) {
+    work.read += reader.work.read
+    work.copied += reader.work.copied
     boundaries.append(contentsOf: reader.boundaries)
     safe = reader.safe
     fast = reader.fast
@@ -399,6 +430,7 @@ private struct Hold: Sendable {
   private var fence = 0
   private var isContext = false
   private var isMath = false
+  var inFence: Bool { fence > 0 || isMath }
   private var isTable = false
   /// The line before has a pipe, so the next line decides between a table and text.
   private var afterPipe = false
