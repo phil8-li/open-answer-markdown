@@ -42,6 +42,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `test-document.mjs` | Documents: any pieces, edits, keys, held text, errors, callbacks |
 | `test-open-tail.mjs` | Open table rows, list items, headings, unclosed markers and links, rewind boundaries, adversarial splits |
 | `test-limits-linear.mjs` | Worst-case adversarial inputs: linear read and copy scaling from 4 KB to 64 KB, rewind correctness, plain-text overhead |
+| `test-syntax-extended.mjs` | The syntax that documents add: where each rule acts, where it must not, and what shows while text arrives |
 | `test-change.mjs` | The receiver: each op, lost, repeated and broken changes, replay |
 | `test-change-v2.mjs` | Changes of version 2: each op with a place, bytes for a long row and item, the same snapshots as version 1 |
 | `test-content.mjs` | The content readers |
@@ -55,6 +56,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | --- | ---: | --- |
 | `cases.json` | 139 | Text to blocks |
 | `markdown-cases.json` | 30 | Extended links and tables, including streaming prefixes |
+| `syntax-extended-cases.json` | 104 | More syntax in documents, with cases where a rule must act and cases where it must not |
 | `fence-cases.json` | 11 | The two fence rules |
 | `document-cases.json` | 27 | Text and edits to nodes |
 | `change-cases.json` | 87 | Changes that apply, and changes that must fail |

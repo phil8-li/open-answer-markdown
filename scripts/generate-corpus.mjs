@@ -41,6 +41,7 @@ const UNICODE_WORDS = [
 const INLINE_SNIPPETS = [
   (pick) => `**${pick(UNICODE_WORDS)}**`,
   (pick) => `*${pick(UNICODE_WORDS)}*`,
+  (pick) => `***${pick(UNICODE_WORDS)}***`,
   (pick) => `\`${pick(UNICODE_WORDS)}\``,
   (pick) => `[${pick(UNICODE_WORDS)}](https://example.com/${pick(["a", "b", "q3"])})`,
   (pick) => `[${pick(UNICODE_WORDS)}](ref:doc-${pick(["alpha", "beta", "q3"])})`,
@@ -396,6 +397,7 @@ export function generateParityCorpus({ each = 3000, seed = 20261223 } = {}) {
   const atoms = [
     "*",
     "**",
+    "***",
     "`",
     "```",
     "````",

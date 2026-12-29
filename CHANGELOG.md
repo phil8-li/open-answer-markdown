@@ -20,6 +20,9 @@ There are no tags and no npm releases. A version is a commit on `main`.
 - **Rewindable local parse points** in both TypeScript (`src/answer-engine.ts`) and Swift (`Sources/AnswerMarkdown/`) for open table rows, open list items, open ATX headings, provisional whole-line bold (`**`) headings, open link destinations, and unclosed openers followed by completed inline spans. Cuts single-character open-row and unclosed-`**` parse work by >99.5% at 8 KB with 1.03x–1.20x doubling growth from 4 KB to 16 KB, while preserving all v1 block/change schemas, node keys, `acceptReference` filtering, and old snapshot immutability.
 - **Open-tail adversarial suite (`test-open-tail.mjs`)** and **independent alternating AB/BA offline benchmark (`scripts/bench-open-tail.mjs`)**, plus Swift regression tests in `Tests/AnswerMarkdownTests/DocumentTests.swift`.
 
+- **More syntax in documents,** in both languages, and in the older block parser and the TypeScript stream with `extendedMarkdown: true`. Their defaults and `legacyFences` are unchanged. [Rules](docs/SYNTAX.md#more-syntax-in-documents)
+  - `***a***` is one bold and italic run, without stars that stay in the text.
+
 ### Changed
 
 - **Swift `Prose.tail` ownership:** detaches stored parse state before updating so growing open runs append in place without per-update array copies, and preserves open-run state across newlines.

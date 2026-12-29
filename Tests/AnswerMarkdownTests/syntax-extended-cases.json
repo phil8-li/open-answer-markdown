@@ -1,0 +1,1497 @@
+[
+  {
+    "name": "bi-simple",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "markdown": "***both***",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "both", "bold": true, "italic": true }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "*" }, { "text": "both", "bold": true }, { "text": "*" }] }
+    ]
+  },
+  {
+    "name": "bi-in-sentence",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "markdown": "Check ***weather forecast*** before departure.",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Check " },
+          { "text": "weather forecast", "bold": true, "italic": true },
+          { "text": " before departure." }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Check *" },
+          { "text": "weather forecast", "bold": true },
+          { "text": "* before departure." }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-link-fills-span",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "markdown": "See ***[travel guide](https://example.com/guide)*** today.",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "See " },
+          { "text": "travel guide", "link": true, "href": "https://example.com/guide", "bold": true, "italic": true },
+          { "text": " today." }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "See *" },
+          { "text": "[travel guide](https://example.com/guide)", "bold": true },
+          { "text": "* today." }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-link-star-in-destination",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "markdown": "Open ***[release notes](https://example.com/v1*2)*** now.",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Open " },
+          { "text": "release notes", "link": true, "href": "https://example.com/v1*2", "bold": true, "italic": true },
+          { "text": " now." }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Open **" },
+          { "text": "[release notes](https://example.com/v1", "italic": true },
+          { "text": "2)*** now." }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-code-chars-inside",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "markdown": "Run ***code `x` here*** soon.",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Run " },
+          { "text": "code `x` here", "bold": true, "italic": true },
+          { "text": " soon." }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Run *" },
+          { "text": "code `x` here", "bold": true },
+          { "text": "* soon." }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-extra-trailing-star",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "markdown": "Note ***urgent**** end",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Note " },
+          { "text": "urgent", "bold": true, "italic": true },
+          { "text": "* end" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Note *" },
+          { "text": "urgent", "bold": true },
+          { "text": "** end" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-streaming-open",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "streaming": true,
+    "markdown": "Read ***notes",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "notes", "bold": true, "italic": true }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "*notes", "bold": true }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-streaming-one-closing-star",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "streaming": true,
+    "markdown": "Read ***notes*",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "notes", "bold": true, "italic": true }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read *" },
+          { "text": "notes", "bold": true }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-streaming-two-closing-stars",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "streaming": true,
+    "markdown": "Read ***notes**",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "notes", "bold": true, "italic": true }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read *" },
+          { "text": "notes", "bold": true }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-streaming-link-two-closing-stars",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "streaming": true,
+    "markdown": "Read ***[guide](https://example.com)**",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "guide", "link": true, "href": "https://example.com", "bold": true, "italic": true }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read *" },
+          { "text": "[guide](https://example.com)", "bold": true }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bi-cjk-and-emoji",
+    "group": "bold-italic",
+    "polarity": "positive",
+    "markdown": "***東京 🌧️ rain***",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "東京 🌧️ rain", "bold": true, "italic": true }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "*" }, { "text": "東京 🌧️ rain", "bold": true }, { "text": "*" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-bold-then-italic",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "***bold** italic*",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "*" }, { "text": "bold", "bold": true }, { "text": " italic*" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "*" }, { "text": "bold", "bold": true }, { "text": " italic*" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-italic-then-bold",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "***italic* bold**",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "**" }, { "text": "italic", "italic": true }, { "text": " bold**" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "**" }, { "text": "italic", "italic": true }, { "text": " bold**" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-escaped-opener",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "\\***x***",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "\\*" }, { "text": "x", "bold": true }, { "text": "*" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "\\*" }, { "text": "x", "bold": true }, { "text": "*" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-space-after-opener",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "*** a ***",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "*" }, { "text": " a ", "bold": true }, { "text": "*" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "*" }, { "text": " a ", "bold": true }, { "text": "*" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-four-stars",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "****four****",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "**" }, { "text": "four", "bold": true }, { "text": "**" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "**" }, { "text": "four", "bold": true }, { "text": "**" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-inside-inline-code",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "a `***b***` c",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "a " }, { "text": "***b***", "code": true }, { "text": " c" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "a " }, { "text": "***b***", "code": true }, { "text": " c" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-divider-line",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "***",
+    "blocks": [
+      { "type": "divider" }
+    ],
+    "legacyBlocks": [
+      { "type": "divider" }
+    ]
+  },
+  {
+    "name": "bi-neg-unclosed-after-finish",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "Read ***notes",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "Read ***notes" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "Read ***notes" }] }
+    ]
+  },
+  {
+    "name": "bi-neg-midword-stars",
+    "group": "bold-italic",
+    "polarity": "negative",
+    "markdown": "2***3",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "2***3" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "2***3" }] }
+    ]
+  },
+
+  {
+    "name": "dm-single-line-standalone",
+    "group": "display-math",
+    "polarity": "positive",
+    "documentOnly": true,
+    "markdown": "$$E = mc^2$$",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "code", "text": "E = mc^2", "lang": "math" }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "$$E = mc^2$$" }] }
+    ]
+  },
+  {
+    "name": "dm-surrounding-paragraphs",
+    "group": "display-math",
+    "polarity": "positive",
+    "documentOnly": true,
+    "markdown": "Before\n$$x + y$$\nAfter",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "Before" }] },
+      { "type": "code", "text": "x + y", "lang": "math" },
+      { "type": "p", "runs": [{ "text": "After" }] }
+    ]
+  },
+  {
+    "name": "dm-whitespace-padding",
+    "group": "display-math",
+    "polarity": "positive",
+    "documentOnly": true,
+    "markdown": "  $$  a^2 + b^2 = c^2  $$  ",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "code", "text": "a^2 + b^2 = c^2", "lang": "math" }
+    ]
+  },
+  {
+    "name": "dm-blank-line-separated",
+    "group": "display-math",
+    "polarity": "positive",
+    "documentOnly": true,
+    "markdown": "Weather model:\n\n$$T(h) = T_0 - 6.5h$$\n\nValid in dry air.",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "Weather model:" }] },
+      { "type": "code", "text": "T(h) = T_0 - 6.5h", "lang": "math" },
+      { "type": "p", "runs": [{ "text": "Valid in dry air." }] }
+    ]
+  },
+  {
+    "name": "dm-streaming-complete-with-newline",
+    "group": "display-math",
+    "polarity": "positive",
+    "documentOnly": true,
+    "streaming": true,
+    "markdown": "$$x + y$$\n",
+    "blocks": [
+      { "type": "code", "text": "x + y", "lang": "math" }
+    ]
+  },
+  {
+    "name": "dm-streaming-held-until-newline-or-finish",
+    "group": "display-math",
+    "polarity": "positive",
+    "documentOnly": true,
+    "streaming": true,
+    "markdown": "$$E = mc^2$$",
+    "blocks": []
+  },
+  {
+    "name": "dm-streaming-partial-held",
+    "group": "display-math",
+    "polarity": "positive",
+    "documentOnly": true,
+    "streaming": true,
+    "markdown": "$$E = mc",
+    "blocks": []
+  },
+  {
+    "name": "dm-neg-inline-formula",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "see $$a$$ here",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "see " }, { "text": "$$a$$" }, { "text": " here" }] }
+    ]
+  },
+  {
+    "name": "dm-neg-two-inline-dollars",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "$$5 and $$6",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "$$5 and $$" }, { "text": "6" }] }
+    ]
+  },
+  {
+    "name": "dm-neg-leading-text",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "x$$a$$",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "x" }, { "text": "$$a$$" }] }
+    ]
+  },
+  {
+    "name": "dm-neg-trailing-text-streaming-not-held",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "streaming": true,
+    "markdown": "$$x$$ and",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "$$x$$" }, { "text": " and" }] }
+    ]
+  },
+  {
+    "name": "dm-neg-empty-four-dollars",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "$$$$",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "$$$$" }] }
+    ]
+  },
+  {
+    "name": "dm-neg-whitespace-between-dollars",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "$$   $$",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "$$   $$" }] }
+    ]
+  },
+  {
+    "name": "dm-neg-inside-code-fence",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "```\n$$x$$\n```",
+    "blocks": [
+      { "type": "code", "text": "$$x$$" }
+    ]
+  },
+  {
+    "name": "dm-neg-inside-inline-code",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "`$$x$$`",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "$$x$$", "code": true }] }
+    ]
+  },
+  {
+    "name": "dm-neg-inside-list-item",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "- $$x$$",
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "$$x$$" }]] }
+    ]
+  },
+  {
+    "name": "dm-neg-inside-quote",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "> $$x$$",
+    "blocks": [
+      { "type": "quote", "runs": [{ "text": "$$x$$" }] }
+    ]
+  },
+  {
+    "name": "dm-neg-table-header-precedence",
+    "group": "display-math",
+    "polarity": "negative",
+    "documentOnly": true,
+    "markdown": "$$a|b$$\n--- | ---\n1 | 2",
+    "blocks": [
+      {
+        "type": "table",
+        "header": [[{ "text": "$$a" }], [{ "text": "b$$" }]],
+        "rows": [[[{ "text": "1" }], [{ "text": "2" }]]]
+      }
+    ]
+  },
+
+  {
+    "name": "tf-basic-with-lang",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~js\nconst rain = 5\n~~~",
+    "blocks": [
+      { "type": "code", "text": "const rain = 5", "lang": "js" }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~js const rain = 5 ~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-four-wrapping-three",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~~\n~~~\n~~~~",
+    "blocks": [
+      { "type": "code", "text": "~~~" }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~~ ~~~ ~~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-longer-closing-fence",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~\nline one\n~~~~~",
+    "blocks": [
+      { "type": "code", "text": "line one" }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~ line one ~~~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-unclosed-streaming",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "streaming": true,
+    "markdown": "~~~py\ntemp = 21",
+    "blocks": [
+      { "type": "code", "text": "temp = 21", "lang": "py" }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~py temp = 21" }] }
+    ]
+  },
+  {
+    "name": "tf-indented",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "  ~~~ts\nconst day = 1\n  ~~~",
+    "blocks": [
+      { "type": "code", "text": "const day = 1", "lang": "ts" }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~ts const day = 1 ~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-backticks-inside-tilde-fence",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~\n```\n~~~",
+    "blocks": [
+      { "type": "code", "text": "```" }
+    ]
+  },
+  {
+    "name": "tf-tildes-inside-backtick-fence",
+    "group": "tilde-fence",
+    "polarity": "negative",
+    "markdown": "```\n~~~\n```",
+    "blocks": [
+      { "type": "code", "text": "~~~" }
+    ],
+    "legacyBlocks": [
+      { "type": "code", "text": "~~~" }
+    ]
+  },
+  {
+    "name": "tf-backtick-allowed-in-tilde-info",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~a`b\nbody\n~~~",
+    "blocks": [
+      { "type": "code", "text": "body", "lang": "a`b" }
+    ]
+  },
+  {
+    "name": "tf-closing-line-with-text-stays-body",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~\nline\n~~~notclose\n~~~",
+    "blocks": [
+      { "type": "code", "text": "line\n~~~notclose" }
+    ]
+  },
+  {
+    "name": "tf-shorter-closing-line-stays-body",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~~\nline\n~~~\n~~~~",
+    "blocks": [
+      { "type": "code", "text": "line\n~~~" }
+    ]
+  },
+  {
+    "name": "tf-data-fence-options",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~options\nCompare :: Compare both days\n~~~",
+    "blocks": [
+      { "type": "options", "options": [{ "label": "Compare", "prompt": "Compare both days" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~options Compare :: Compare both days ~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-data-fence-tools",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~tools\nweather.search :: June\n~~~",
+    "blocks": [
+      { "type": "tools", "items": [{ "tool": "weather.search", "target": "June" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~tools weather.search :: June ~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-data-fence-context",
+    "group": "tilde-fence",
+    "polarity": "positive",
+    "markdown": "~~~context\ndoc-1\n~~~",
+    "blocks": [
+      { "type": "context", "refs": ["doc-1"] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~context doc-1 ~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-neg-two-tildes-strikethrough",
+    "group": "tilde-fence",
+    "polarity": "negative",
+    "markdown": "~~strike~~",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "~~strike~~" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~strike~~" }] }
+    ]
+  },
+  {
+    "name": "tf-neg-inline-tilde-on-opener",
+    "group": "tilde-fence",
+    "polarity": "negative",
+    "markdown": "~~~a~~~",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "~~~a~~~" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~~a~~~" }] }
+    ]
+  },
+  {
+    "name": "tf-neg-two-tildes-multiline",
+    "group": "tilde-fence",
+    "polarity": "negative",
+    "markdown": "~~\nplain text\n~~",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "~~ plain text ~~" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "~~ plain text ~~" }] }
+    ]
+  },
+  {
+    "name": "tf-neg-inline-tildes-in-sentence",
+    "group": "tilde-fence",
+    "polarity": "negative",
+    "markdown": "Before ~~~ middle ~~~ after",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "Before ~~~ middle ~~~ after" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "Before ~~~ middle ~~~ after" }] }
+    ]
+  },
+
+  {
+    "name": "eli-dash-space",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "- ",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "-" }] }
+    ]
+  },
+  {
+    "name": "eli-dash-bare",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "-",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "-" }] }
+    ]
+  },
+  {
+    "name": "eli-star-space",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "* ",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "*" }] }
+    ]
+  },
+  {
+    "name": "eli-bullet-space",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "• ",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "•" }] }
+    ]
+  },
+  {
+    "name": "eli-ordered-one-dot",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "1. ",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "list", "ordered": true, "items": [[{ "text": "" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "1." }] }
+    ]
+  },
+  {
+    "name": "eli-ordered-zero-paren",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "0) ",
+    "beforeFinish": [],
+    "blocks": [
+      { "type": "list", "ordered": true, "items": [[{ "text": "" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "0)" }] }
+    ]
+  },
+  {
+    "name": "eli-empty-then-nonempty",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "- \n- rain",
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "" }], [{ "text": "rain" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "-" }] },
+      { "type": "list", "items": [[{ "text": "rain" }]] }
+    ]
+  },
+  {
+    "name": "eli-empty-between-nonempty",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "- sunny\n- \n- cloudy",
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "sunny" }], [{ "text": "" }], [{ "text": "cloudy" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "list", "items": [[{ "text": "sunny" }]] },
+      { "type": "p", "runs": [{ "text": "-" }] },
+      { "type": "list", "items": [[{ "text": "cloudy" }]] }
+    ]
+  },
+  {
+    "name": "eli-nonempty-then-bare-dash",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "- One\n-",
+    "beforeFinish": [
+      { "type": "list", "items": [[{ "text": "One" }]] }
+    ],
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "One" }], [{ "text": "" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "list", "items": [[{ "text": "One" }]] },
+      { "type": "p", "runs": [{ "text": "-" }] }
+    ]
+  },
+  {
+    "name": "eli-ordered-empty-between",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "markdown": "1. First\n2. \n3. Third",
+    "blocks": [
+      { "type": "list", "ordered": true, "items": [[{ "text": "First" }], [{ "text": "" }], [{ "text": "Third" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "list", "ordered": true, "items": [[{ "text": "First" }]] },
+      { "type": "p", "runs": [{ "text": "2." }] },
+      { "type": "list", "ordered": true, "items": [[{ "text": "Third" }]] }
+    ]
+  },
+  {
+    "name": "eli-streaming-complete-empty-then-item",
+    "group": "empty-list-item",
+    "polarity": "positive",
+    "streaming": true,
+    "markdown": "- \n- rain",
+    "blocks": [
+      { "type": "list", "items": [[{ "text": "" }], [{ "text": "rain" }]] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "-" }] },
+      { "type": "list", "items": [[{ "text": "rain" }]] }
+    ]
+  },
+  {
+    "name": "eli-neg-plus-not-a-list",
+    "group": "empty-list-item",
+    "polarity": "negative",
+    "markdown": "+ ",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "+" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "+" }] }
+    ]
+  },
+  {
+    "name": "eli-neg-dash-without-space",
+    "group": "empty-list-item",
+    "polarity": "negative",
+    "markdown": "-foo",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "-foo" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "-foo" }] }
+    ]
+  },
+  {
+    "name": "eli-neg-divider-dashes",
+    "group": "empty-list-item",
+    "polarity": "negative",
+    "markdown": "---",
+    "blocks": [
+      { "type": "divider" }
+    ],
+    "legacyBlocks": [
+      { "type": "divider" }
+    ]
+  },
+  {
+    "name": "eli-neg-divider-stars",
+    "group": "empty-list-item",
+    "polarity": "negative",
+    "markdown": "***",
+    "blocks": [
+      { "type": "divider" }
+    ],
+    "legacyBlocks": [
+      { "type": "divider" }
+    ]
+  },
+  {
+    "name": "eli-neg-standalone-answer-number",
+    "group": "empty-list-item",
+    "polarity": "negative",
+    "markdown": "42.",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "42." }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "42." }] }
+    ]
+  },
+  {
+    "name": "eli-neg-under-open-paragraph",
+    "group": "empty-list-item",
+    "polarity": "negative",
+    "markdown": "a\n-",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "a -" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "a -" }] }
+    ]
+  },
+
+  {
+    "name": "al-https-basic",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.com",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com", "link": true, "href": "https://example.com" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com" }] }
+    ]
+  },
+  {
+    "name": "al-http-path-query-fragment",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "http://example.org/a/b?x=1&y=2#z",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "http://example.org/a/b?x=1&y=2#z", "link": true, "href": "http://example.org/a/b?x=1&y=2#z" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "http://example.org/a/b?x=1&y=2#z" }] }
+    ]
+  },
+  {
+    "name": "al-uppercase-scheme",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "HTTPS://example.com/Path",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "HTTPS://example.com/Path", "link": true, "href": "HTTPS://example.com/Path" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "HTTPS://example.com/Path" }] }
+    ]
+  },
+  {
+    "name": "al-trailing-period",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "Visit https://example.com.",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Visit " },
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": "." }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "Visit https://example.com." }] }
+    ]
+  },
+  {
+    "name": "al-wrapped-parens",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "(https://example.com)",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "(" },
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": ")" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "(https://example.com)" }] }
+    ]
+  },
+  {
+    "name": "al-wrapped-brackets",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "[see https://example.com]",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "[see " },
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": "]" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "[see https://example.com]" }] }
+    ]
+  },
+  {
+    "name": "al-trailing-comma",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.com, next",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": ", next" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com, next" }] }
+    ]
+  },
+  {
+    "name": "al-trailing-bang",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.com!",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": "!" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com!" }] }
+    ]
+  },
+  {
+    "name": "al-trailing-question",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.com?",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": "?" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com?" }] }
+    ]
+  },
+  {
+    "name": "al-trailing-semicolon",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.com;",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": ";" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com;" }] }
+    ]
+  },
+  {
+    "name": "al-trailing-colon",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.com:",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": ":" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com:" }] }
+    ]
+  },
+  {
+    "name": "al-balanced-parens-inside-url",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          {
+            "text": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+            "link": true,
+            "href": "https://en.wikipedia.org/wiki/Rust_(programming_language)"
+          }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://en.wikipedia.org/wiki/Rust_(programming_language)" }] }
+    ]
+  },
+  {
+    "name": "al-balanced-parens-wrapped-and-period",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "(see https://en.wikipedia.org/wiki/Rust_(programming_language).)",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "(see " },
+          {
+            "text": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+            "link": true,
+            "href": "https://en.wikipedia.org/wiki/Rust_(programming_language)"
+          },
+          { "text": ".)" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "(see https://en.wikipedia.org/wiki/Rust_(programming_language).)" }] }
+    ]
+  },
+  {
+    "name": "al-citation-after-url",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "See https://example.com[1]",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "See " },
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": "[1]" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "See https://example.com[1]" }] }
+    ]
+  },
+  {
+    "name": "al-cjk-adjacent",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "请看https://example.com。",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "请看" },
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": "。" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "请看https://example.com。" }] }
+    ]
+  },
+  {
+    "name": "al-inside-bold",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "Read **https://example.com** now",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "https://example.com", "link": true, "href": "https://example.com", "bold": true },
+          { "text": " now" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "https://example.com", "bold": true },
+          { "text": " now" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "al-inside-italic",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "Read *https://example.com* now",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "https://example.com", "link": true, "href": "https://example.com", "italic": true },
+          { "text": " now" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "https://example.com", "italic": true },
+          { "text": " now" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "al-inside-bold-italic",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "Read ***https://example.com*** now",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "https://example.com", "link": true, "href": "https://example.com", "bold": true, "italic": true },
+          { "text": " now" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Read *" },
+          { "text": "https://example.com", "bold": true },
+          { "text": "* now" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "al-streaming-terminated-by-space",
+    "group": "autolink",
+    "polarity": "positive",
+    "streaming": true,
+    "markdown": "Visit https://example.com next",
+    "blocks": [
+      {
+        "type": "p",
+        "runs": [
+          { "text": "Visit " },
+          { "text": "https://example.com", "link": true, "href": "https://example.com" },
+          { "text": " next" }
+        ]
+      }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "Visit https://example.com next" }] }
+    ]
+  },
+  {
+    "name": "al-neg-inside-inline-code",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "`https://example.com`",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com", "code": true }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com", "code": true }] }
+    ]
+  },
+  {
+    "name": "al-neg-inside-markdown-link",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "[https://example.com](https://other.org)",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com", "link": true, "href": "https://other.org" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://example.com", "link": true, "href": "https://other.org" }] }
+    ]
+  },
+  {
+    "name": "al-neg-non-http-scheme",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "foo://bar",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "foo://bar" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "foo://bar" }] }
+    ]
+  },
+  {
+    "name": "al-neg-javascript-scheme",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "javascript:alert(1)",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "javascript:alert(1)" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "javascript:alert(1)" }] }
+    ]
+  },
+  {
+    "name": "al-neg-bare-https-only",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "https://" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "https://" }] }
+    ]
+  },
+  {
+    "name": "al-neg-bare-http-only",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "http://",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "http://" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "http://" }] }
+    ]
+  },
+  {
+    "name": "al-neg-letter-prefix",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "xhttps://example.com",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "xhttps://example.com" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "xhttps://example.com" }] }
+    ]
+  },
+  {
+    "name": "al-neg-underscore-prefix",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "my_https://example.com",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "my_https://example.com" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "my_https://example.com" }] }
+    ]
+  },
+  {
+    "name": "al-neg-email-and-plain-words",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "Contact reader@example.com for reading notes.",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "Contact reader@example.com for reading notes." }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "Contact reader@example.com for reading notes." }] }
+    ]
+  },
+  {
+    "name": "al-neg-after-link-opener-finished",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "[a](https://example.com",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "[a](https://example.com" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "[a](https://example.com" }] }
+    ]
+  },
+  {
+    "name": "al-neg-after-link-opener-streaming",
+    "group": "autolink",
+    "polarity": "negative",
+    "streaming": true,
+    "markdown": "[a](https://example.com",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "a" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "a" }] }
+    ]
+  },
+  {
+    "name": "al-neg-streaming-mid-url",
+    "group": "autolink",
+    "polarity": "negative",
+    "streaming": true,
+    "markdown": "Visit https://example.com",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "Visit https://example.com" }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "Visit https://example.com" }] }
+    ]
+  },
+  {
+    "name": "al-neg-streaming-mid-url-trailing-dot",
+    "group": "autolink",
+    "polarity": "negative",
+    "streaming": true,
+    "markdown": "Visit https://example.com.",
+    "blocks": [
+      { "type": "p", "runs": [{ "text": "Visit https://example.com." }] }
+    ],
+    "legacyBlocks": [
+      { "type": "p", "runs": [{ "text": "Visit https://example.com." }] }
+    ]
+  }
+]

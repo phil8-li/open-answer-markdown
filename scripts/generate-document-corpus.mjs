@@ -119,6 +119,7 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
   const atoms = [
     "*",
     "**",
+    "***",
     "`",
     "```",
     "````",

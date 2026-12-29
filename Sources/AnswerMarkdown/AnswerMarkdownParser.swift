@@ -231,7 +231,7 @@ struct InlineReader {
   let math: Bool
   var extended = true
 
-  enum Kind { case code, link, bold, italic, math }
+  enum Kind { case code, link, style, math }
 
   struct Span {
     var start: Int
@@ -239,6 +239,20 @@ struct InlineReader {
     var kind: Kind
     /// The `]` of a link.
     var bracket = -1
+    /// The stars before a styled text: 1 is italic, 2 is bold, 3 is both.
+    var width = 0
+    /// The first star after it.
+    var close = -1
+  }
+
+  /// What one or two stars at the end of the text are after `***text`.
+  enum PartialClose {
+    /// The start of the closer, so the text has its style now.
+    case shown
+    /// The start of the closer, so nothing is decided.
+    case open
+    /// All stars that there are.
+    case final
   }
 
   /// Why an opener did not start a span.
@@ -278,19 +292,34 @@ struct InlineReader {
 
   // Only ambiguous inputs need a second pass. A wider span cannot swallow
   // a complete link that the default grammar already recognized.
-  private func existingLinks(_ lo: Int, _ hi: Int) -> [Int] {
+  private func existingLinks(_ lo: Int, _ hi: Int, _ partial: PartialClose) -> [Int] {
     guard extended else { return [] }
     let first = units.find(91, lo, hi)
     guard first < hi, units.find(91, first + 1, hi) < hi, units.find(93, first, hi) < hi else { return [] }
     var links: [Int] = []
-    InlineReader(units: units, math: math, extended: false).scan(lo, hi, failed: { _, _ in false }, span: { s in
-      if s.kind == .link { links.append(s.start) }
-    })
+    // It has the three stars too, so both scans end this style at the same place.
+    InlineReader(units: units, math: math, extended: false).scan(
+      lo, hi, partial: partial == .open ? .shown : partial, triples: true, failed: { _, _ in false },
+      span: { s in
+        if s.kind == .link { links.append(s.start) }
+      })
     return links
   }
 
-  private func scan(_ lo: Int, _ hi: Int, failed: (Int, Failure) -> Bool, span: (Span) -> Void) {
-    let keep = existingLinks(lo, hi)
+  /// Three stars open bold and italic text together, also at the end of a text that still arrives.
+  private func isTriple(_ at: Int, _ hi: Int) -> Bool {
+    units.hasPrefix("***", at: at, hi) && (at + 3 == hi || (units[at + 3] != 42 && !isJSTrimWhitespace(units[at + 3])))
+  }
+
+  private func scan(
+    _ lo: Int, _ hi: Int, partial: PartialClose = .shown, triples: Bool = false, failed: (Int, Failure) -> Bool, span: (Span) -> Void
+  ) {
+    let keep = existingLinks(lo, hi, partial)
+    var last = lo
+    func emit(_ found: Span) {
+      last = found.end
+      span(found)
+    }
     var next = 0
     var bracket = -1
     var paren = -1
@@ -325,7 +354,7 @@ struct InlineReader {
         if close < hi && close > limit { break }
         if close > i && close < hi {
           i = close + 1
-          span(Span(start: start, end: i, kind: .code))
+          emit(Span(start: start, end: i, kind: .code))
           continue
         }
         failure = close == hi ? .open : .deadButHeals
@@ -334,10 +363,32 @@ struct InlineReader {
         if close == hi { failure = .open }
         else if close >= 0 && close < limit {
           i = close + 1
-          span(Span(start: start, end: i, kind: .link, bracket: bracket))
+          emit(Span(start: start, end: i, kind: .link, bracket: bracket))
           continue
         }
       case 42:
+        if (extended || triples) && isTriple(start, hi)
+          && (start == last || units[start - 1] != 42 || units.isEscaped(start - 1, from: lo))
+        {
+          let body = start + 3
+          let link = extended && body < hi && units[body] == 91 ? linkEnd(body) : -1
+          let from = link >= 0 && link < hi ? link + 1 : body
+          if from > body && units.find(42, body, from) < from && failed(start, .differentClose) { return }
+          let close = units.findOpen(42, from, hi, from: lo)
+          let isWhole = units.hasPrefix("***", at: close, hi)
+          let isPart = !isWhole && partial != .final && close < hi && units.trimmedStars(close, hi) == hi
+          if close == hi || (isPart && partial == .open) {
+            failure = .open
+            break
+          }
+          if isWhole || isPart {
+            if close > limit && !(body == limit && link == close - 1) { break }
+            i = min(close + 3, hi)
+            emit(Span(start: start, end: i, kind: .style, bracket: link == close - 1 ? bracket : -1, width: 3, close: close))
+            continue
+          }
+          // The first of the three stars is text.
+        }
         let body = i < hi && units[i] == 42 ? i + 1 : i
         let link = extended && body < hi && units[body] == 91 ? linkEnd(body) : -1
         let from = link >= 0 && link < hi ? link + 1 : body
@@ -353,7 +404,7 @@ struct InlineReader {
             failure = .open
           } else if units[close + 1] == 42 {
             i = close + 2
-            span(Span(start: start, end: i, kind: .bold, bracket: link == close - 1 ? bracket : -1))
+            emit(Span(start: start, end: i, kind: .style, bracket: link == close - 1 ? bracket : -1, width: 2, close: close))
             continue
           } else if !isJSTrimWhitespace(units[i + 1]) {
             failure = .deadButHeals
@@ -363,7 +414,7 @@ struct InlineReader {
           if close < hi && close > limit && !(body == limit && link == close - 1) { break }
           if close < hi {
             i = close + 1
-            span(Span(start: start, end: i, kind: .italic, bracket: link == close - 1 ? bracket : -1))
+            emit(Span(start: start, end: i, kind: .style, bracket: link == close - 1 ? bracket : -1, width: 1, close: close))
             continue
           }
           failure = .open
@@ -375,7 +426,7 @@ struct InlineReader {
         if close < hi && close > limit { break }
         if close > i + 1 && close < hi {
           i = close + 2
-          span(Span(start: start, end: i, kind: .math))
+          emit(Span(start: start, end: i, kind: .math))
           continue
         }
         failure = close == hi ? .openMath : .dead
@@ -390,7 +441,7 @@ struct InlineReader {
         if close < hi && close > limit { break }
         if close > i && close < hi {
           i = close + 2
-          span(Span(start: start, end: i, kind: .math))
+          emit(Span(start: start, end: i, kind: .math))
           continue
         }
         failure = close == hi ? .openMath : .dead
@@ -493,7 +544,7 @@ struct InlineReader {
     var out = Output(last: lo, recordStarts: recordStarts)
     var end = End.closed
     if !streaming {
-      scan(lo, hi, failed: { _, _ in false }, span: { add($0, to: &out) })
+      scan(lo, hi, partial: .final, failed: { _, _ in false }, span: { add($0, to: &out) })
       if out.last < hi {
         if recordStarts { out.starts.append(out.last) }
         out.runs.append(AnswerRun(text: units.string(out.last, hi)))
@@ -546,7 +597,7 @@ struct InlineReader {
     var body = hi
     if math {
       var open: Openers = []
-      scan(lo, hi, failed: { at, why in
+      scan(lo, hi, partial: checkpoint ? .open : .shown, failed: { at, why in
         // Keep the last style the default scan can close earlier as context for later links.
         if checkpoint && why == .differentClose { body = at }
         if why == .openMath { body = min(body, at) }
@@ -585,17 +636,21 @@ struct InlineReader {
     !run.bold && !run.italic && !run.code && !run.link && run.ref == nil
   }
 
+  private func styled(_ run: AnswerRun, _ width: Int) -> AnswerRun {
+    var run = run
+    run.bold = width > 1
+    run.italic = width != 2
+    return run
+  }
+
   private func run(_ span: Span) -> AnswerRun {
     switch span.kind {
     case .code: return AnswerRun(text: units.string(span.start + 1, span.end - 1), code: true)
-    case .bold, .italic:
-      let width = span.kind == .bold ? 2 : 1
-      let lo = span.start + width, hi = span.end - width
-      var body = span.bracket < 0 ? AnswerRun(text: units.string(lo, hi))
-        : run(Span(start: lo, end: hi, kind: .link, bracket: span.bracket))
-      body.bold = span.kind == .bold
-      body.italic = span.kind == .italic
-      return body
+    case .style:
+      let lo = span.start + span.width
+      let body = span.bracket < 0 ? AnswerRun(text: units.string(lo, span.close))
+        : run(Span(start: lo, end: span.close, kind: .link, bracket: span.bracket))
+      return styled(body, span.width)
     case .math: return AnswerRun(text: units.string(span.start, span.end))
     case .link:
       let label = units.string(span.start + 1, span.bracket)
@@ -611,7 +666,7 @@ struct InlineReader {
   /// Runs of a text that is still arriving: an opener without its closer already has its style.
   private func heal(_ lo: Int, _ hi: Int, isEnd: Bool, into out: inout Output) -> End {
     var final: Span?
-    scan(lo, hi, failed: { _, _ in false }, span: { span in
+    scan(lo, hi, partial: isEnd ? .shown : .final, failed: { _, _ in false }, span: { span in
       add(span, to: &out)
       final = span
     })
@@ -620,15 +675,14 @@ struct InlineReader {
       let index = out.runs.count - 2
       let before = out.runs[index]
       if isPlain(before), let opener = healOpener(span.start - before.text.utf16.count, span.start),
-        opener.kind != .code, opener.at + (opener.kind == .bold ? 2 : 1) == span.start {
-        out.runs[index + 1].bold = opener.kind == .bold
-        out.runs[index + 1].italic = opener.kind == .italic
+        opener.width > 0, opener.at + opener.width == span.start {
+        out.runs[index + 1] = styled(out.runs[index + 1], opener.width)
         out.runs[index].text.removeLast(utf8Bytes: span.start - opener.at)
         if out.runs[index].text.isEmpty { out.runs.remove(at: index) }
       }
     }
     // `**bold*` waits for its last star: the scan sees a star and an italic span.
-    if isEnd, let span = final, span.end == hi, span.kind == .italic, span.start > lo, units[span.start - 1] == 42,
+    if isEnd, let span = final, span.end == hi, span.width == 1, span.start > lo, units[span.start - 1] == 42,
       !units.isEscaped(span.start - 1, from: lo), !units.isEscaped(hi - 1, from: lo), out.runs.count >= 2,
       isPlain(out.runs[out.runs.count - 2])
     {
@@ -650,46 +704,37 @@ struct InlineReader {
       if out.recordStarts { out.starts.append(last) }
       out.runs.append(AnswerRun(text: pendingLabel(last, opener.at)))
     }
-    var run = AnswerRun(text: "")
-    var start = opener.at + 1
-    var stop = hi
-    switch opener.kind {
-    case .code:
-      if out.recordStarts { out.starts.append(start) }
+    let start = opener.at + max(1, opener.width)
+    if out.recordStarts { out.starts.append(start) }
+    if opener.width == 0 {
       if start == hi { return .closed }
       out.runs.append(AnswerRun(text: units.string(start, hi), code: true))
       return .text
-    case .bold:
-      run.bold = true
-      start += 1
-      if out.recordStarts { out.starts.append(start) }
-      while stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
-    default:
-      run.italic = true
-      if out.recordStarts { out.starts.append(start) }
     }
+    var stop = hi
+    while opener.width > 1 && stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
     if units.trimmed(start, stop).isEmpty { return .closed }
-    run.text = pendingLabel(start, stop)
-    out.runs.append(run)
+    out.runs.append(styled(AnswerRun(text: pendingLabel(start, stop)), opener.width))
     return labelStaysOpen(start, stop) ? .text : .closed
   }
 
-  private func healOpener(_ lo: Int, _ hi: Int) -> (at: Int, kind: Kind)? {
+  /// The first mark that later text can close, with its number of stars, or 0 for code.
+  private func healOpener(_ lo: Int, _ hi: Int) -> (at: Int, width: Int)? {
     var code = -1
-    var bold = -1
-    var italic = -1
+    var style: (at: Int, width: Int)?
     for i in lo..<hi where units[i] == 42 || units[i] == 96 {
       if units.isEscaped(i, from: lo) { continue }
       if units[i] == 96 {
         code = code == -1 ? i : -1
         continue
       }
-      let next = i + 1 < hi ? units[i + 1] : 0
-      if bold == -1 && next == 42 && !(i + 2 < hi && isJSTrimWhitespace(units[i + 2])) { bold = i }
-      if italic == -1 && next != 42 && !isJSTrimWhitespace(next) && !isHealWord(before: i, from: lo) { italic = i }
+      if style != nil { continue }
+      let width = !units.hasPrefix("**", at: i, hi) ? 1 : extended && isTriple(i, hi) ? 3 : 2
+      if i + width < hi && isJSTrimWhitespace(units[i + width]) { continue }
+      if width > 1 || !isHealWord(before: i, from: lo) { style = (i, width) }
     }
-    let found = [(code, Kind.code), (bold, .bold), (italic, .italic)].filter { $0.0 != -1 }
-    return found.min(by: { $0.0 < $1.0 }).map { (at: $0.0, kind: $0.1) }
+    if code >= 0 && code < style?.at ?? hi { return (code, 0) }
+    return style
   }
 
   /// `[\p{L}\p{M}\p{N}\p{So}\p{Sk}\u200d*]` on the scalar before `at`. Marks and emoji belong to the word before them.
@@ -822,7 +867,7 @@ struct InlineReader {
     var blocker = bracket
     var stopped = false
     var passed: Openers = []
-    scan(lo, hi, failed: { at, why in
+    scan(lo, hi, partial: .open, failed: { at, why in
       if stopped || at > bracket { return true }
       if why == .differentClose { return false }
       if why != .dead && at < blocker { blocker = at }
@@ -2660,6 +2705,13 @@ extension UnsafeBufferPointer where Element == UInt16 {
     var i = lo
     while i < hi && self[i] == 96 { i += 1 }
     return i - lo >= 3 && find(96, i, hi) == hi ? i - lo : nil
+  }
+
+  /// The first position from `start` on that has no star.
+  fileprivate func trimmedStars(_ start: Int, _ hi: Int) -> Int {
+    var i = start
+    while i < hi && self[i] == 42 { i += 1 }
+    return i
   }
 
   func singleHeader(_ lo: Int, _ hi: Int) -> Bool {

@@ -1,6 +1,6 @@
 # Syntax
 
-The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default output of `parseAnswerMarkdown` in both languages. Documents use [extended link and table rules](#links-and-tables-in-documents). Unknown syntax stays as readable text.
+The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default output of `parseAnswerMarkdown` in both languages. Documents use [extended link and table rules](#links-and-tables-in-documents) and [more syntax](#more-syntax-in-documents). Unknown syntax stays as readable text.
 
 ## Blocks
 
@@ -50,6 +50,12 @@ Documents always use the following rules. To use them with `parseAnswerMarkdown`
 | --- |
 | 1 |
 ```
+
+## More syntax in documents
+
+These rules are on where the [link and table rules](#links-and-tables-in-documents) are: always in documents, and with `extendedMarkdown: true` in `parseAnswerMarkdown` and the TypeScript stream. The [shared examples](../Tests/AnswerMarkdownTests/syntax-extended-cases.json) also have text that each rule must leave alone.
+
+- **Bold and italic.** `***a***` gives one run with `bold` and `italic`. A link that fills it is one link run with both. The opening mark is exactly three stars, and the text starts right after it. If the next star starts only one or two stars, the first star is text: `***a** b` gives `*` and bold `a`. While text arrives, `***a`, `***a*` and `***a**` show `a` in both styles.
 
 ## Fences
 

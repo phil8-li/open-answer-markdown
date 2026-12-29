@@ -17,7 +17,15 @@ function isHealWord(text, at) {
         return false;
     return /^[\p{L}\p{M}\p{N}\p{So}\p{Sk}\u200d*]/u.test(text.slice(at - (splitsSurrogatePair(text, at - 1) ? 2 : 1), at));
 }
-function healOpener(tail) {
+const isTriple = (text, at) => /^\*{3}(?![\s*])/.test(text.slice(at, at + 4));
+function styled(run, width) {
+    if (width > 1)
+        run.bold = true;
+    if (width !== 2)
+        run.italic = true;
+    return run;
+}
+function healOpener(tail, g) {
     let code = -1;
     let style;
     for (let i = 0; i < tail.length; i++) {
@@ -31,14 +39,11 @@ function healOpener(tail) {
         if (style)
             continue;
         const next = tail[i + 1];
-        if (next === "*") {
-            if (!isHealSpace(tail[i + 2]))
-                style = { at: i, end: i + 2, kind: "bold" };
-        }
-        else if (!isHealSpace(next) && !isHealWord(tail, i))
-            style = { at: i, end: i + 1, kind: "italic" };
+        const width = next !== "*" ? 1 : g.extended && isTriple(tail, i) ? 3 : 2;
+        if (!isHealSpace(tail[i + width]) && (width > 1 || !isHealWord(tail, i)))
+            style = { at: i, end: i + width, width };
     }
-    return code >= 0 && (!style || code < style.at) ? { at: code, end: code + 1, kind: "code" } : style;
+    return code >= 0 && (!style || code < style.at) ? { at: code, end: code + 1, width: 0 } : style;
 }
 function linkRun(label, href) {
     const ref = href.startsWith("ref:") ? href.slice(4).trim() : "";
@@ -90,12 +95,12 @@ function oddBackticks(text, start = 0) {
 const formulas = new WeakSet();
 const isPlain = (run) => !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run);
 function scanInline(text, g, runs, options = {}) {
-    const { protectedSpans, stopAtFormula, decided, links, openers } = options;
+    const { protectedSpans, stopAtFormula, decided, links, openers, final } = options;
     let last = 0;
     let next = 0;
     const keep = [];
     if (g.extended && text.includes("](") && text.indexOf("[") !== text.lastIndexOf("[")) {
-        scanInline(text, { ...g, extended: false }, undefined, { links: keep });
+        scanInline(text, { ...g, extended: false }, undefined, { links: keep, final });
     }
     let italicAt = -1;
     let bracket = -1;
@@ -144,21 +149,30 @@ function scanInline(text, g, runs, options = {}) {
             open = end === text.length;
         }
         else if (ch === 42) {
-            if (text[i + 1] === "*")
-                width = 2;
-            const body = i + width;
-            if (g.extended && text[body] === "[")
-                link = linkEnd(body);
-            const from = link >= 0 && link < text.length ? link + 1 : body;
-            if (decided && from > body && text.slice(body, from).includes("*"))
-                differentClose = i;
-            if (width === 2 || (body < text.length && !/\s/.test(text[body])))
-                end = nextDelimiter(text, "*", from);
-            if (width === 1)
-                open = end < 0 && !/^\s/.test(text.slice(body, body + 1));
-            else {
-                open = end < 0 || (end > body && end + 1 === text.length);
-                heals = !open && (end === body || text[end + 1] !== "*");
+            if (text[i + 1] === "*") {
+                width = (g.extended || links) && isTriple(text, i) && (i === last || text[i - 1] !== "*" || escapedDelimiter(text, i - 1)) ? 3 : 2;
+            }
+            for (;; width--) {
+                const body = i + width;
+                link = g.extended && text[body] === "[" ? linkEnd(body) : -1;
+                const from = link >= 0 && link < text.length ? link + 1 : body;
+                if (decided && from > body && text.slice(body, from).includes("*"))
+                    differentClose = i;
+                if (width > 1 || (body < text.length && !/\s/.test(text[body])))
+                    end = nextDelimiter(text, "*", from);
+                if (width === 1)
+                    open = end < 0 && !/^\s/.test(text.slice(body, body + 1));
+                else if (width === 2) {
+                    open = end < 0 || (end > body && end + 1 === text.length);
+                    heals = !open && (end === body || text[end + 1] !== "*");
+                }
+                else {
+                    const isPart = end >= 0 && !text.startsWith("***", end);
+                    if (isPart && (final || !/^\*\*?$/.test(text.slice(end))))
+                        continue;
+                    open = end < 0 || (isPart && !!decided);
+                }
+                break;
             }
         }
         else {
@@ -225,9 +239,7 @@ function scanInline(text, g, runs, options = {}) {
             if (ch === 91 || link === end - 1) {
                 const start = ch === 91 ? i : i + width;
                 const run = linkRun(text.slice(start + 1, bracket), text.slice(bracket + 2, ch === 91 ? end : link));
-                if (ch === 42)
-                    run[width === 2 ? "bold" : "italic"] = true;
-                runs.push(run);
+                runs.push(ch === 42 ? styled(run, width) : run);
             }
             else if (formula) {
                 const run = { text: text.slice(i, end + 2) };
@@ -235,7 +247,8 @@ function scanInline(text, g, runs, options = {}) {
                 runs.push(run);
             }
             else {
-                runs.push({ text: text.slice(i + width, end), [ch === 96 ? "code" : width === 2 ? "bold" : "italic"]: true });
+                const run = { text: text.slice(i + width, end) };
+                runs.push(ch === 96 ? { ...run, code: true } : styled(run, width));
             }
         }
         if (decided) {
@@ -247,7 +260,7 @@ function scanInline(text, g, runs, options = {}) {
             decided.spans.push({ start: i, end: end + width });
         }
         italicAt = ch === 42 && width === 1 ? i : -1;
-        last = end + width;
+        last = Math.min(end + width, text.length);
         i = last - 1;
     }
     if (decided) {
@@ -291,7 +304,7 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end = newEnd()
         return [{ text: source }];
     const runs = [];
     if (!streaming) {
-        const { last } = scanInline(source, g, runs);
+        const { last } = scanInline(source, g, runs, { final: true });
         if (last < source.length) {
             runs.push({ text: source.slice(last) });
             end.endsOpen = true;
@@ -315,7 +328,7 @@ function parseInlineRuns(source, streaming, g, hasPrefix = false, end = newEnd()
     return runs.length || hasPrefix ? runs : [{ text: "" }];
 }
 function healInline(text, g, runs, isEnd, end) {
-    const { last, italicAt } = scanInline(text, g, runs);
+    const { last, italicAt } = scanInline(text, g, runs, { final: !isEnd });
     end.hasSpan = last > 0;
     if (last === text.length) {
         end.endsOpen = false;
@@ -329,9 +342,9 @@ function healInline(text, g, runs, isEnd, end) {
             before.text = before.text.slice(0, -1);
         }
         else if (g.extended && (span.link || span.ref) && !span.bold && !span.italic) {
-            const opener = healOpener(before.text);
-            if (opener && opener.kind !== "code" && opener.end === before.text.length) {
-                span[opener.kind] = true;
+            const opener = healOpener(before.text, g);
+            if (opener?.width && opener.end === before.text.length) {
+                styled(span, opener.width);
                 before.text = before.text.slice(0, opener.at);
             }
         }
@@ -340,25 +353,25 @@ function healInline(text, g, runs, isEnd, end) {
         return;
     }
     const tail = text.slice(last);
-    const opener = healOpener(tail);
+    const opener = healOpener(tail, g);
     if (!opener || opener.at) {
         end.starts[runs.length] = last;
         runs.push({ text: opener ? pendingLabel(tail.slice(0, opener.at), g) : pendingLabel(tail, g, end) });
     }
     if (!opener)
         return;
-    const { kind, end: start } = opener;
+    const { width, end: start } = opener;
     end.starts[runs.length] = last + start;
     let stop = tail.length;
-    if (kind === "bold") {
+    if (width > 1) {
         while (stop > start && tail[stop - 1] === "*" && !escapedDelimiter(tail, stop - 1))
             stop--;
     }
     const body = tail.slice(start, stop);
-    if (kind === "code" ? !body : !body.trim())
+    if (width ? !body.trim() : !body)
         end.endsOpen = false;
     else
-        runs.push({ text: kind === "code" ? body : pendingLabel(body, g, end), [kind]: true });
+        runs.push(width ? styled({ text: pendingLabel(body, g, end) }, width) : { text: body, code: true });
 }
 const ATX = /^(#{1,3})\s+(?=\S.*$)/;
 const atxLevel = (line) => ATX.exec(line)?.[1].length ?? 0;
@@ -1029,7 +1042,7 @@ function shorten(text, starts, g) {
     const openers = new Map();
     if (scanInline(text, g, undefined, { openers }).last)
         return;
-    const heal = healOpener(text);
+    const heal = healOpener(text, g);
     const keep = [...openers.values(), ...(heal ? [heal.at] : [])].sort((a, b) => a - b);
     const pending = pendingLink(text, g.extended)?.start ?? Infinity;
     let end = text.length - 4;
