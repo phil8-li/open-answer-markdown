@@ -51,6 +51,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | Shared cases | Number | What |
 | --- | ---: | --- |
 | `cases.json` | 139 | Text to blocks |
+| `markdown-cases.json` | 30 | Extended links and tables, including streaming prefixes |
 | `fence-cases.json` | 11 | The two fence rules |
 | `document-cases.json` | 27 | Text and edits to nodes |
 | `change-cases.json` | 87 | Changes that apply, and changes that must fail |

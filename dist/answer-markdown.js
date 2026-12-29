@@ -3,6 +3,7 @@ const grammarOf = (options) => ({
     streaming: !!options.streaming,
     ranges: !!options.includeRanges,
     legacyFences: !!options.legacyFences,
+    extended: !!options.extendedMarkdown && !options.legacyFences,
     accept: options.acceptReference ?? isAnswerContextReference,
     fences: options.customFences,
     document: false,
@@ -52,7 +53,9 @@ function updateView(final, tail, settledCount, patches) {
     };
 }
 export function createAnswerMarkdownStream(options = {}) {
-    let state = newState(grammarOf(options));
+    const initial = grammarOf(options);
+    let state = newState(initial);
+    let extended = initial.extended;
     // The engine settles a block as soon as a later one starts. `settledCount` still reports only the
     // boundaries of 0.1.0: a blank line, a closed fence, a divider, or a heading without a pipe.
     let final = [];
@@ -72,6 +75,9 @@ export function createAnswerMarkdownStream(options = {}) {
             const added = delta ? input : continuation(state, input);
             // Options are read for each update, as in 0.1.0: a host can change its policy between two of them.
             const grammar = grammarOf(options);
+            if (grammar.extended !== extended) {
+                return replaceText(delta ? state.all.head + state.all.small + input : input, grammar, true);
+            }
             return added === undefined ? replaceText(input, grammar) : appendText(added, grammar);
         }
         finally {
@@ -109,8 +115,9 @@ export function createAnswerMarkdownStream(options = {}) {
         tail = step.finals ? step.blocks.slice(step.finals) : step.blocks;
         return commit(step.state, step.work, patches);
     }
-    function replaceText(text, grammar) {
-        const step = rewrite(state, text, grammar);
+    function replaceText(text, grammar, reset = false) {
+        const step = reset ? { ...advance(newState(grammar), text, grammar), kept: 0, resume: -1, prefix: 0 }
+            : rewrite(state, text, grammar);
         const { kept, resume, blocks } = step;
         const old = (i) => (i < final.length ? final[i] : tail[i - final.length]);
         const before = final.length + tail.length;
@@ -132,6 +139,7 @@ export function createAnswerMarkdownStream(options = {}) {
             all.push(block);
         final = all.slice(0, step.state.count);
         tail = all.slice(step.state.count);
+        extended = grammar.extended;
         return commit(step.state, step.work, patches);
     }
     function commit(next, work, patches) {

@@ -10,6 +10,8 @@ export type AnswerMarkdownOptions = {
     includeRanges?: boolean;
     /** Close a fence as 0.1.0 did: at any line that starts with three backticks. A rollback switch. Default false. */
     legacyFences?: boolean;
+    /** Use the link and table rules of AnswerDocument. Default false. */
+    extendedMarkdown?: boolean;
 };
 export declare function parseAnswerMarkdown(text: string, options?: AnswerMarkdownOptions): AnswerBlock[];
 export type AnswerMarkdownStream = (text: string) => AnswerBlock[];

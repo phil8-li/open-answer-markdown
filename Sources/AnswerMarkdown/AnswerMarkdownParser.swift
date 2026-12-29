@@ -3,9 +3,15 @@ public struct AnswerMarkdownOptions: Equatable, Sendable {
   /// Close a fence as version 0.1.0 did: at any line that starts with three backticks.
   /// A rollback switch for hosts that must match an older parser on the other side.
   public var legacyFences: Bool
+  /// Use the link and table rules of AnswerDocument.
+  public var extendedMarkdown = false
   public init(streaming: Bool = false, legacyFences: Bool = false) {
     self.streaming = streaming
     self.legacyFences = legacyFences
+  }
+  public init(streaming: Bool = false, legacyFences: Bool = false, extendedMarkdown: Bool) {
+    self.init(streaming: streaming, legacyFences: legacyFences)
+    self.extendedMarkdown = extendedMarkdown
   }
 }
 
@@ -23,6 +29,7 @@ public func parseAnswerMarkdown(
   text.withAnswerUnits { units in
     var reader = BlockReader(units, end: units.count, streaming: options.streaming, accept: acceptReference)
     reader.legacyFences = options.legacyFences
+    reader.extended = options.extendedMarkdown && !options.legacyFences
     var start = Resume()
     _ = reader.read(from: &start)
     return reader.drafts.map { draft in
@@ -222,6 +229,7 @@ struct InlineReader {
   let units: AnswerUnits
   /// Keep `$$...$$`, `\(...\)` and `\[...\]` as one plain run. Only the document grammar does.
   let math: Bool
+  var extended = true
 
   enum Kind { case code, link, bold, italic, math }
 
@@ -235,6 +243,8 @@ struct InlineReader {
 
   /// Why an opener did not start a span.
   enum Failure {
+    /// The default scan for preserved links can close this style earlier.
+    case differentClose
     /// Later text can still complete it.
     case open
     /// The same, for a formula.
@@ -245,12 +255,56 @@ struct InlineReader {
     case deadButHeals
   }
 
-  // Each unmatched opener shares the next closing bracket and parenthesis with
-  // the openers before it, so even 50,000 `[` are linear. `failed` returns true to stop.
-  @inline(__always)
+  func destination(_ start: Int, _ hi: Int, depth initial: Int = 0, pair: ((Int, Int) -> Void)? = nil) -> (end: Int, depth: Int) {
+    var depth = initial
+    var opens: [Int] = []
+    var i = start
+    while i < hi {
+      switch units[i] {
+      case 92: i += 1
+      case 40 where extended:
+        if pair != nil { opens.append(i) }
+        depth += 1
+      case 41:
+        if depth == 0 { return (i, depth) }
+        pair?(opens.removeLast(), i)
+        depth -= 1
+      default: break
+      }
+      i += 1
+    }
+    return (hi, depth)
+  }
+
+  // Only ambiguous inputs need a second pass. A wider span cannot swallow
+  // a complete link that the default grammar already recognized.
+  private func existingLinks(_ lo: Int, _ hi: Int) -> [Int] {
+    guard extended else { return [] }
+    let first = units.find(91, lo, hi)
+    guard first < hi, units.find(91, first + 1, hi) < hi, units.find(93, first, hi) < hi else { return [] }
+    var links: [Int] = []
+    InlineReader(units: units, math: math, extended: false).scan(lo, hi, failed: { _, _ in false }, span: { s in
+      if s.kind == .link { links.append(s.start) }
+    })
+    return links
+  }
+
   private func scan(_ lo: Int, _ hi: Int, failed: (Int, Failure) -> Bool, span: (Span) -> Void) {
+    let keep = existingLinks(lo, hi)
+    var next = 0
     var bracket = -1
     var paren = -1
+    var pairs: [Int: Int] = [:]
+    func linkEnd(_ at: Int) -> Int {
+      if bracket < at { bracket = units.findOpen(93, at + 1, hi, from: lo) }
+      if bracket + 1 >= hi { return hi }
+      if bracket == at + 1 || units[bracket + 1] != 40 { return -1 }
+      if paren < bracket + 2 {
+        paren = destination(bracket + 2, hi) { pairs[$0] = $1 }.end
+      }
+      let close = pairs[bracket + 1] ?? paren
+      return close == bracket + 2 && close < hi ? -1 : close
+    }
     // Formula closers that the rest of the text does not have.
     var noDollars = false
     var noParen = false
@@ -262,10 +316,13 @@ struct InlineReader {
       i += 1
       guard unit == 42 || unit == 91 || unit == 96 || (math && (unit == 36 || unit == 92)) else { continue }
       if unit != 92 && units.isEscaped(start, from: lo) { continue }
+      while next < keep.count && keep[next] <= start { next += 1 }
+      let limit = next < keep.count ? keep[next] : hi
       var failure = Failure.dead
       switch unit {
       case 96:
         let close = units.findOpen(96, i, hi, from: lo)
+        if close < hi && close > limit { break }
         if close > i && close < hi {
           i = close + 1
           span(Span(start: start, end: i, kind: .code))
@@ -273,40 +330,40 @@ struct InlineReader {
         }
         failure = close == hi ? .open : .deadButHeals
       case 91:
-        if bracket < i { bracket = units.findOpen(93, i, hi, from: lo) }
-        if bracket + 1 >= hi {
-          failure = .open
-        } else if units[bracket + 1] == 40 {
-          if paren < bracket + 2 { paren = units.findOpen(41, bracket + 2, hi, from: lo) }
-          if paren == hi {
-            failure = .open
-          } else if bracket > i && paren > bracket + 2 {
-            i = paren + 1
-            span(Span(start: start, end: i, kind: .link, bracket: bracket))
-            continue
-          }
+        let close = linkEnd(start)
+        if close == hi { failure = .open }
+        else if close >= 0 && close < limit {
+          i = close + 1
+          span(Span(start: start, end: i, kind: .link, bracket: bracket))
+          continue
         }
       case 42:
+        let body = i < hi && units[i] == 42 ? i + 1 : i
+        let link = extended && body < hi && units[body] == 91 ? linkEnd(body) : -1
+        let from = link >= 0 && link < hi ? link + 1 : body
+        if from > body && units.find(42, body, from) < from && failed(start, .differentClose) { return }
         if i == hi {
           failure = .open
         } else if units[i] == 42 {
-          let close = units.findOpen(42, i + 1, hi, from: lo)
+          let close = units.findOpen(42, from, hi, from: lo)
+          if close + 1 < hi && close > limit && !(body == limit && link == close - 1) && units[close + 1] == 42 { break }
           if close == i + 1 && close < hi {
             failure = .deadButHeals
           } else if close + 1 >= hi {
             failure = .open
           } else if units[close + 1] == 42 {
             i = close + 2
-            span(Span(start: start, end: i, kind: .bold))
+            span(Span(start: start, end: i, kind: .bold, bracket: link == close - 1 ? bracket : -1))
             continue
           } else if !isJSTrimWhitespace(units[i + 1]) {
             failure = .deadButHeals
           }
         } else if !isJSTrimWhitespace(units[i]) {
-          let close = units.findOpen(42, i, hi, from: lo)
+          let close = units.findOpen(42, from, hi, from: lo)
+          if close < hi && close > limit && !(body == limit && link == close - 1) { break }
           if close < hi {
             i = close + 1
-            span(Span(start: start, end: i, kind: .italic))
+            span(Span(start: start, end: i, kind: .italic, bracket: link == close - 1 ? bracket : -1))
             continue
           }
           failure = .open
@@ -315,6 +372,7 @@ struct InlineReader {
         guard i < hi, units[i] == 36 else { continue }
         let close = noDollars ? hi : findDollars(i + 1, hi, from: lo)
         noDollars = close == hi
+        if close < hi && close > limit { break }
         if close > i + 1 && close < hi {
           i = close + 2
           span(Span(start: start, end: i, kind: .math))
@@ -329,6 +387,7 @@ struct InlineReader {
         let isInline = units[start + 1] == 40
         let close = (isInline ? noParen : noBracket) ? hi : findBackslash(isInline ? 41 : 93, i, hi)
         if isInline { noParen = close == hi } else { noBracket = close == hi }
+        if close < hi && close > limit { break }
         if close > i && close < hi {
           i = close + 2
           span(Span(start: start, end: i, kind: .math))
@@ -371,6 +430,15 @@ struct InlineReader {
     runs(range.lowerBound, range.upperBound, streaming: streaming, continues: false).runs
   }
 
+  func cell(_ range: Range<Int>, streaming: Bool) -> [AnswerRun] {
+    guard extended, units.find(124, range.lowerBound, range.upperBound) < range.upperBound else {
+      return runs(range, streaming: streaming)
+    }
+    var text = OpenText()
+    text.addCell(units, range)
+    return text.read(math: math, streaming: streaming).runs
+  }
+
   /// What text after the range does to the runs.
   enum End {
     /// It can change any of them.
@@ -380,7 +448,7 @@ struct InlineReader {
     /// The last run is an open formula. Only its closer, or one of an opener before it, does more than make it longer.
     case formula(closer: UInt16, watch: Openers)
     /// A destination that is still arriving hides it.
-    case hidden
+    case hidden(depth: Int)
   }
 
   /// Openers without a closer. While none arrives, they are ordinary text for every span after them.
@@ -426,12 +494,17 @@ struct InlineReader {
       }
     } else {
       var watch: Openers = []
-      let body = beforeOpenFormula(lo, hi, watch: &watch)
-      if body > lo { end = heal(lo, body, isEnd: body == hi, into: &out) }
-      if body < hi {
+      let visible = beforePendingDestination(lo, hi)
+      let body = beforeOpenFormula(lo, visible, watch: &watch)
+      if body > lo { end = heal(lo, body, isEnd: body == visible, into: &out) }
+      if body < visible {
         if out.runs.isEmpty { out.opensWithMath = true }
         out.runs.append(AnswerRun(text: units.string(body, hi)))
+        // Closing a destination can expose a style marker before the open formula.
+        if visible < hi { watch.insert(.bracket) }
         end = .formula(closer: units[body] == 36 ? 36 : units[body + 1] == 40 ? 41 : 93, watch: watch)
+      } else if visible < hi {
+        end = .hidden(depth: destination(visible + 1, hi).depth)
       }
     }
     if out.runs.isEmpty && !continues { out.runs.append(AnswerRun(text: "")) }
@@ -441,15 +514,19 @@ struct InlineReader {
 
   /// An open formula hides every marker after it: from here the text is one raw run.
   /// `watch` gets the openers before it that have no closer.
-  private func beforeOpenFormula(_ lo: Int, _ hi: Int, watch: inout Openers) -> Int {
+  private func beforeOpenFormula(_ lo: Int, _ hi: Int, watch: inout Openers, checkpoint: Bool = false) -> Int {
     var body = hi
     if math {
       var open: Openers = []
       scan(lo, hi, failed: { at, why in
-        if why == .openMath { body = at }
+        // Keep the last style the default scan can close earlier as context for later links.
+        if checkpoint && why == .differentClose { body = at }
+        if why == .openMath { body = min(body, at) }
         if why == .open { open.insert(Openers(units[at])) }
         return why == .openMath
-      }, span: { _ in })
+      }, span: { span in
+        if span.start > body && (span.bracket >= 0 || span.kind == .code) { body = hi }
+      })
       watch = open
     }
     return body
@@ -475,8 +552,14 @@ struct InlineReader {
   private func run(_ span: Span) -> AnswerRun {
     switch span.kind {
     case .code: return AnswerRun(text: units.string(span.start + 1, span.end - 1), code: true)
-    case .bold: return AnswerRun(text: units.string(span.start + 2, span.end - 2), bold: true)
-    case .italic: return AnswerRun(text: units.string(span.start + 1, span.end - 1), italic: true)
+    case .bold, .italic:
+      let width = span.kind == .bold ? 2 : 1
+      let lo = span.start + width, hi = span.end - width
+      var body = span.bracket < 0 ? AnswerRun(text: units.string(lo, hi))
+        : run(Span(start: lo, end: hi, kind: .link, bracket: span.bracket))
+      body.bold = span.kind == .bold
+      body.italic = span.kind == .italic
+      return body
     case .math: return AnswerRun(text: units.string(span.start, span.end))
     case .link:
       let label = units.string(span.start + 1, span.bracket)
@@ -490,29 +573,41 @@ struct InlineReader {
   }
 
   /// Runs of a text that is still arriving: an opener without its closer already has its style.
-  private func heal(_ lo: Int, _ end: Int, isEnd: Bool, into out: inout Output) -> End {
-    let hi = beforePendingDestination(lo, end)
+  private func heal(_ lo: Int, _ hi: Int, isEnd: Bool, into out: inout Output) -> End {
     var final: Span?
     scan(lo, hi, failed: { _, _ in false }, span: { span in
       add(span, to: &out)
       final = span
     })
+    if extended, isEnd, let span = final, span.end == hi, span.kind == .link,
+      span.start > lo, units[span.start - 1] == 42, out.runs.count >= 2 {
+      let index = out.runs.count - 2
+      let before = out.runs[index]
+      if isPlain(before), let opener = healOpener(span.start - before.text.utf16.count, span.start),
+        opener.kind != .code, opener.at + (opener.kind == .bold ? 2 : 1) == span.start {
+        out.runs[index + 1].bold = opener.kind == .bold
+        out.runs[index + 1].italic = opener.kind == .italic
+        out.runs[index].text.removeLast(utf8Bytes: span.start - opener.at)
+        if out.runs[index].text.isEmpty { out.runs.remove(at: index) }
+      }
+    }
     // `**bold*` waits for its last star: the scan sees a star and an italic span.
     if isEnd, let span = final, span.end == hi, span.kind == .italic, span.start > lo, units[span.start - 1] == 42,
       !units.isEscaped(span.start - 1, from: lo), !units.isEscaped(hi - 1, from: lo), out.runs.count >= 2,
       isPlain(out.runs[out.runs.count - 2])
     {
-      let text = out.runs.removeLast().text
+      var run = out.runs.removeLast()
       out.runs[out.runs.count - 1].text.removeLast(utf8Bytes: 1)
       if out.runs[out.runs.count - 1].text.isEmpty { out.runs.removeLast() }
-      out.runs.append(AnswerRun(text: text, bold: true))
+      run.italic = false
+      run.bold = true
+      out.runs.append(run)
     }
     let last = out.last
-    let hidden = hi < end ? End.hidden : .closed
-    guard last < hi else { return hidden }
+    guard last < hi else { return .closed }
     guard let opener = healOpener(last, hi) else {
       out.runs.append(AnswerRun(text: pendingLabel(last, hi)))
-      return hi == end && labelStaysOpen(last, hi) ? .text : hidden
+      return labelStaysOpen(last, hi) ? .text : .closed
     }
     if opener.at > last { out.runs.append(AnswerRun(text: pendingLabel(last, opener.at))) }
     var run = AnswerRun(text: "")
@@ -520,19 +615,19 @@ struct InlineReader {
     var stop = hi
     switch opener.kind {
     case .code:
-      if start == hi { return hidden }
+      if start == hi { return .closed }
       out.runs.append(AnswerRun(text: units.string(start, hi), code: true))
-      return hi == end ? .text : hidden
+      return .text
     case .bold:
       run.bold = true
       start += 1
       while stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
     default: run.italic = true
     }
-    if units.trimmed(start, stop).isEmpty { return hidden }
+    if units.trimmed(start, stop).isEmpty { return .closed }
     run.text = pendingLabel(start, stop)
     out.runs.append(run)
-    return hi == end && labelStaysOpen(start, stop) ? .text : hidden
+    return labelStaysOpen(start, stop) ? .text : .closed
   }
 
   private func healOpener(_ lo: Int, _ hi: Int) -> (at: Int, kind: Kind)? {
@@ -574,16 +669,28 @@ struct InlineReader {
   }
 
   /// The earliest label whose `]` or destination can still arrive. One pass, however many brackets there are.
-  private func pendingLink(_ lo: Int, _ hi: Int) -> (start: Int, end: Int)? {
+  private func pendingLink(_ lo: Int, _ hi: Int, protected: [Span] = [], firstOpener: Bool = false) -> (start: Int, end: Int)? {
     var lastClose = hi - 1
     while lastClose >= lo && (units[lastClose] != 41 || units.isEscaped(lastClose, from: lo)) { lastClose -= 1 }
     var start = -1
-    for i in lo..<hi where units[i] == 91 || units[i] == 93 {
+    var skip = lo
+    var span = 0
+    for i in lo..<hi where i >= skip && (units[i] == 91 || units[i] == 93) {
       if units.isEscaped(i, from: lo) { continue }
+      while span < protected.count && protected[span].end <= i { span += 1 }
+      if span < protected.count && protected[span].start < i { continue }
       if units[i] == 91 {
-        start = i
+        // A checkpoint must keep the first opener, even when its label is another '['.
+        if start < 0 || !firstOpener { start = i }
       } else if start >= 0 {
-        if i == hi - 1 || (i > lastClose && units[i + 1] == 40) { return (start, i) }
+        if i == hi - 1 { return (start, i) }
+        if units[i + 1] == 40 && (!extended || i > start + 1) {
+          if i > lastClose { return (start, i) }
+          if extended {
+            skip = destination(i + 2, hi).end
+            if skip == hi { return (start, i) }
+          }
+        }
         start = -1
       }
     }
@@ -600,16 +707,25 @@ struct InlineReader {
     return odd
   }
 
+  private func protectedSpans(_ lo: Int, _ hi: Int) -> [Span] {
+    var protected: [Span] = []
+    if units.find(96, lo, hi) < hi || (math && (units.find(36, lo, hi) < hi || units.find(92, lo, hi) < hi)) {
+      scan(lo, hi, failed: { _, _ in false }, span: { span in
+        if span.kind == .code || span.kind == .math { protected.append(span) }
+      })
+    }
+    return protected
+  }
+
   /// Hides a destination that is still arriving. Returns the new end.
   private func beforePendingDestination(_ lo: Int, _ hi: Int) -> Int {
-    guard let pending = pendingLink(lo, hi), pending.end + 1 < hi, units[pending.end + 1] == 40 else { return hi }
+    guard units.find(91, lo, hi) < hi else { return hi }
+    let protected = protectedSpans(lo, hi)
+    guard let pending = pendingLink(lo, hi, protected: extended ? protected : []),
+      pending.end + 1 < hi, units[pending.end + 1] == 40 else { return hi }
     let prefix = pending.start
-    if units.find(96, lo, prefix) < prefix || math {
-      var inside = false
-      scan(lo, hi, failed: { at, _ in at >= prefix }, span: { span in
-        if (span.kind == .code || span.kind == .math) && span.start < prefix && prefix < span.end { inside = true }
-      })
-      if inside { return hi }
+    if !extended && protected.contains(where: { $0.start < prefix && prefix < $0.end }) { return hi }
+    if units.find(96, lo, prefix) < prefix {
       var last = lo
       scan(lo, prefix, failed: { _, _ in false }, span: { last = $0.end })
       if hasOddBackticks(lo, prefix, from: last) { return hi }
@@ -650,13 +766,21 @@ struct InlineReader {
   func decided(_ lo: Int, _ end: Int, afterText: Bool, passesOpeners: Bool = false) -> Decided {
     var found = Decided(last: lo, end: lo)
     var ignored: Openers = []
-    let hi = beforeOpenFormula(lo, end, watch: &ignored)
-    let bracket = openBracket(lo, hi, passesOpeners: passesOpeners)
+    let hi = beforeOpenFormula(lo, end, watch: &ignored, checkpoint: true)
+    var bracket = openBracket(lo, hi, passesOpeners: passesOpeners)
+    // A bracket in code or math cannot close a label for beforePendingDestination.
+    if extended && units.find(91, lo, bracket) < bracket {
+      let protected = protectedSpans(lo, hi)
+      if !protected.isEmpty, let pending = pendingLink(lo, hi, protected: protected) {
+        bracket = min(bracket, pending.start)
+      }
+    }
     var blocker = bracket
     var stopped = false
     var passed: Openers = []
     scan(lo, hi, failed: { at, why in
       if stopped || at > bracket { return true }
+      if why == .differentClose { return false }
       if why != .dead && at < blocker { blocker = at }
       if passesOpeners && why == .open {
         passed.insert(Openers(units[at]))
@@ -698,21 +822,8 @@ struct InlineReader {
   /// The first `[` that `pendingLink` can still find in a longer text, also inside a closed span, or `hi`.
   /// With `passesOpeners`, only one that has its `]`.
   private func openBracket(_ lo: Int, _ hi: Int, passesOpeners: Bool = false) -> Int {
-    var start = -1
-    var waiting = -1
-    for i in lo..<hi {
-      let unit = units[i]
-      guard unit == 91 || unit == 93 || unit == 41, !units.isEscaped(i, from: lo) else { continue }
-      if unit == 91 {
-        start = i
-      } else if unit == 41 {
-        waiting = -1
-      } else if start >= 0 {
-        if waiting < 0 && (i + 1 == hi || units[i + 1] == 40) { waiting = start }
-        start = -1
-      }
-    }
-    return waiting >= 0 ? waiting : (start >= 0 && !passesOpeners ? start : hi)
+    guard let pending = pendingLink(lo, hi, firstOpener: true), !passesOpeners || pending.end < hi else { return hi }
+    return pending.start
   }
 }
 
@@ -764,7 +875,7 @@ struct OpenText: Sendable {
     var text: Kept
     /// End of the units in `tail` that this knows.
     var end: Int
-    let kind: InlineReader.End
+    var kind: InlineReader.End
     /// The text can still become a heading, so a star matters also where a destination hides it.
     let stopsAtStar: Bool
   }
@@ -778,6 +889,19 @@ struct OpenText: Sendable {
     var start = range.lowerBound
     if isEmpty { while start < range.upperBound && isJSTrimWhitespace(units[start]) { start += 1 } }
     tail.append(contentsOf: units[start..<range.upperBound])
+  }
+
+  // Inside a cell every pipe is escaped. Its backslash may be in the previous piece.
+  mutating func addCell(_ units: AnswerUnits, _ range: Range<Int>) {
+    var start = range.lowerBound
+    for i in range where units[i] == 124 {
+      add(units, start..<i)
+      if i == range.lowerBound { reset() }
+      tail.removeLast()
+      tail.append(124)
+      start = i + 1
+    }
+    add(units, start..<range.upperBound)
   }
 
   /// Takes back what was added after `count`. No `grow` was in between.
@@ -795,7 +919,7 @@ struct OpenText: Sendable {
       }
       guard text[0] == 42, hi < 2 || text[1] == 42 else { return false }
       if hi <= 2 { return true }
-      let close = text.find(42, 2, hi)
+      let close = boldStar(text, 0, hi, extended: true, pending: true)
       if close == hi { return true }
       if close == 2 || text.isEscaped(close, from: 0) { return false }
       if close + 1 == hi { return true }
@@ -804,8 +928,8 @@ struct OpenText: Sendable {
   }
 
   /// Reads the text without a change of this state.
-  func read(math: Bool, streaming: Bool) -> RunsChange {
-    tail.withUnsafeBufferPointer { read($0, from: base, math: math, streaming: streaming).change }
+  func read(math: Bool, streaming: Bool, extended: Bool = true) -> RunsChange {
+    tail.withUnsafeBufferPointer { read($0, from: base, math: math, streaming: streaming, extended: extended).change }
   }
 
   /// What a read after `grow` starts from.
@@ -842,8 +966,13 @@ struct OpenText: Sendable {
       let hi = units.trimmedEnd(0, units.count)
       if case .open = start, let known {
         var next = known
-        if case .hidden = known.kind {} else { next.text.add(units, known.end..<max(known.end, hi)) }
         next.end = max(known.end, hi)
+        if case .hidden(let depth) = known.kind {
+          let reader = InlineReader(units: units, math: true)
+          // Recheck a trailing escape with the first character of the next piece.
+          if hi > known.end && units[hi - 1] == 92 { next.end -= 1 }
+          next.kind = .hidden(depth: reader.destination(known.end, hi, depth: depth).depth)
+        } else { next.text.add(units, known.end..<next.end) }
         run = next
         return extended(known, units)
       }
@@ -898,10 +1027,10 @@ struct OpenText: Sendable {
   }
 
   private func read(
-    _ units: AnswerUnits, from point: Point, math: Bool, streaming: Bool
+    _ units: AnswerUnits, from point: Point, math: Bool, streaming: Bool, extended: Bool = true
   ) -> (change: RunsChange, end: InlineReader.End) {
     let hi = max(point.at, units.trimmedEnd(0, units.count))
-    let read = InlineReader(units: units, math: math).runs(point.at, hi, streaming: streaming, continues: point.hasRuns)
+    let read = InlineReader(units: units, math: math, extended: extended).runs(point.at, hi, streaming: streaming, continues: point.hasRuns)
     let joins = read.opensWithText && point.text.units > 0
     return (RunsChange(keep: point.runs, text: point.text, runs: read.runs, joins: joins), read.end)
   }
@@ -914,7 +1043,8 @@ struct OpenText: Sendable {
     switch end {
     case .closed: return nil
     case .formula(let closer, let watch): kind = .formula(closer: closer, watch: watch.union(point.openers))
-    case .text: if isInlineUnit(units[hi - 1]) { return nil }
+    case .text:
+      if isInlineUnit(units[hi - 1]) && !(units[hi - 1] == 91 && units[hi - 2] == 91) { return nil }
     case .hidden: if endsHiding(units[hi - 1]) { return nil }
     }
     var text = Kept(units: last.text.utf16.count, bytes: last.text.utf8.count)
@@ -927,19 +1057,31 @@ struct OpenText: Sendable {
     return OpenRun(index: count - 1, text: text, end: hi, kind: kind, stopsAtStar: stopsAtStar)
   }
 
-  /// The unit can end a destination that is still arriving, or a code span or formula around its `[`, or start a formula.
-  private func endsHiding(_ unit: UInt16) -> Bool { unit == 41 || unit == 96 || unit == 36 || unit == 92 }
+  /// Recheck code spans, formulas and escapes around a hidden destination.
+  private func endsHiding(_ unit: UInt16) -> Bool { unit == 96 || unit == 36 || unit == 92 }
 
   /// No unit after `open.end` does more than make the last run longer.
   private func extends(_ open: OpenRun, _ units: AnswerUnits, _ hi: Int) -> Bool {
+    var depth = 0
+    if case .hidden(let initial) = open.kind { depth = initial }
     for i in open.end..<max(open.end, hi) {
       let unit = units[i]
       if !isInlineUnit(unit) { continue }
       switch open.kind {
-      case .closed, .text: return false
+      case .closed: return false
+      case .text:
+        if unit != 91 || i == 0 || units[i - 1] != 91 { return false }
       case .formula(let closer, let watch):
         if watch.canClose(with: unit) || (unit == closer && units[i - 1] == (closer == 36 ? 36 : 92)) { return false }
-      case .hidden: if endsHiding(unit) || (unit == 42 && open.stopsAtStar) { return false }
+      case .hidden:
+        if unit == 92 && (i + 1 == hi || units[i + 1] == 40 || units[i + 1] == 41) { continue }
+        if endsHiding(unit) || (unit == 42 && open.stopsAtStar) { return false }
+        if i > open.end && units[i - 1] == 92 { continue }
+        if unit == 40 { depth += 1 }
+        if unit == 41 {
+          if depth == 0 { return false }
+          depth -= 1
+        }
       }
     }
     return true
@@ -974,7 +1116,7 @@ struct OpenLine: Sendable {
     self.place = place
     self.at = text.upperBound
     self.waitsForPipe = waitsForPipe
-    self.text.add(units, text)
+    if case .cell = place { self.text.addCell(units, text) } else { self.text.add(units, text) }
   }
 
   enum Growth {
@@ -991,7 +1133,7 @@ struct OpenLine: Sendable {
       let unit = units[i]
       if unit == 10 { return .none }
       if case .cell = place {
-        if unit == 124 { lastPipe = i }
+        if unit == 124 && !units.isEscaped(i, from: 0) { lastPipe = i }
       } else if unit == 13 || unit & 0xFFFE == 0x2028 || (unit == 124 && waitsForPipe) {
         return .none
       }
@@ -1001,10 +1143,9 @@ struct OpenLine: Sendable {
     if case .cell(let row, let first, let start) = place, lastPipe >= 0 {
       return .changed(Draft(start: -1, content: closeCells(units, row: row, first: first, start: start, lastPipe: lastPipe, stop: stop)))
     }
-    text.add(units, at..<stop)
+    if case .cell = place { text.addCell(units, at..<stop) } else { text.add(units, at..<stop) }
     at = stop
-    let isHeading = if case .heading = place { true } else { false }
-    let change = text.grow(from: text.start(), heals: !isHeading)
+    let change = text.grow(from: text.start(), heals: true)
     switch place {
     case .cell(let row, let cell, _): return .changed(Draft(start: -1, content: .cell(row: row, cell: cell, change)))
     case .item(let item): return .changed(Draft(start: -1, content: .item(item, change)))
@@ -1019,15 +1160,15 @@ struct OpenLine: Sendable {
     var cells: [[AnswerRun]] = []
     var from = start
     while from <= lastPipe {
-      let pipe = units.find(124, from, stop)
-      cells.append(inline.runs(units.trimmed(from, pipe), streaming: false))
+      let pipe = units.findOpen(124, from, stop, from: from)
+      cells.append(inline.cell(units.trimmed(from, pipe), streaming: false))
       from = pipe + 1
     }
     place = .cell(row: row, cell: first + cells.count, start: from)
     text = OpenText()
     at = stop
     if from < stop {
-      text.add(units, from..<stop)
+      text.addCell(units, from..<stop)
       cells.append(text.grow(from: .base, heals: true).runs)
     }
     return .cells(row: row, keep: first, cells)
@@ -1259,6 +1400,7 @@ struct BlockReader {
   private let streaming: Bool
   private let accept: (String) -> Bool
   var legacyFences = false
+  var extended = false
 
   /// The grammar of `AnswerDocument`: formulas, readable rejected fences, counts, boundaries.
   private var document = false
@@ -1302,6 +1444,7 @@ struct BlockReader {
     self.init(units, end: end, streaming: streaming, accept: options.acceptReference)
     customFences = options.customFences
     document = true
+    extended = true
     lastBoundary = boundary
     self.withheld = withheld
     self.judged = judged
@@ -1355,7 +1498,7 @@ struct BlockReader {
       let hasPipe = units.find(124, line.lo, line.hi) < line.hi
       if hasPipe && line.complete {
         let separator = self.line(line.next)
-        if isSeparator(separator) {
+        if isSeparator(separator, after: line) {
           // A separator that is still open can turn back into text. This line then joins the paragraph or list before it.
           var joins = false
           if case .text = kind { joins = joinsParagraph }
@@ -1395,7 +1538,7 @@ struct BlockReader {
         startLine(line)
         if isStopped { return true }
         keepOpenHeading(line, hasPipe: hasPipe)
-        if let heading = heading(units, line.lo, line.hi) {
+        if let heading = heading(units, line.lo, line.hi, streaming: extended && streaming && !line.complete) {
           drafts.append(Draft(start: line.start, content: .block(heading), indent: indent(line)))
         }
         if line.complete && !hasPipe { settle(line.next, proof: line.next) }
@@ -1434,7 +1577,7 @@ struct BlockReader {
       if first != 0x2022 && isDivider(lo, hi) { return .divider }
       if first != 95, let text = itemText(lo + 1, hi) { return .item(ordered: false, text: text) }
       // The next character can end a bold line or go on with it, so it waits for its newline.
-      if first == 42 && !(provisional && !line.complete) && boldEnd(units, lo, hi) != nil { return .heading }
+      if first == 42 && !(provisional && !line.complete) && boldEnd(units, lo, hi, extended: extended) != nil { return .heading }
     case 62:
       let text = lo + 1 < hi && isJSTrimWhitespace(units[lo + 1]) ? lo + 2 : lo + 1
       if !units.hasLineBreak(text, hi) { return .quote(text: text) }
@@ -1472,7 +1615,9 @@ struct BlockReader {
     return units.fenceWidth(lo, hi)
   }
 
-  private func isSeparator(_ line: Line) -> Bool { units.isTableSeparator(line.lo, line.hi) }
+  private func isSeparator(_ line: Line, after header: @autoclosure () -> Line) -> Bool {
+    units.isTableSeparator(line.lo, line.hi, single: extended && units.singleHeader(header().lo, header().hi))
+  }
 
   /// More text can make this last line start another block, or make it a table separator.
   private func isUndecided(_ line: Line, afterPipe: Bool) -> Bool {
@@ -1554,7 +1699,7 @@ struct BlockReader {
     while at <= end {
       let line = self.line(at)
       if units.find(124, line.lo, line.hi) == line.hi { break }
-      rows.append(cells(line, healLast: units[line.hi - 1] != 124 && isTail(line)))
+      rows.append(cells(line, healLast: isTail(line)))
       last = at
       at = line.next
     }
@@ -1574,13 +1719,14 @@ struct BlockReader {
   }
 
   private func cells(_ line: Line, healLast: Bool) -> [[AnswerRun]] {
-    let inline = InlineReader(units: units, math: document)
+    let inline = InlineReader(units: units, math: document, extended: extended)
     var start = units[line.lo] == 124 ? line.lo + 1 : line.lo
-    let stop = max(start, units[line.hi - 1] == 124 ? line.hi - 1 : line.hi)
+    let closed = units[line.hi - 1] == 124 && (!extended || !units.isEscaped(line.hi - 1, from: line.lo))
+    let stop = max(start, closed ? line.hi - 1 : line.hi)
     var cells: [[AnswerRun]] = []
     while true {
-      let next = units.find(124, start, stop)
-      cells.append(inline.runs(units.trimmed(start, next), streaming: healLast && next == stop))
+      let next = extended ? units.findOpen(124, start, stop, from: start) : units.find(124, start, stop)
+      cells.append(inline.cell(units.trimmed(start, next), streaming: healLast && !closed && next == stop))
       if next == stop { return cells }
       start = next + 1
     }
@@ -1595,7 +1741,7 @@ struct BlockReader {
     var start = units[line.lo] == 124 ? line.lo + 1 : line.lo
     var cell = 0
     while true {
-      let pipe = units.find(124, start, line.hi)
+      let pipe = units.findOpen(124, start, line.hi, from: start)
       if pipe == line.hi { break }
       cell += 1
       start = pipe + 1
@@ -1626,7 +1772,7 @@ struct BlockReader {
   private mutating func flushList(open: Bool = false) {
     guard let list else { return }
     self.list = nil
-    let inline = InlineReader(units: units, math: document)
+    let inline = InlineReader(units: units, math: document, extended: extended)
     let last = list.items.count - 1
     let items = list.items.enumerated().map { inline.runs($1, streaming: open && streaming && $0 == last) }
     if open && last >= 0 { keepOpenItem(line(list.lastItem), list.items[last], number: list.keep + last) }
@@ -1657,7 +1803,7 @@ struct BlockReader {
         return end + 1
       }
       let whole = units.trimmed(prose.lineStart, feed)
-      if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound) != nil { return nil }
+      if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound, extended: extended) != nil { return nil }
       if feed == end {
         flushProse(&prose, fresh: fresh, isOpen: false)
         return end + 1
@@ -1676,7 +1822,7 @@ struct BlockReader {
         flushProse(&prose, fresh: fresh, isOpen: true)
         return end + 1
       }
-      if prose.pipe && isSeparator(line) { return nil }
+      if prose.pipe && isSeparator(line, after: self.line(prose.lineStart)) { return nil }
       let text: Int
       let pipe = units.find(124, line.lo, line.hi) < line.hi
       if prose.quote {
@@ -1687,7 +1833,7 @@ struct BlockReader {
           afterParagraph = true
           break
         }
-        if pipe && line.complete && isSeparator(self.line(line.next)) {
+        if pipe && line.complete && isSeparator(self.line(line.next), after: line) {
           afterParagraph = true
           break
         }
@@ -1767,7 +1913,7 @@ struct BlockReader {
   private func isHeading(_ text: OpenText) -> Bool {
     text.tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
-      return boldEnd(units, 0, hi) != nil || headingText(units, 0, hi) != nil
+      return boldEnd(units, 0, hi, extended: extended) != nil || headingText(units, 0, hi) != nil
     }
   }
 
@@ -1776,22 +1922,26 @@ struct BlockReader {
     if prose.isWhole {
       let heading = prose.text.tail.withUnsafeBufferPointer { units -> AnswerBlock? in
         let hi = units.trimmedEnd(0, units.count)
-        return canBeBold || boldEnd(units, 0, hi) == nil ? self.heading(units, 0, hi, streaming: streaming) : nil
+        return canBeBold || boldEnd(units, 0, hi, extended: extended) == nil ? self.heading(units, 0, hi, streaming: streaming) : nil
       }
       if let heading { return .block(heading) }
     }
-    let change = prose.text.read(math: document, streaming: streaming)
+    let change = prose.text.read(math: document, streaming: streaming, extended: extended)
     return fresh || prose.isWhole ? .block(block(prose, change.runs)) : .runs(change)
   }
 
   private func heading(_ text: AnswerUnits, _ lo: Int, _ hi: Int, streaming: Bool = false) -> AnswerBlock? {
     if let (level, start) = headingText(text, lo, hi) {
       return .heading(
-        level: level, runs: InlineReader(units: text, math: document).runs(start..<hi, streaming: streaming))
+        level: level, runs: InlineReader(units: text, math: document, extended: extended).runs(start..<hi, streaming: streaming))
     }
-    guard let close = boldEnd(text, lo, hi) else { return nil }
-    return .heading(
-      level: 3, runs: [AnswerRun(text: text.string(lo + 2, close) + text.string(close + 2, hi), bold: true)])
+    guard let close = boldEnd(text, lo, hi, extended: extended) else { return nil }
+    var runs = InlineReader(units: text, math: document, extended: extended).runs(lo..<(close + 2), streaming: false)
+    if close + 2 < hi {
+      if runs[0].link || runs[0].ref != nil { runs.append(AnswerRun(text: ":")) }
+      else { runs[0].text += ":" }
+    }
+    return .heading(level: 3, runs: runs)
   }
 
   // MARK: Fences
@@ -2015,8 +2165,11 @@ extension UnsafeBufferPointer where Element == UInt16 {
     return i - lo >= 3 && find(96, i, hi) == hi ? i - lo : nil
   }
 
-  /// At least two cells of `:?-{2,}:?` with pipes between them, and an optional pipe at both ends.
-  func isTableSeparator(_ lo: Int, _ hi: Int) -> Bool {
+  func singleHeader(_ lo: Int, _ hi: Int) -> Bool {
+    hi > lo + 1 && self[lo] == 124 && findOpen(124, lo + 1, hi, from: lo) == hi - 1
+  }
+
+  func isTableSeparator(_ lo: Int, _ hi: Int, single: @autoclosure () -> Bool) -> Bool {
     var i = lo
     func space() { while i < hi && isJSTrimWhitespace(self[i]) { i += 1 } }
     if i < hi && self[i] == 124 { i += 1 }
@@ -2034,15 +2187,27 @@ extension UnsafeBufferPointer where Element == UInt16 {
         guard self[i] == 124 else { return false }
         i += 1
       }
-      if i == hi { return cells >= 2 }
+      if i == hi { return cells >= 2 || (self[lo] == 124 && self[hi - 1] == 124 && single()) }
     }
   }
 }
 
-/// `^\*\*([^*]+)\*\*(:?)$`. Returns the position of the closing stars.
-private func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int) -> Int? {
+/// A link that fills the heading can contain stars of its own.
+private func boldStar(_ units: AnswerUnits, _ lo: Int, _ hi: Int, extended: Bool, pending: Bool = false) -> Int {
+  if extended && units[lo + 2] == 91 {
+    let label = units.findOpen(93, lo + 3, hi, from: lo)
+    if label > lo + 3 && label + 1 < hi && units[label + 1] == 40 {
+      let end = InlineReader(units: units, math: false).destination(label + 2, hi).end
+      if pending && end + 1 >= hi { return hi }
+      if end > label + 2 && end + 1 < hi && units[end + 1] == 42 { return end + 1 }
+    }
+  }
+  return units.find(42, lo + 2, hi)
+}
+
+private func boldEnd(_ units: AnswerUnits, _ lo: Int, _ hi: Int, extended: Bool) -> Int? {
   guard hi - lo >= 5, units[lo] == 42, units[lo + 1] == 42, units[hi - 1] == 42 || units[hi - 1] == 58 else { return nil }
-  let close = units.find(42, lo + 2, hi)
+  let close = boldStar(units, lo, hi, extended: extended)
   guard close > lo + 2, close + 1 < hi, units[close + 1] == 42, !units.isEscaped(close, from: lo) else { return nil }
   return close + 2 == hi || (close + 3 == hi && units[close + 2] == 58) ? close : nil
 }

@@ -5,6 +5,7 @@ export type Grammar = {
     streaming: boolean;
     ranges: boolean;
     legacyFences: boolean;
+    extended: boolean;
     accept: (id: string) => boolean;
     fences: Readonly<Record<string, AnswerFenceParser>> | undefined;
     /** The document grammar: formulas, readable rejected fences, source facts, no premature bold heading. */
@@ -119,7 +120,11 @@ type Inline = {
     /** The rest: it starts at or before the first opener that later text can still complete. */
     source: Text;
     /** A destination hides all its text, not just its syntax. */
-    hidden?: AnswerRun[];
+    hidden?: {
+        runs: AnswerRun[];
+        depth: number;
+        slash: boolean;
+    };
     /** Before a provisional span: a possible closer reopens this suffix, never a previous block. */
     back?: {
         guard: string[];
@@ -149,7 +154,7 @@ type Position = {
 };
 type RowCache = Position & {
     kind: "table" | "list";
-    /** A line without a newline. The last cell is still growing; a pipe ends it even after a backslash. */
+    /** A line without a newline. The last cell is still growing; an unescaped pipe ends it. */
     row?: {
         cells: AnswerRun[][];
         inline?: Inline;
@@ -233,6 +238,7 @@ type Hold = {
     context: boolean;
     math: boolean;
     table: boolean;
+    single: boolean;
     /** The line before has a pipe. `header` is its offset when it can only be shown with the next line, or -1. */
     pipe: boolean;
     header: number;

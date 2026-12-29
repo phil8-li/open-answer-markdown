@@ -49,6 +49,7 @@ An update does not read finished blocks again. Single long open table rows, open
 
 These cases still read or send more than the new text:
 
+- Repeated `[a` chunks are quadratic. Each new `[` makes the previous one visible again, changing text already shown.
 - **Degenerate unclosed markers without a completed span:** an unclosed `**` followed by repeated `[x] ` (no closed span) or repeated `a\* `, an unclosed backtick or `[` followed by repeated bare `*`, or an unclosed backtick followed by `$` in document mode (linear in `createAnswerMarkdownStream`). At 8 KB in pieces of 1 character, these remain quadratic (~22M to 33.6M units read, ~4x per doubling); `**` + repeated `[x] ` is also ~1.45x slower in wall-clock time at 4 KB in TypeScript (and ~1.3x slower at 16 KB in Swift) than in 0.2.0.
 - **Open link destination followed by stop markers:** `[x](https://` followed by repeated `*`, backticks, or `$` stays quadratic in TypeScript; in Swift, `*` stays linear outside heading-candidate paragraphs, while backticks, `$`, and `\` remain quadratic.
 - **Adjacent-block transitions and trailing spaces:** a long open list item directly after an unseparated paragraph (`intro\n- ` + text in TypeScript; linear in Swift), text directly after a table row before its first pipe, `#` alone on a line (`#\n` + long text in both TypeScript and Swift), and long runs of trailing spaces on open lines.

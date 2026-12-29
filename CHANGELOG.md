@@ -4,6 +4,13 @@ There are no tags and no npm releases. A version is a commit on `main`.
 
 ## Unreleased
 
+### Fixed
+
+- Documents in TypeScript and Swift keep balanced and escaped parentheses in links and hide pending destinations. Empty labels and unfinished destinations no longer interfere with a following link. A closing backtick restores the full code span across updates.
+- A link that fills a bold or italic span keeps its style while the closing stars arrive, including when the destination contains stars. A preceding code span or formula no longer exposes a pending destination. Whole-line bold links keep their heading level and any trailing colon.
+- Table cells accept escaped pipes, including in code spans. A header and separator with outer pipes can form a one-column table.
+- The older block parser and TypeScript stream support these [rules](docs/SYNTAX.md#links-and-tables-in-documents) with `extendedMarkdown: true`. Their defaults and the 0.1.0 rollback behavior are unchanged.
+
 ### Added
 
 - **Rewindable local parse points** in both TypeScript (`src/answer-engine.ts`) and Swift (`Sources/AnswerMarkdown/`) for open table rows, open list items, open ATX headings, provisional whole-line bold (`**`) headings, open link destinations, and unclosed openers followed by completed inline spans. Cuts single-character open-row and unclosed-`**` parse work by >99.5% at 8 KB with 1.03x–1.20x doubling growth from 4 KB to 16 KB, while preserving all v1 block/change schemas, node keys, `acceptReference` filtering, and old snapshot immutability.

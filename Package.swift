@@ -7,7 +7,7 @@ let package = Package(
     targets: [
         .target(name: "AnswerMarkdown"),
         .testTarget(name: "AnswerMarkdownTests", dependencies: ["AnswerMarkdown"], resources: [
-            .copy("cases.json"), .copy("fence-cases.json"), .copy("document-cases.json"),
+            .copy("cases.json"), .copy("markdown-cases.json"), .copy("fence-cases.json"), .copy("document-cases.json"),
             .copy("change-cases.json"), .copy("content-cases.json"),
         ])
     ]

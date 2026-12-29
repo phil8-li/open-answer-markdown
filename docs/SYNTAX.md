@@ -1,6 +1,6 @@
 # Syntax
 
-What the parser reads, in both languages. It is a subset of Markdown that gives the same result in TypeScript and in Swift, plus fences for data. Unknown syntax stays as readable text. The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the exact blocks.
+The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default output of `parseAnswerMarkdown` in both languages. Documents use [extended link and table rules](#links-and-tables-in-documents). Unknown syntax stays as readable text.
 
 ## Blocks
 
@@ -11,7 +11,7 @@ What the parser reads, in both languages. It is a subset of Markdown that gives 
 | `1. a`, `1) a` | `list` with `ordered: true` | The written number is in `marks` of the node. |
 | `> a` | `quote` | Lines join with one space. An inner `>` stays in the text. |
 | `` ```js `` and a closing line | `code` with `lang` | [Fences](#fences) |
-| A header line with `\|`, then `--- \| ---` | `table` | At least two columns, and at least two dashes in each. A `\|` always ends a cell, also after a backslash and inside backticks. |
+| A header line with `\|`, then `--- \| ---` | `table` | The default block parser requires two or more columns with at least two dashes each. [Documents](#links-and-tables-in-documents) also accept one column and escaped pipes. |
 | `---`, `***`, `___` | `divider` | |
 | Any other lines | `p` | Lines join with one space until a blank line. |
 
@@ -27,11 +27,29 @@ A list has one level. An item is one line: a second, indented line is a paragrap
 | `[a](https://example.com)` | `link: true` and `href` |
 | `[a](ref:doc-1)` | `ref: "doc-1"`, an ID for your app |
 
-Marks do not nest. The first complete span wins, from left to right.
+The first complete span wins, from left to right. Documents also allow [emphasis around a link](#links-and-tables-in-documents).
 
-An odd number of backslashes before a star, a backtick, a bracket or the closing parenthesis of a destination makes it plain text. The backslashes stay in the text, and nothing changes the Unicode form. A backslash does not escape a table separator or a fence.
+An odd number of backslashes before a star, a backtick, a bracket or the closing parenthesis of a destination makes it plain text. The backslashes stay in the text, and nothing changes the Unicode form. The default block parser splits cells at every pipe, including after a backslash and inside backticks.
 
 While text arrives, an open mark at the end already counts: `**par` is shown as bold `par`, and `[the gui` as `the gui`. A star right after a letter, a number or an emoji does not open italics.
+
+## Links and tables in documents
+
+Documents always use the following rules. To use them with `parseAnswerMarkdown` or the TypeScript stream, set `extendedMarkdown: true`. The option defaults to false and has no effect with `legacyFences: true`. The [shared examples](../Tests/AnswerMarkdownTests/markdown-cases.json) give the exact blocks.
+
+- In `[guide](docs_(v2)/intro)`, the destination is `docs_(v2)/intro`. Parentheses balance to any depth. An odd number of backslashes escapes either parenthesis and stays in the destination. While streaming, only the label shows until the outer parenthesis closes. Brackets inside code or formulas cannot start a pending link.
+- In `**[site](a*b)**` the star in `a*b` belongs to the destination. The same rule applies to italics.
+- `**[site](path)**` and `*[site](path)*` give one link run with `bold` or `italic`, even while the closing stars are still arriving. The link must fill the span. A whole bold line keeps its level 3 heading. In `**[site](path)**:` the colon stays outside the link.
+- Nested labels such as `[a [b] c](path)` stay literal. An empty label cannot start a link, so `[]([a](b))` links only `a` to `b`.
+- On finish, a destination cannot extend across a separate link recognized by the default parser, so `[draft](a(b) and [guide](docs_(v2)) later)` links only `guide` to `docs_(v2)`.
+- In a table, `x\|y` gives one cell containing `x|y`, including inside backticks. An odd number of backslashes before a pipe removes one backslash and keeps the pipe. An even number leaves the pipe as a delimiter.
+- A single column needs outer pipes on both the header and the separator, as below. A bare `---` stays a divider.
+
+```text
+| a |
+| --- |
+| 1 |
+```
 
 ## Fences
 
