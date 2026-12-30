@@ -9,13 +9,13 @@
 For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub (`v0.2.0`):
 
 ```sh
-npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/47752560b1ccd49701c1761991af61193b116483
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/666eae76ecb3a16266d2d9ea317bb3e80054547c
 ```
 
 For Swift 6, iOS 16 or macOS 13, add the same commit to `Package.swift`, and the product `AnswerMarkdown` to your target:
 
 ```swift
-.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "47752560b1ccd49701c1761991af61193b116483")
+.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "666eae76ecb3a16266d2d9ea317bb3e80054547c")
 ```
 
 ## 2. Follow an answer
