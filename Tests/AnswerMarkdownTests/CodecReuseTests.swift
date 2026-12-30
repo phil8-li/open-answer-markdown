@@ -102,17 +102,8 @@ private func maxBacktickFenceRun(_ markdown: String) -> Int {
 
 final class CodecReuseTests: XCTestCase {
   private func loadRoundtripCases() throws -> [[String: Any]] {
-    var candidates: [URL] = []
-    candidates.append(
-      URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .appendingPathComponent("roundtrip-cases.json"))
-    if let found = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
-      let data = try Data(contentsOf: found)
-      return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-    }
-    XCTFail("Could not locate roundtrip-cases.json")
-    return []
+    let url = try XCTUnwrap(Bundle.module.url(forResource: "roundtrip-cases", withExtension: "json"))
+    return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
   }
 
   func testSharedRoundtripCases() throws {

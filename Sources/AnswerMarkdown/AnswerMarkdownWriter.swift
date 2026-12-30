@@ -31,7 +31,7 @@ private func write(_ block: AnswerBlock, marks: [AnswerItemMark]) -> String {
         // A mark has no number when the text had more than nine digits.
         let position = String(index + 1)
         let long = String(repeating: "0", count: max(0, 10 - position.utf8.count)) + position
-        let number: String = mark.map { $0.number.map { String($0) } ?? long } ?? position
+        let number: String = mark.map({ $0.number.map({ String($0) }) ?? long }) ?? position
         bullet = number + "."
       } else if !text.isEmpty && text.utf8.allSatisfy({ $0 == 45 || $0 == 32 }) {
         bullet = "*"  // A bullet and only dashes would be a divider.

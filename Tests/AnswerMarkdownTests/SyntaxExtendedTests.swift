@@ -41,6 +41,9 @@ private struct SyntaxRandom {
 
 /// The five extended syntax rules. Each shared case says if a rule must act (positive) or must leave the text alone (negative).
 final class SyntaxExtendedTests: XCTestCase {
+  private typealias GroupStats = (pos: Int, neg: Int, fn: Int, fp: Int, beforeErr: Int, failures: [String])
+  private static let noStats: GroupStats = (0, 0, 0, 0, 0, [String]())
+
   private static let allGroups = [
     "bold-italic", "display-math", "tilde-fence", "empty-list-item", "autolink",
   ]
@@ -50,7 +53,7 @@ final class SyntaxExtendedTests: XCTestCase {
   }
 
   private func loadCases() throws -> [[String: Any]] {
-    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("syntax-extended-cases.json")
+    let url = try XCTUnwrap(Bundle.module.url(forResource: "syntax-extended-cases", withExtension: "json"))
     return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
   }
 
@@ -67,8 +70,8 @@ final class SyntaxExtendedTests: XCTestCase {
     let cases = try loadCases()
     let required = Set(activeGroups())
 
-    var stats: [String: (pos: Int, neg: Int, fn: Int, fp: Int, beforeErr: Int, failures: [String])] = [:]
-    for g in Self.allGroups { stats[g] = (0, 0, 0, 0, 0, []) }
+    var stats: [String: GroupStats] = [:]
+    for g in Self.allGroups { stats[g] = Self.noStats }
 
     var legacyFailures: [String] = []
 
@@ -82,7 +85,7 @@ final class SyntaxExtendedTests: XCTestCase {
       let streaming: Bool = (entry["streaming"] as? Bool) ?? false
       let documentOnly: Bool = (entry["documentOnly"] as? Bool) ?? false
 
-      var row = stats[group] ?? (0, 0, 0, 0, 0, [])
+      var row: GroupStats = stats[group] ?? Self.noStats
       if polarity == "positive" { row.pos += 1 } else { row.neg += 1 }
 
       var caseErrors: [String] = []
@@ -146,13 +149,13 @@ final class SyntaxExtendedTests: XCTestCase {
     }
 
     for g in Self.allGroups {
-      let s = stats[g] ?? (0, 0, 0, 0, 0, [])
+      let s: GroupStats = stats[g] ?? Self.noStats
       let tag = required.contains(g) ? "REQUIRED" : "informational"
       print("extended syntax: group=\(g) status=\(tag) pos=\(s.pos) neg=\(s.neg) FN=\(s.fn) FP=\(s.fp) beforeFinishErr=\(s.beforeErr)")
     }
 
     for g in Self.allGroups where required.contains(g) {
-      let s = stats[g] ?? (0, 0, 0, 0, 0, [])
+      let s: GroupStats = stats[g] ?? Self.noStats
       XCTAssertEqual(s.fn, 0, "group=\(g) FN=\(s.fn): \(s.failures.joined(separator: "; "))")
       XCTAssertEqual(s.fp, 0, "group=\(g) FP=\(s.fp): \(s.failures.joined(separator: "; "))")
       XCTAssertEqual(s.beforeErr, 0, "group=\(g) beforeFinishErr=\(s.beforeErr)")

@@ -4,7 +4,7 @@
 /// still arriving use `sync`, which does this and gives the change.
 public func reuseAnswerBlocks(_ previous: [AnswerBlock], _ next: [AnswerBlock]) -> [AnswerBlock] {
   let from = match(previous.map { Exact(block: $0) }, next.map { Exact(block: $0) })
-  return zip(from, next).map { old, block in old.map { previous[$0] } ?? block }
+  return zip(from, next).map { old, block in old.map({ previous[$0] }) ?? block }
 }
 
 /// The same for two snapshots. Equal nodes keep their old key, and changed nodes between them too, while the types match.
