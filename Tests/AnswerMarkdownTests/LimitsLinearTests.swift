@@ -173,6 +173,42 @@ final class LimitsLinearOracleTests: XCTestCase {
       closer: "$$x$$ | end |\nnext",
       hasFormula: false
     ),
+    AdversarialCase(
+      id: "20-unclosed-bold-repeated-label-end",
+      make: { "**" + repeatToLength("](", $0) },
+      closer: "a** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "21-unclosed-backtick-repeated-label-end",
+      make: { "`" + repeatToLength("](", $0) },
+      closer: "` after",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "22-unclosed-bold-repeated-formula-start",
+      make: { "**" + repeatToLength("\\(", $0) },
+      closer: "x\\) a** end",
+      hasFormula: true
+    ),
+    AdversarialCase(
+      id: "23-bold-link-with-star-then-links",
+      make: { "**[x](a*b)** " + repeatToLength("[x](y) ", $0) },
+      closer: "** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "24-open-formula-repeated-link",
+      make: { "\\(" + repeatToLength("[x](y) ", $0) },
+      closer: "\\) end",
+      hasFormula: true
+    ),
+    AdversarialCase(
+      id: "25-repeated-star-and-bracket",
+      make: { "see " + repeatToLength("*[", $0) },
+      closer: "a](https://example.com)* end",
+      hasFormula: false
+    ),
   ]
 
   // MARK: - Standalone UTF-16 exact AST comparators
@@ -388,6 +424,10 @@ final class LimitsLinearOracleTests: XCTestCase {
 
   func test19BareAddressSeparateDollarsInCell() throws {
     try verifyAdversarialLinear(Self.adversarialCases[24])
+  }
+
+  func test20To25LabelEndsFormulaStartsAndLinksAfterAnOpenMark() throws {
+    for entry in Self.adversarialCases[25...] { try verifyAdversarialLinear(entry) }
   }
 
   func test11TrailingSpacesOnOpenLines() throws {

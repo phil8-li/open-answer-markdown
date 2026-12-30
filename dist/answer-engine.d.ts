@@ -10,6 +10,9 @@ export type Grammar = {
     fences: Readonly<Record<string, AnswerFenceParser>> | undefined;
     /** The document grammar: formulas, readable rejected fences, source facts, no premature bold heading. */
     document: boolean;
+    /** The default scan for complete links read this many units at the start of an inline text together with the text before it.
+     * -1: none, but for it a star stands before the text. */
+    skip?: number;
 };
 export declare const isAnswerContextReference: (id: string) => boolean;
 export declare const newGrammar: (options: AnswerMarkdownOptions, document?: boolean) => Grammar;
@@ -142,6 +145,8 @@ type Inline = {
     /** Runs whose opening and closing decisions cannot change. */
     runs: AnswerRun[];
     count: number;
+    /** `Grammar.skip` for the rest. */
+    skip: number;
     /** The final part of the ordinary run after them. */
     plain: Text;
     /** The rest: it starts at or before the first opener that later text can still complete. */
@@ -158,11 +163,12 @@ type Inline = {
         guard: string[];
         plain: Text;
         count: number;
+        skip: number;
         source: Text;
         streaming: boolean | undefined;
     };
-    /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
-    closer?: string;
+    /** The rest starts with a formula that is still open: while text arrives, only one of these changes how the text after it is read. */
+    closers?: string[];
     short?: Short;
     /** A long rest whose last run only gets longer while ordinary characters arrive. */
     open?: {
@@ -171,9 +177,11 @@ type Inline = {
         text: Text;
         streaming: boolean;
         lead?: Lead;
-        quiet: boolean;
+        quiet: number;
         /** It ends in a bare address, which goes on until another character ends it. */
         address: boolean;
+        /** A parenthesis can end a link that starts before it. */
+        isLink: boolean;
     };
 };
 /** A long rest without a complete span, in a short form that later text reads in the same way. */
@@ -190,6 +198,8 @@ type Short = {
     /** Runs before the cut run, and the style of the cut run (undefined when trailing marks hide it). */
     prefix: AnswerRun[];
     style?: AnswerRun;
+    /** The text that was taken out has an address, and this open mark keeps it as text. */
+    quiet?: number;
 };
 type Position = {
     /** Offset and line where the block starts. */
@@ -228,6 +238,8 @@ type ProseCache = Position & {
         marks: string[];
         before?: ProseCache;
         more?: Text;
+        /** The paragraph starts with an open bold link that has a star, so its lines can together be a heading when it ends. */
+        isBold?: boolean;
     };
     inline: Inline;
     /** Text exists, so a space joins the next line. */

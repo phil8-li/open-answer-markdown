@@ -4,7 +4,7 @@ For the next maintainer. Rules for changes are in [AGENTS.md](../AGENTS.md).
 
 ## State of 0.2.0
 
-- All Node tests pass on Node 22.24, 24.24 and 26.8, and all 109 Swift tests pass on a development machine without the real XCTest. [What was tested where](COMPATIBILITY.md)
+- All Node tests pass on Node 22.24, 24.24 and 26.8, and all 111 Swift tests pass on a development machine without the real XCTest. [What was tested where](COMPATIBILITY.md)
 - The archive, the 0.1.0 programs and the way back to 0.1.0 are checked by `npm run test:integration`.
 - No runtime dependency. The only development dependency is TypeScript 5.9.3.
 - The workflow passed for commit `e55dddd`: Node 22, 24 and 26 on Linux, and the real `swift test` on macOS 15 with both corpora.
@@ -28,6 +28,7 @@ There are no tags and no npm releases. A version is a commit on `main`.
 - **`trim`, `\s` and `.`** mean different characters in JavaScript and in Swift. Swift has its own functions for them in `AnswerUnits.swift`.
 - **Older Swift compilers.** `Package.swift` allows Swift 6.0, and a newer compiler accepts more. Give a value a type when it comes from `??` after a closure, and write `first(where: { })`. Only the workflow proves the older compiler.
 - **Swift arrays in an enum.** One hidden reference to the block makes each update copy the whole table. Measure after a change in `AnswerChange.swift`.
+- **The two inline scans.** The scan with the wider links keeps each link that the default scan finds, so a checkpoint in a paragraph must know where both of them are. `skip` in the engine and in `InlineReader` says how far the default scan is ahead. A rule that ends a span in one scan only must also block a cut there. `cut-cases.json` and the random test beside it find mistakes only behind about 500 characters.
 - **Callbacks.** A read that may be thrown away must not call one. Read rows directly, not by a trial parse.
 - **The hold rule** has a reference in `scripts/hold-oracle.mjs`. Change both, and Swift, in one commit.
 - **The receiver is strict.** A new field in a change breaks every client that is installed. Versions 1 and 2 are closed, so it needs a new version that a sender turns on. Do not add a case to `AnswerChangeOp` either, in TypeScript or in Swift: programs switch over it without a default.

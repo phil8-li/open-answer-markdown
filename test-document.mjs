@@ -879,3 +879,46 @@ test("random markers around long ordinary text give the full grammar in the docu
     }
   }
 })
+
+test("a cut in long inline text changes nothing: links and styles with stars inside, open labels, addresses and formulas", () => {
+  const cases = JSON.parse(readFileSync("Tests/AnswerMarkdownTests/cut-cases.json", "utf8"))
+  const starts = ["", "\n", "**", "*", "[", "`", "**x** ", "\n**[", "\n**[x](", "**[a](b*c)**", "](", "\\("]
+  const parts = [
+    "a", "b ", " ", "\n", "*", "*", "**", "**", "***", "`", "`x`", "[", "[", "]", "(", ")", "](", "](", "[a](b)",
+    "**[a](b)**", "**[a*b](c)**", "**[a](b*c)**", "*[a](b*c)*", "***[a](b*c)***", "*[a](b)*", "***b***",
+    "**b** ", "\\", "$$", "$", "\\(x\\)", "\\(", "https://a.b ", "(https://a.b/c).", "é", "文", ":", "[1]", "[]",
+    "[a](b(c)*d)",
+  ]
+  const long = "word ".repeat(120)
+  const modes = [{ streaming: true }, { streaming: true, extendedMarkdown: true }]
+  const check = (name, text, size, first) => {
+    const document = createAnswerDocument()
+    const streams = modes.map((options) => createAnswerMarkdownStream(options))
+    for (let at = 0, next = first; at < text.length; at = next, next += size) {
+      const delta = text.slice(at, next)
+      const shown = text.slice(0, next)
+      document.append(delta)
+      assert.deepEqual(plain(document.snapshot().nodes), plain(read(shown, false).nodes), `${name}, pieces of ${size}, at ${next}`)
+      streams.forEach((stream, i) => assert.deepEqual(plain(stream.append(delta).blocks), plain(parseAnswerMarkdown(shown, modes[i])), `${name}, stream ${i}, at ${next}`))
+    }
+    document.finish()
+    assert.deepEqual(plain(document.snapshot().nodes), plain(parseAnswerDocument(text).nodes), `${name}, pieces of ${size}, finished`)
+    return document.snapshot().nodes
+  }
+  for (const { name, text, types } of cases) {
+    for (const size of [1, 2, 3, 7, 16, 64]) {
+      assert.deepEqual(check(name, long + text, size, long.length - 9).map((node) => node.block.type), types, name)
+      check(`${name}, in an item`, "- " + long + text, size, long.length)
+    }
+    check(name, long + text, 1, 1)
+  }
+  const pick = (list, value) => list[value % list.length]
+  let seed = 20261230
+  const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8
+  for (let round = 0; round < 1200; round++) {
+    let text = round % 3 ? long + pick(starts, next()) : pick(starts, next()) + long
+    for (let i = 2 + (next() % 12); i > 0; i--) text += pick(parts, next())
+    const size = 1 + (next() % 5)
+    check(`round ${round}: ${JSON.stringify(text.slice(-90))}`, text, size, long.length - 9)
+  }
+})

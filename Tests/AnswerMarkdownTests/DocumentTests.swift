@@ -536,6 +536,57 @@ final class DocumentTests: XCTestCase {
   }
 
   /// Ordinary text after an open marker extends the last run without a scan, unless that run hides a destination.
+  /// The shared cases put stars, labels, addresses and formulas behind long text. No cut can change a node.
+  func testACutInLongInlineTextChangesNothing() throws {
+    struct Case: Decodable { let name: String, text: String, types: [String] }
+    let starts: [String] = ["", "\n", "**", "*", "[", "`", "**x** ", "\n**[", "\n**[x](", "**[a](b*c)**", "](", "\\("]
+    let parts: [String] = [
+      "a", "b ", " ", "\n", "*", "*", "**", "**", "***", "`", "`x`", "[", "[", "]", "(", ")", "](", "](", "[a](b)",
+      "**[a](b)**", "**[a*b](c)**", "**[a](b*c)**", "*[a](b*c)*", "***[a](b*c)***", "*[a](b)*", "***b***",
+      "**b** ", "\\", "$$", "$", "\\(x\\)", "\\(", "https://a.b ", "(https://a.b/c).", "é", "文", ":", "[1]", "[]",
+      "[a](b(c)*d)",
+    ]
+    let url = try XCTUnwrap(Bundle.module.url(forResource: "cut-cases", withExtension: "json"))
+    let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+    let long = String(repeating: "word ", count: 120)
+    func check(_ name: String, _ text: String, pieces size: Int, first: Int) throws -> [AnswerNode] {
+      let units = Array(text.utf16)
+      var live = Live()
+      var at = 0
+      var next = min(first, units.count)
+      while at < units.count {
+        try live.append(String(decoding: units[at..<next], as: UTF16.self))
+        var whole = AnswerDocument()
+        _ = try whole.append(String(decoding: units[..<next], as: UTF16.self))
+        assertSame(tree(live.document.snapshot), tree(whole.snapshot), "\(name), pieces of \(size), at \(next)")
+        at = next
+        next = min(units.count, next + size)
+      }
+      try live.finish()
+      XCTAssertEqual(exact(live.document.snapshot), exact(try parseAnswerDocument(text)), "\(name), pieces of \(size), finished")
+      return live.document.snapshot.nodes
+    }
+    for entry in cases {
+      for size in [1, 2, 3, 7, 16, 64] {
+        let nodes = try check(entry.name, long + entry.text, pieces: size, first: long.utf16.count - 9)
+        let types: [String] = nodes.map { node in
+          if case .heading = node.block { return "heading" }
+          return "p"
+        }
+        XCTAssertEqual(types, entry.types, entry.name)
+        _ = try check("\(entry.name), in an item", "- " + long + entry.text, pieces: size, first: long.utf16.count)
+      }
+      _ = try check(entry.name, long + entry.text, pieces: 1, first: 1)
+    }
+    var random = Random(state: 47)
+    for round in 0..<rounds {
+      let start = random.pick(starts)
+      var text = round % 3 == 0 ? start + long : long + start
+      for _ in 0..<(2 + random.next(12)) { text += random.pick(parts) }
+      _ = try check("round \(round): \(text.suffix(90).debugDescription)", text, pieces: 1 + random.next(5), first: long.utf16.count - 9)
+    }
+  }
+
   func testLongTextAfterAnOpenMarker() throws {
     let plain = String(repeating: "plain text ", count: 40)
     for opener in ["*", "**", "`", "[", "\\(", "$$", "[a](", "`[](]`[a](", "`[](]`*x [a](", "`[](]`**[a](", "[a] *", "\\\\*"] {

@@ -17,7 +17,10 @@ Run them from the root of the repository. TypeScript needs Node.js 22 or newer, 
 | `npm run test:soak` | 100 streams and 100 documents for ten real minutes, with a check against a full parse every 1,000 updates. For another time: `npm run test:soak -- --minutes 1` |
 | `swift test` | The Swift tests. Two of them need a corpus file, see below. |
 
-Set `ANSWER_MARKDOWN_BEFORE` to the `dist/index.js` of 0.1.0 to run one more test against it. Without it, that test reports `skipped`.
+Two variables compare with an older build, and `npm test` can have both:
+
+- `ANSWER_MARKDOWN_BEFORE`: the `dist/index.js` of 0.1.0. One more test runs against it. Without it, that test reports `skipped`.
+- `ANSWER_MARKDOWN_BASELINE`: a checkout with documents (0.2.0 or later), or its `dist/index.js`. `test-limits-linear.mjs` then fails when ordinary text takes more than 10% longer than with that build. Use a quiet machine.
 
 ## Compare TypeScript and Swift
 
@@ -59,6 +62,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `syntax-extended-cases.json` | 104 | More syntax in documents, with cases where a rule must act and cases where it must not |
 | `fence-cases.json` | 11 | The two fence rules |
 | `document-cases.json` | 27 | Text and edits to nodes |
+| `cut-cases.json` | 18 | Links, styles and formulas behind 600 characters of text, for pieces of any size |
 | `change-cases.json` | 87 | Changes that apply, and changes that must fail |
 | `change-v2-cases.json` | 69 | The same for changes of version 2 |
 | `content-cases.json` | 146 | Blocks to content |

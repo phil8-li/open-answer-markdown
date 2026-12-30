@@ -42,7 +42,7 @@ Treat every block as untrusted data. Check URL schemes and authorize document ac
 ## Compatibility and limitations
 
 - **Version & maturity:** `v0.2.0` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply `v: 1` and `v: 2` changes).
-- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (109/109 local Swift 6.4 tests; 59/59 Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
+- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (111/111 local Swift 6.4 tests; 59/59 Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
 - **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
 
 ## What does a full reparse cost?
@@ -51,7 +51,7 @@ On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 ne
 
 ## Test coverage
 
-v0.2.0 · 139 shared fixtures, 647 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
+v0.2.0 · 139 shared fixtures, 660 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
 
 ## Get started from source
 

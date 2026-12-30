@@ -6,7 +6,8 @@ There are no tags and no npm releases. A version is a commit on `main`.
 
 ### Fixed
 
-- **Linear worst-case incremental parsing and copying up to 64 KB** in TypeScript and Swift for all adversarial inputs previously listed in [Limits](docs/LIMITS.md#costs-that-still-grow): repeated `[a`, unclosed `**`, backticks and `[` followed by unmatched marker runs or `$`, open link destinations followed by `*`, backticks, `$` or `\` (fixing cubic backslash scans), adjacent-block transitions (`intro\n- `, text after a table row before its first pipe, and bare `#\n` + text), and long runs of trailing spaces on open lines.
+- **A long document no longer depends on how its text was cut.** After about 500 characters of one paragraph, item or cell, these could stay wrong, also after `finish()`: a line that is a bold link with a star in its label, such as `**[2*3 table](https://example.com)**`, and links or styles after a bold or italic link with a star in its address. While text arrived, the same could happen around open labels, addresses and formulas. Both languages were affected.
+- **Linear worst-case incremental parsing and copying up to 64 KB** in TypeScript and Swift for the inputs previously listed in [Limits](docs/LIMITS.md#costs-that-still-grow), and for `](`, `\(` and `*[` that repeat without an end: repeated `[a`, unclosed `**`, backticks and `[` followed by unmatched marker runs or `$`, open link destinations followed by `*`, backticks, `$` or `\` (fixing cubic backslash scans), adjacent-block transitions (`intro\n- `, text after a table row before its first pipe, and bare `#\n` + text), and long runs of trailing spaces on open lines.
 - Documents in TypeScript and Swift keep balanced and escaped parentheses in links and hide pending destinations. Empty labels and unfinished destinations no longer interfere with a following link. A closing backtick restores the full code span across updates.
 - A link that fills a bold or italic span keeps its style while the closing stars arrive, including when the destination contains stars. A preceding code span or formula no longer exposes a pending destination. Whole-line bold links keep their heading level and any trailing colon.
 - Table cells accept escaped pipes, including in code spans. A header and separator with outer pipes can form a one-column table.
@@ -32,8 +33,8 @@ There are no tags and no npm releases. A version is a commit on `main`.
 - **README Quick Start** explicitly distinguishes `answer.append(delta)` (new characters only) from `answer.sync(fullText)` and the 0.1.0 callable `stream(fullText)` (full text so far).
 - **Swift `Prose.tail` ownership:** detaches stored parse state before updating so growing open runs append in place without per-update array copies, and preserves open-run state across newlines.
 - **The shipped JavaScript has no comments.** `npm run build` keeps them in the type declarations, so editors still show them.
-- The validator, the engine, the receiver, the writer, the reuse helper and the content readers share common block-shape and scanning helpers in the internal file `src/answer-shape.ts`. Public exports, results and errors are unchanged.
-- **Compressed JS code budget** in `scripts/check-consumer.mjs` and `docs/TESTING.md` is `46,000` bytes (measured `44,782` bytes with Node 24); archive budget remains `60,000` bytes.
+- The validator, the engine, the receiver, the writer, the reuse helper and the content readers share common block-shape and scanning helpers in the internal file `src/answer-shape.ts`. Public exports are unchanged, and so are results and errors for valid blocks. Only a malformed block that an app builds by hand can give another result in `applyAnswerBlockPatches`; [`validateAnswerBlocks`](docs/API.md) finds such a block.
+- **Compressed JS code budget** in `scripts/check-consumer.mjs` and `docs/TESTING.md` is `46,000` bytes (measured `45,675` bytes with Node 24); archive budget remains `60,000` bytes.
 
 ## 0.2.0
 

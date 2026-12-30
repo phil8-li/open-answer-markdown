@@ -71,7 +71,7 @@ For 128 KB in pieces of 64 characters, the parser of 0.1.0 read 1,024 characters
 
 In 0.2.0, an open row or item was read again for each piece. Rewindable local parse points now keep long open rows, list items, and headings linear. Characters read for each character of a 128 KB text without options, in pieces of 1 / 4 / 8 / 64 characters:
 
-| Input | Length of a line | 0.1.0, stream | 0.2.0, document | Current (`b344f18`), document |
+| Input | Length of a line | 0.1.0, stream | 0.2.0, document | Current, document |
 | --- | ---: | ---: | ---: | ---: |
 | Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 | 5.5 / 2.2 / 1.6 / 1.1 |
 | Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 | 6.0 / 2.8 / 2.2 / 1.2 |
@@ -82,7 +82,7 @@ These numbers do not grow with the answer. `node scripts/bench-document.mjs` pri
 
 ### Changes of version 2 (wire bytes)
 
-Measured on a development machine (Apple M5 Pro, 15 cores, 48 GB, macOS 27.2, Node 24.24.0, commit `b344f18`), streaming one CJK character per step through `append` + `finish` and applying every JSON change on a receiver (verified by `node --test test-change-v2.mjs` and `ChangeV2Tests.swift`):
+Measured on a development machine (Apple M5 Pro, 15 cores, 48 GB, macOS 27.2, Node 24.24.0), streaming one CJK character per step through `append` + `finish` and applying every JSON change on a receiver (verified by `node --test test-change-v2.mjs` and `ChangeV2Tests.swift`):
 
 | Input (step = 1, UTF-8 JSON bytes) | v1 at 16,384 chars | v2 at 4,096 | v2 at 8,192 | v2 at 16,384 | v2 doubling ratios |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -91,29 +91,49 @@ Measured on a development machine (Apple M5 Pro, 15 cores, 48 GB, macOS 27.2, No
 
 Both versions produce identical snapshots after every step in TypeScript and Swift.
 
-### Worst-case adversarial inputs (before `6095e57` → after `b344f18`)
+### Marks that repeat
 
-Measured on the same development machine (Apple M5 Pro, Node 24.24.0, `n = 30` rounds after 3 warm-ups, `step = 1` character in `createAnswerDocument`; 4 KB `[x](https://` + `\` before is 1 run because `6095e57` was cubic). Linear 4 KB → 64 KB scaling in both characters read and characters copied (`<= 2.3x` per doubling across all adversarial shapes, in TypeScript and Swift) is verified by `node --test test-limits-linear.mjs` and `LimitsLinearTests.swift`.
+"Before" is commit `6095e57`, "after" is this version. Same development machine, Node 24.24.0, one character at a time in `createAnswerDocument`, n = 30 after 3 warm-up runs. The 4 KB row with `\` was cubic before, so its value before is one run. `node --test test-limits-linear.mjs` and `LimitsLinearTests.swift` check that these inputs, and the others in their lists, read and copy at most 2.3 times as much for twice the text, from 4 KB to 64 KB.
 
-| Input (step = 1) | `parsed` before → after | Median before → after | p95 before → after (`n = 30`) | Speedup |
+| Input | Characters read, before → after | Median, before → after | p95, before → after | Before / after |
 | --- | ---: | ---: | ---: | ---: |
-| Repeated `[a` (4 KB) | 8,394,752 → 376,147 | 147.70 → 14.48 ms | 149.29 → 15.27 ms | 10.2x |
-| Unclosed `**` + `[x] ` (4 KB) | 8,402,946 → 290,695 | 229.33 → 16.33 ms | 238.63 → 17.02 ms | 14.0x |
-| Open link dest + `\` (1 KB) | 335,676 → 132,888 | 118.01 → 1.79 ms | 121.79 → 2.28 ms | 65.9x |
-| Open link dest + `\` (4 KB) | 4,292,412 → 139,032 | 6,783.74 (1 run) → 3.60 ms | — → 4.43 ms | 1,882.3x |
-| Bare `#\n` + text (4 KB) | 8,402,948 → 142,087 | 28.05 → 4.81 ms | 30.33 → 5.70 ms | 5.8x |
-| Trailing spaces on open line (4 KB) | 8,404,482 → 8,212 | 4.73 → 0.86 ms | 5.39 → 0.94 ms | 5.5x |
+| Repeated `[a` (4 KB) | 8,394,752 → 378,432 | 151.00 → 11.97 ms | 153.92 → 12.78 ms | 12.6 |
+| Unclosed `**` + `[x] ` (4 KB) | 8,402,946 → 292,560 | 232.40 → 12.84 ms | 237.90 → 13.71 ms | 18.1 |
+| Unclosed `**` + `](` (4 KB) | 8,402,946 → 380,253 | 102.33 → 11.68 ms | 104.54 → 12.51 ms | 8.8 |
+| Unclosed `**` + `\(` (4 KB) | 8,402,946 → 139,010 | 76.58 → 6.60 ms | 79.33 → 7.77 ms | 11.6 |
+| Unclosed backtick + `](` (4 KB) | 8,398,849 → 378,480 | 126.84 → 15.04 ms | 128.45 → 15.51 ms | 8.4 |
+| Repeated `*[` (4 KB) | 8,403,972 → 392,679 | 468.73 → 26.65 ms | 473.77 → 28.08 ms | 17.6 |
+| Open link address + `\` (1 KB) | 335,676 → 132,888 | 115.69 → 1.75 ms | 118.92 → 2.21 ms | 66.0 |
+| Open link address + `\` (4 KB) | 4,292,412 → 139,032 | 7,214.80 (1 run) → 4.02 ms | — → 4.84 ms | 1,793.8 |
+| `#` alone on a line + text (4 KB) | 8,402,948 → 142,087 | 28.99 → 4.92 ms | 30.01 → 5.83 ms | 5.9 |
+| Trailing spaces on an open line (4 KB) | 8,404,482 → 8,212 | 5.65 → 0.91 ms | 6.29 → 1.56 ms | 6.2 |
 
-Normal-text paired AB/BA comparison against `6095e57` (`n = 30` rounds, 6 warm-ups, 64 KB inputs, steps 1 / 8 / 64, document and stream on the same machine): plain-text medians were `0.86x–1.01x` of baseline (document step 1: `55.86 → 53.47 ms`, p95 `58.28 → 60.14 ms`; step 64: `0.98 → 0.92 ms`, p95 `2.16 → 2.44 ms`) and CJK medians were `0.84x–1.00x` of baseline (document step 1: `62.74 → 62.94 ms`, p95 `67.74 → 68.38 ms`). Mixed short blocks at steps 8 and 64 were `1.15x–1.19x` of baseline in document mode (`12.66 → 14.57 ms` at step 8; `3.03 → 3.59 ms` at step 64).
+**These still grow with the square of their length, and they are slower than before,** because an update now also checks what a cut could change. [Limits](LIMITS.md#costs-that-still-grow) has the whole list.
+
+| Input (4 KB) | Characters read, before → after | Median, before → after | p95, before → after | Before / after |
+| --- | ---: | ---: | ---: | ---: |
+| `**[x](a*b)** ` + `*` | 8,448,101 → 8,404,914 | 569.85 → 1,379.09 ms | 576.13 → 1,393.24 ms | 0.4 |
+| `**[` + backticks | 8,407,046 → 8,407,047 | 401.15 → 544.89 ms | 407.69 → 552.27 ms | 0.7 |
+| A line of `-` after text | 7,875,077 → 7,874,053 | 47.30 → 70.11 ms | 47.93 → 70.64 ms | 0.7 |
+
+Ordinary text against `6095e57`, in pairs with the order changed each time (n = 30 after 6 warm-up runs, 64 KB, pieces of 1, 8 and 64 characters, document and stream). The values are medians, after divided by before. They move by about 0.05 between runs:
+
+| Text | Pieces of 1 | Pieces of 8 | Pieces of 64 |
+| --- | ---: | ---: | ---: |
+| ASCII without marks, document / stream | 0.96 / 0.99 | 1.02 / 0.98 | 0.99 / 0.86 |
+| CJK without marks, document / stream | 1.02 / 1.00 | 0.99 / 0.99 | 0.92 / 0.91 |
+| One paragraph with bold, italic and code, document / stream | 1.00 / 0.96 | 1.06 / 1.03 | 1.08 / 1.04 |
+| Many short blocks, document / stream | 0.97 / 0.95 | 1.10 / 1.08 | 1.17 / 1.05 |
+| One paragraph with many links, document | 1.06 | 1.22 | 1.26 |
 
 ### Write and reuse (`writeAnswerMarkdown` and `reuseAnswerBlocks`)
 
-Measured on the same development machine (Apple M5 Pro, Node 24.24.0, commit `b344f18`, `n = 30` rounds after 3 warm-ups, 1 edited block in an answer of formatted paragraphs):
+Measured on the same development machine (Apple M5 Pro, Node 24.24.0, `n = 30` rounds after 3 warm-ups, 1 edited block in an answer of formatted paragraphs):
 
 | Answer size | Old objects kept (`===`) | `writeAnswerMarkdown` median / p95 | `reuseAnswerBlocks` (blocks) median / p95 | `reuseAnswerBlocks` (snapshot) median / p95 |
 | --- | ---: | ---: | ---: | ---: |
-| 500 blocks | 499 of 500 | 0.17 / 0.19 ms | 0.34 / 0.37 ms | 0.41 / 0.49 ms |
-| 5,000 blocks | 4,999 of 5,000 | 1.49 / 1.81 ms | 3.40 / 3.56 ms | 4.36 / 4.62 ms |
+| 500 blocks | 499 of 500 | 0.18 / 0.20 ms | 0.33 / 0.38 ms | 0.42 / 0.71 ms |
+| 5,000 blocks | 4,999 of 5,000 | 1.55 / 1.87 ms | 3.39 / 3.53 ms | 4.35 / 4.64 ms |
 
 ## Apply and draw
 
@@ -146,18 +166,18 @@ A test of ten real minutes with 100 streams and 100 documents made 5,223,200 upd
 
 ## Size
 
-Shipped `dist/*.js` concatenated with gzip level 9 (`npm run test:integration`, Node 24.24.0): **44,782 B** (budget: 46,000 B). Bundles by esbuild 0.28.1, minified and with gzip level 9 (`b344f18`):
+Shipped `dist/*.js` concatenated with gzip level 9 (`npm run test:integration`, Node 24.24.0): **45,675 B** (budget: 46,000 B). Bundles by esbuild 0.28.1, minified and with gzip level 9:
 
 | What an app imports | 0.1.0 | Current |
 | --- | ---: | ---: |
 | `emptyAnswerSnapshot`, `applyAnswerChange` | | 4.6 kB |
-| `createAnswerDocument` | | 24.0 kB |
-| `parseAnswerMarkdown`, `createAnswerMarkdownStream` | 8.7 kB | 22.2 kB |
+| `createAnswerDocument` | | 24.7 kB |
+| `parseAnswerMarkdown`, `createAnswerMarkdownStream` | 8.7 kB | 22.9 kB |
 | The four content readers | | 2.2 kB |
 | `writeAnswerMarkdown` | | 2.6 kB |
 | `reuseAnswerBlocks` | | 1.3 kB |
 | `writeAnswerMarkdown`, `reuseAnswerBlocks` | | 3.4 kB |
-| Everything | 8.9 kB | 32.3 kB |
+| Everything | 8.9 kB | 33.0 kB |
 
 ## What costs more than in 0.1.0
 

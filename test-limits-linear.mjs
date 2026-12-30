@@ -199,6 +199,42 @@ const ADVERSARIAL_CASES = [
     modes: ["doc"],
     closer: "$$x$$ | end |\nnext",
   },
+  {
+    id: "20-unclosed-bold-repeated-label-end",
+    make: (n) => "**" + rep("](", n),
+    modes: ["doc", "stream"],
+    closer: "a** end",
+  },
+  {
+    id: "21-unclosed-backtick-repeated-label-end",
+    make: (n) => "`" + rep("](", n),
+    modes: ["doc", "stream"],
+    closer: "` after",
+  },
+  {
+    id: "22-unclosed-bold-repeated-formula-start",
+    make: (n) => "**" + rep("\\(", n),
+    modes: ["doc", "stream"],
+    closer: "x\\) a** end",
+  },
+  {
+    id: "23-bold-link-with-star-then-links",
+    make: (n) => "**[x](a*b)** " + rep("[x](y) ", n),
+    modes: ["doc", "stream"],
+    closer: "** end",
+  },
+  {
+    id: "24-open-formula-repeated-link",
+    make: (n) => "\\(" + rep("[x](y) ", n),
+    modes: ["doc"],
+    closer: "\\) end",
+  },
+  {
+    id: "25-repeated-star-and-bracket",
+    make: (n) => "see " + rep("*[", n),
+    modes: ["doc", "stream"],
+    closer: "a](https://example.com)* end",
+  },
 ]
 
 function measurePublicParsed(text, mode, label) {
@@ -361,7 +397,7 @@ test("adversarial rewind correctness: closing each 4K open construct matches ful
 
 // ---- 4. Plain-text control & optional paired AB/BA overhead guard (<= 10% slower) ----
 
-test("normal plain-text linear scaling and paired <= 10% overhead guard when ANSWER_MARKDOWN_BEFORE is set", async () => {
+test("normal plain-text linear scaling and paired <= 10% overhead guard when ANSWER_MARKDOWN_BASELINE is set", async (t) => {
   const makePlain = (n) =>
     "Morning forecast: mild breeze, clear skies over the harbor, and dry trails until dusk. ".repeat(Math.ceil(n / 85)).slice(0, n)
 
@@ -380,10 +416,12 @@ test("normal plain-text linear scaling and paired <= 10% overhead guard when ANS
     }
   }
 
-  const beforeDir = process.env.ANSWER_MARKDOWN_BEFORE
-  if (!beforeDir) return
+  const before = process.env.ANSWER_MARKDOWN_BASELINE
+  if (!before) return
 
-  const beforeApi = await import(pathToFileURL(join(beforeDir, "dist", "index.js")).href)
+  const entry = before.endsWith(".js") ? before : join(before, "dist", "index.js")
+  const beforeApi = await import(pathToFileURL(entry).href)
+  if (!beforeApi.createAnswerDocument) return t.diagnostic("ANSWER_MARKDOWN_BASELINE has no documents, so there is nothing to compare")
   const afterApi = { createAnswerDocument, createAnswerMarkdownStream }
   const text64k = makePlain(65536)
   const quantile = (arr, p) => [...arr].sort((a, b) => a - b)[Math.ceil(p * arr.length) - 1]

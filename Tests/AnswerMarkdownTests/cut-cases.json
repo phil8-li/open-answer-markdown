@@ -1,0 +1,20 @@
+[
+  {"name": "star-in-the-label-of-a-bold-line", "text": "\n**[2*3 table](https://example.com)**", "types": ["p", "heading"]},
+  {"name": "star-in-the-label-and-more-text", "text": "\n**[2*3 table](https://example.com)**\n\nnext", "types": ["p", "heading", "p"]},
+  {"name": "stars-in-the-label-and-the-address", "text": "\n**[a*b](c*d)**:\nnext", "types": ["p", "heading", "p"]},
+  {"name": "star-in-the-address-then-code-and-a-style", "text": "**[a](b*c)**`x`**[a](b)1 ** z", "types": ["p"]},
+  {"name": "star-in-the-address-then-a-link", "text": "*[a](b*c)*[*[a](d)* end", "types": ["p"]},
+  {"name": "three-stars-after-a-star-in-the-address", "text": "**[a](b*c)*****b***[*[a](d)* end", "types": ["p"]},
+  {"name": "style-that-ends-in-an-open-formula", "text": " )*c](d)https://a.b [a](b)\\(*", "types": ["p"]},
+  {"name": "style-that-ends-in-an-open-address", "text": "*[](*c)**[a](b*c)**`x`**(d)[**](b()*", "types": ["p"]},
+  {"name": "address-in-a-label-that-has-no-link", "text": "[https://a.b yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy []* end", "types": ["p"]},
+  {"name": "address-that-ends-a-link", "text": "[one[](()\\(x\\)http://a)", "types": ["p"]},
+  {"name": "formula-in-a-label", "text": "*[one*:$$*](c) end", "types": ["p"]},
+  {"name": "empty-label-in-a-label", "text": "[[](|[c)*****](", "types": ["p"]},
+  {"name": "label-behind-a-bracket-in-an-address", "text": "*[x](()*[a](c)[)\\(]*", "types": ["p"]},
+  {"name": "formula-that-opens-inside-another-one", "text": "\n**[one *$$é:[*[a](b)*]*****[a](b*c)***[$$***[a](b)", "types": ["p"]},
+  {"name": "formula-that-hides-a-link-from-a-style", "text": "\n**[one *c](d)\\([]($$[(two[a](c)**$$", "types": ["p"]},
+  {"name": "label-end-in-code-that-is-open", "text": "[one`]]``]*`](", "types": ["p"]},
+  {"name": "short-label-before-a-long-formula", "text": "[][two$ 1\\((ordinary words that go on for a while without any mark in them at all, `[]$$$", "types": ["p"]},
+  {"name": "code-over-a-link-in-an-open-address", "text": "[`](](c)**([a](c)`*", "types": ["p"]}
+]
