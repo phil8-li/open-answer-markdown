@@ -141,6 +141,12 @@ test("a throwing policy leaves the stream as it was, also inside a long fence", 
   const stream = createAnswerMarkdownStream({ streaming: true, acceptReference: () => { if (failing) throw new Error("offline"); return true } })
   let text = "```context\n" + "doc-1\n".repeat(200)
   const visible = applyAnswerBlockPatches([], stream.append(text).patches)
+  // A patch with a value missing throws and leaves the blocks as they were.
+  for (const block of [null, { type: "p" }, { type: "list", items: [null] }, { type: "table", header: [], rows: [null] }, { type: "context" }]) {
+    const count = visible.length
+    assert.throws(() => applyAnswerBlockPatches(visible, [{ op: "append", index: count, block }]), TypeError)
+    assert.equal(visible.length, count)
+  }
   const before = stream.stats()
   failing = true
   for (let i = 0; i < 3; i++) assert.throws(() => stream.append("doc-2\ndoc-3\n"), /offline/)
@@ -232,6 +238,13 @@ test("a paragraph whose lines together are one bold line is a heading, whatever 
       assert.deepEqual(stream.append("more").blocks, parseAnswerMarkdown(text + "more", { streaming: true }))
     }
   }
+})
+
+test("an edit after a throwing policy uses no place that the failed update found", () => {
+  const stream = createAnswerMarkdownStream({ streaming: true, acceptReference: (id) => { if (id === "doc-bad") throw new Error("offline"); return true } })
+  stream.append("| a | b |\n-")
+  assert.throws(() => stream.append(" item\n```context\ndoc-bad\n```\n"), /offline/)
+  assert.deepEqual(stream.diff("X\n\n-").blocks, parseAnswerMarkdown("X\n\n-", { streaming: true }))
 })
 
 test("random calls agree with a full parse for both fence rules", () => {

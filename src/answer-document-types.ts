@@ -1,7 +1,7 @@
 import type { ReadonlyAnswerBlock } from "./answer-markdown.ts"
 import type { AnswerRun } from "./types.ts"
 
-/** Version of the change and snapshot JSON. A receiver rejects any other value. */
+/** Version of the snapshot JSON, and of the changes that a document makes without `changeVersion`. */
 export const ANSWER_CHANGE_VERSION = 1
 
 /** What a v1 list block cannot say about one item. `indent` counts columns; a tab goes to the next multiple of 4. */
@@ -56,6 +56,30 @@ export type AnswerChange = {
   readonly finished?: boolean
   /** Total context references that the host rejected. Present only when the value changes. */
   readonly withheld?: number
+}
+
+/**
+ * The ops of version 2: those of version 1, and `children` and `text` inside one item of a list, one row of a table or one
+ * cell of a row. `keep` and `add` then count what stands there: the runs of the item or the cell, or the cells of the row.
+ * `row` counts from the first row after the header.
+ */
+export type AnswerChangeOpV2 =
+  | AnswerChangeOp
+  | { readonly op: "children"; readonly at: number; readonly item: number; readonly keep: number
+      readonly add: readonly Readonly<AnswerRun>[] }
+  | { readonly op: "children"; readonly at: number; readonly row: number; readonly keep: number
+      readonly add: readonly (readonly Readonly<AnswerRun>[])[] }
+  | { readonly op: "children"; readonly at: number; readonly row: number; readonly cell: number; readonly keep: number
+      readonly add: readonly Readonly<AnswerRun>[] }
+  | { readonly op: "text"; readonly at: number; readonly item: number; readonly run: number
+      readonly keep: number; readonly add: string }
+  | { readonly op: "text"; readonly at: number; readonly row: number; readonly cell: number; readonly run: number
+      readonly keep: number; readonly add: string }
+
+/** A change of a document with `changeVersion: 2`. A growing row or item sends its new text, not the whole row or item. */
+export type AnswerChangeV2 = Omit<AnswerChange, "v" | "ops"> & {
+  readonly v: 2
+  readonly ops: readonly AnswerChangeOpV2[]
 }
 
 export type AnswerSnapshot = {

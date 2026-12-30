@@ -1,0 +1,15 @@
+[
+  { "name": "edit", "previous": "a\n\nb\n\nc", "next": "a\n\nx\n\nc", "keys": ["0", "3", "6"], "old": [0, null, 2] },
+  { "name": "insert", "previous": "a\n\nb\n\nc", "next": "a\n\n---\n\nb\n\nc", "keys": ["0", "3.1", "3", "6"], "old": [0, null, 1, 2] },
+  { "name": "remove", "previous": "a\n\nb\n\nc", "next": "a\n\nc", "keys": ["0", "6"], "old": [0, 2] },
+  { "name": "another-type", "previous": "a\n\nb\n\nc", "next": "a\n\n> b\n\nc", "keys": ["0", "3", "6"], "old": [0, null, 2] },
+  { "name": "move", "previous": "a\n\nb\n\nc", "next": "c\n\na\n\nb", "keys": ["6", "0", "3"], "old": [2, 0, 1] },
+  { "name": "two-edits", "previous": "a\n\nb\n\nc\n\nd\n\ne", "next": "a\n\nx\n\nc\n\ny\n\ne", "keys": ["0", "3", "6", "9", "12"], "old": [0, null, 2, null, 4] },
+  { "name": "insert-and-edit", "previous": "a\n\nb\n\nc\n\nd", "next": "a\n\n---\n\nb\n\nx\n\nd", "keys": ["0", "3.1", "3", "6", "9"], "old": [0, null, 1, null, 3] },
+  { "name": "one-old-block-for-two-equal-ones", "previous": "a", "next": "a\n\na", "keys": ["0", "3"], "old": [0, null] },
+  { "name": "pairs-stop-at-another-type", "previous": "a\n\nb\n\n> c", "next": "x\n\n# y\n\nz", "keys": ["0", "3", "8"], "old": [null, null, null] },
+  { "name": "marks-and-info-count", "previous": "1. a\n\n```js x\n```", "next": "2. a\n\n```js y\n```", "keys": ["0", "6"], "old": [null, null] },
+  { "name": "exact-text", "previous": "caf\u00e9", "next": "cafe\u0301", "keys": ["0"], "old": [null] },
+  { "name": "nothing-before", "previous": "", "next": "a", "keys": ["0"], "old": [null] },
+  { "name": "nothing-after", "previous": "a", "next": "", "keys": [], "old": [] }
+]

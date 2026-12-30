@@ -11,8 +11,8 @@ Version 0.2.0. "Tested" means that the tests ran there on a development machine 
 | Bundlers | esbuild 0.28.1 tested. It leaves out the parser when an app imports only the receiver. |
 | Chrome 160, Chromium 153 | Tested: the demos of the project page in Chrome, and DOM updates in Chromium |
 | Safari, Firefox | Not tested |
-| Swift 6.4 on macOS | All 59 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. |
-| Swift 6.1 on macOS 15 | Tested: the workflow ran the real `swift test` with commit `e55dddd`. All 59 tests passed, with both generated corpora. |
+| Swift 6.4 on macOS | All 111 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. |
+| Swift 6.1 on macOS 15 | Tested: the workflow ran the real `swift test` with commit `e55dddd` (59 tests at that commit, with both generated corpora). Newer tests run in CI after push. |
 | Swift 6.0 | The lowest version that `Package.swift` allows. Not tested on its own. |
 | iOS 16 | Type-checked for Mac Catalyst 16. Not compiled for a device, and not run on a simulator or a device. |
 | Swift on Linux | Not tested |
@@ -42,6 +42,7 @@ Only in TypeScript: `includeRanges`, `customFences` for `parseAnswerMarkdown`, t
 | Blocks, schema v1 | Yes | Yes |
 | v1 patches | Yes, from both versions | Yes, from both versions |
 | Snapshots and changes, `v: 1` | No. [Convert them first](MIGRATION.md#go-back) | Yes |
+| Changes, `v: 2` | No | Only builds that have the option `changeVersion`. Older ones throw `version`. |
 
 A receiver rejects unknown fields and another `v`. A new kind of block, op or field therefore needs a new version number.
 

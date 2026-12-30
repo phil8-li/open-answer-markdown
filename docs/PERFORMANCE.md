@@ -73,28 +73,67 @@ In 0.2.0, an open row or item was read again for each piece. Rewindable local pa
 
 | Input | Length of a line | 0.1.0, stream | 0.2.0, document | Current, document |
 | --- | ---: | ---: | ---: | ---: |
-| Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 | 5.8 / 2.2 / 1.6 / 1.1 |
-| Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 | 6.2 / 2.8 / 2.2 / 1.2 |
-| Table with 8 columns | 139 | 147.4 / 37.6 / 19.3 / 3.3 | 71.7 / 18.7 / 9.8 / 2.1 | 5.8 / 2.9 / 2.4 / 1.8 |
-| List | 26 | 17.4 / 5.2 / 3.1 / 1.3 | 17.3 / 5.2 / 3.1 / 1.3 | 9.2 / 3.8 / 2.7 / 1.3 |
+| Paragraph | 57 | 5.8 / 2.2 / 1.6 / 1.1 | 5.6 / 2.2 / 1.6 / 1.1 | 5.5 / 2.2 / 1.6 / 1.1 |
+| Table | 21 | 34.9 / 9.5 / 5.2 / 1.5 | 13.0 / 4.0 / 2.5 / 1.2 | 6.0 / 2.8 / 2.2 / 1.2 |
+| Table with 8 columns | 139 | 147.4 / 37.6 / 19.3 / 3.3 | 71.7 / 18.7 / 9.8 / 2.1 | 5.3 / 2.9 / 2.4 / 1.8 |
+| List | 26 | 17.4 / 5.2 / 3.1 / 1.3 | 17.3 / 5.2 / 3.1 / 1.3 | 7.0 / 3.8 / 2.7 / 1.3 |
 
-These numbers do not grow with the answer. `scripts/bench-document.mjs` prints the right column. [What still grows](LIMITS.md#costs-that-still-grow)
+These numbers do not grow with the answer. `node scripts/bench-document.mjs` prints the right column. [What still grows](LIMITS.md#costs-that-still-grow)
 
-### Open rows, list items, headings and unclosed markers
+### Changes of version 2 (wire bytes)
 
-Measured offline with `node --expose-gc scripts/bench-open-tail.mjs` in alternating AB/BA order against `59192b9` (2 warm-ups, 7 measured rounds, `n = 7`, Linux x86_64, Node 24.23.0; no mobile hardware was measured). Step = 1 character (`acceptReference` false and true produced identical parse counts):
+Measured on a development machine (Apple M5 Pro, 15 cores, 48 GB, macOS 27.2, Node 24.24.0), streaming one CJK character per step through `append` + `finish` and applying every JSON change on a receiver (verified by `node --test test-change-v2.mjs` and `ChangeV2Tests.swift`):
 
-| Input (step = 1) | 8K parsed / reparsed before → after | 4K→8K→16K doubling | 16K p50 ms before → after | 16K p95 ms (n = 7) | 16K wire UTF-8 |
-| --- | --- | --- | --- | --- | --- |
-| Table open row, document | 33,644,012 → 162,389 (-99.52%) | 1.11x / 1.20x | 292.6 → 118.2 ms (2.47x) | 322.1 → 140.8 ms | 404.5 MB (0%) |
-| Table open row, stream | 33,636,088 → 154,465 (-99.54%) | 1.09x / 1.16x | 257.8 → 86.6 ms (2.98x) | 272.6 → 95.5 ms | 404.9 MB (0%) |
-| Unclosed `**`, document | 33,583,106 → 147,201 (-99.56%) | 1.06x / 1.11x | 1,883.4 → 52.2 ms (36.05x) | 2,150.7 → 53.1 ms | 1.54 MB (0%) |
-| Unclosed `**`, stream | 33,574,915 → 139,010 (-99.59%) | 1.03x / 1.06x | 1,443.9 → 69.3 ms (20.83x) | 1,543.3 → 96.8 ms | 404.0 MB (0%) |
-| Open list item, document | 33,583,106 → 162,565 (-99.52%) | 1.11x / 1.20x | 412.4 → 150.9 ms (2.73x) | 436.2 → 169.5 ms | 404.6 MB (0%) |
-| Open link destination, doc | 33,665,114 → 147,224 (-99.56%) | 1.06x / 1.11x | 2,026.1 → 39.1 ms (51.88x) | 2,293.3 → 43.9 ms | 0.54 MB (0%) |
-| Plain text control, document | 154,370 → 154,370 (0%) | 1.09x / 1.16x | 53.8 → 59.0 ms (0.91x) | 74.9 → 63.8 ms | 1.49 MB (0%) |
+| Input (step = 1, UTF-8 JSON bytes) | v1 at 16,384 chars | v2 at 4,096 | v2 at 8,192 | v2 at 16,384 | v2 doubling ratios |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Open table cell (`\| 1 \| 文… \|`) | 404,491,966 B | 436,347 B | 874,619 B | 1,770,328 B | 2.004x, 2.024x |
+| Open list item (`- 文…`) | 404,589,072 B | 406,841 B | 812,345 B | 1,642,508 B | 1.997x, 2.022x |
 
-Retained GC heap across 32 live open instances at 8K (`step = 64`) adds about 18 KB/instance for open table rows and list items (one active-row checkpoint copy), 5.2 KB/instance for unclosed `**`, and 0.8 KB/instance for open links. On Linux with Swift 6.2.3 (`-O`, step = 1, 16K), single-run reference times dropped from 428 → 13 ms (table cell), 17,552 → 13 ms (`x|` row), 530 → 13 ms (list item), 1,855 → 27 ms (`**` paragraph), 1,287 → 20 ms (link destination), and 833 → 14 ms (heading), while plain text stayed 29 → 28 ms; macOS, iOS, and Swift 6.0/6.1 were not timed locally.
+Both versions produce identical snapshots after every step in TypeScript and Swift.
+
+### Marks that repeat
+
+"Before" is commit `6095e57`, "after" is this version. Same development machine, Node 24.24.0, one character at a time in `createAnswerDocument`, n = 30 after 3 warm-up runs. The 4 KB row with `\` was cubic before, so its value before is one run. `node --test test-limits-linear.mjs` and `LimitsLinearTests.swift` check that these inputs, and the others in their lists, read and copy at most 2.3 times as much for twice the text, from 4 KB to 64 KB.
+
+| Input | Characters read, before → after | Median, before → after | p95, before → after | Before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated `[a` (4 KB) | 8,394,752 → 378,432 | 151.00 → 11.97 ms | 153.92 → 12.78 ms | 12.6 |
+| Unclosed `**` + `[x] ` (4 KB) | 8,402,946 → 292,560 | 232.40 → 12.84 ms | 237.90 → 13.71 ms | 18.1 |
+| Unclosed `**` + `](` (4 KB) | 8,402,946 → 380,253 | 102.33 → 11.68 ms | 104.54 → 12.51 ms | 8.8 |
+| Unclosed `**` + `\(` (4 KB) | 8,402,946 → 139,010 | 76.58 → 6.60 ms | 79.33 → 7.77 ms | 11.6 |
+| Unclosed backtick + `](` (4 KB) | 8,398,849 → 378,480 | 126.84 → 15.04 ms | 128.45 → 15.51 ms | 8.4 |
+| Repeated `*[` (4 KB) | 8,403,972 → 392,679 | 468.73 → 26.65 ms | 473.77 → 28.08 ms | 17.6 |
+| Open link address + `\` (1 KB) | 335,676 → 132,888 | 115.69 → 1.75 ms | 118.92 → 2.21 ms | 66.0 |
+| Open link address + `\` (4 KB) | 4,292,412 → 139,032 | 7,214.80 (1 run) → 4.02 ms | — → 4.84 ms | 1,793.8 |
+| `#` alone on a line + text (4 KB) | 8,402,948 → 142,087 | 28.99 → 4.92 ms | 30.01 → 5.83 ms | 5.9 |
+| Trailing spaces on an open line (4 KB) | 8,404,482 → 8,212 | 5.65 → 0.91 ms | 6.29 → 1.56 ms | 6.2 |
+
+**These still grow with the square of their length, and they are slower than before,** because an update now also checks what a cut could change. [Limits](LIMITS.md#costs-that-still-grow) has the whole list.
+
+| Input (4 KB) | Characters read, before → after | Median, before → after | p95, before → after | Before / after |
+| --- | ---: | ---: | ---: | ---: |
+| `**[x](a*b)** ` + `*` | 8,448,101 → 8,404,914 | 569.85 → 1,379.09 ms | 576.13 → 1,393.24 ms | 0.4 |
+| `**[` + backticks | 8,407,046 → 8,407,047 | 401.15 → 544.89 ms | 407.69 → 552.27 ms | 0.7 |
+| A line of `-` after text | 7,875,077 → 7,874,053 | 47.30 → 70.11 ms | 47.93 → 70.64 ms | 0.7 |
+
+Ordinary text against `6095e57`, in pairs with the order changed each time (n = 30 after 6 warm-up runs, 64 KB, pieces of 1, 8 and 64 characters, document and stream). The values are medians, after divided by before. They move by about 0.05 between runs:
+
+| Text | Pieces of 1 | Pieces of 8 | Pieces of 64 |
+| --- | ---: | ---: | ---: |
+| ASCII without marks, document / stream | 0.96 / 0.99 | 1.02 / 0.98 | 0.99 / 0.86 |
+| CJK without marks, document / stream | 1.02 / 1.00 | 0.99 / 0.99 | 0.92 / 0.91 |
+| One paragraph with bold, italic and code, document / stream | 1.00 / 0.96 | 1.06 / 1.03 | 1.08 / 1.04 |
+| Many short blocks, document / stream | 0.97 / 0.95 | 1.10 / 1.08 | 1.17 / 1.05 |
+| One paragraph with many links, document | 1.06 | 1.22 | 1.26 |
+
+### Write and reuse (`writeAnswerMarkdown` and `reuseAnswerBlocks`)
+
+Measured on the same development machine (Apple M5 Pro, Node 24.24.0, `n = 30` rounds after 3 warm-ups, 1 edited block in an answer of formatted paragraphs):
+
+| Answer size | Old objects kept (`===`) | `writeAnswerMarkdown` median / p95 | `reuseAnswerBlocks` (blocks) median / p95 | `reuseAnswerBlocks` (snapshot) median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 500 blocks | 499 of 500 | 0.18 / 0.20 ms | 0.33 / 0.38 ms | 0.42 / 0.71 ms |
+| 5,000 blocks | 4,999 of 5,000 | 1.55 / 1.87 ms | 3.39 / 3.53 ms | 4.35 / 4.64 ms |
 
 ## Apply and draw
 
@@ -127,15 +166,18 @@ A test of ten real minutes with 100 streams and 100 documents made 5,223,200 upd
 
 ## Size
 
-Bundles by esbuild 0.28.1, minified and with gzip:
+Shipped `dist/*.js` concatenated with gzip level 9 (`npm run test:integration`, Node 24.24.0): **45,675 B** (budget: 46,000 B). Bundles by esbuild 0.28.1, minified and with gzip level 9:
 
-| What an app imports | 0.1.0 | 0.2.0 |
+| What an app imports | 0.1.0 | Current |
 | --- | ---: | ---: |
-| `emptyAnswerSnapshot`, `applyAnswerChange` | | 4.1 kB |
-| `createAnswerDocument` | | 19.2 kB |
-| `parseAnswerMarkdown`, `createAnswerMarkdownStream` | 8.7 kB | 17.6 kB |
-| The four content readers | | 2.3 kB |
-| Everything | 8.9 kB | 26.8 kB |
+| `emptyAnswerSnapshot`, `applyAnswerChange` | | 4.6 kB |
+| `createAnswerDocument` | | 24.7 kB |
+| `parseAnswerMarkdown`, `createAnswerMarkdownStream` | 8.7 kB | 22.9 kB |
+| The four content readers | | 2.2 kB |
+| `writeAnswerMarkdown` | | 2.6 kB |
+| `reuseAnswerBlocks` | | 1.3 kB |
+| `writeAnswerMarkdown`, `reuseAnswerBlocks` | | 3.4 kB |
+| Everything | 8.9 kB | 33.0 kB |
 
 ## What costs more than in 0.1.0
 

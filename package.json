@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "!dist/answer-engine.d.ts",
+    "!dist/answer-shape.d.ts",
     "schema"
   ],
   "exports": {
@@ -19,10 +20,11 @@
       "default": "./dist/index.js"
     },
     "./schema/v1": "./schema/answer-blocks.v1.json",
-    "./schema/change-v1": "./schema/answer-change.v1.json"
+    "./schema/change-v1": "./schema/answer-change.v1.json",
+    "./schema/change-v2": "./schema/answer-change.v2.json"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc --removeComments && tsc --emitDeclarationOnly",
     "test": "npm run build && node --test test*.mjs",
     "test:smoke": "node scripts/run-suite.mjs smoke",
     "test:regression": "node scripts/run-suite.mjs regression",

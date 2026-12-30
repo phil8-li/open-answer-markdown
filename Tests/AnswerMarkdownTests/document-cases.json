@@ -42,26 +42,22 @@
               {
                 "text": "One"
               }
+            ],
+            [
+              {
+                "text": ""
+              }
             ]
           ]
         },
         "marks": [
           {
             "indent": 0
+          },
+          {
+            "indent": 0
           }
         ]
-      },
-      {
-        "key": "6",
-        "settled": true,
-        "block": {
-          "type": "p",
-          "runs": [
-            {
-              "text": "-"
-            }
-          ]
-        }
       }
     ]
   },

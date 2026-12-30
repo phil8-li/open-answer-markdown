@@ -1,4 +1,4 @@
-import type { AnswerFenceParser } from "./answer-markdown.ts";
+import type { AnswerFenceParser, AnswerMarkdownOptions } from "./answer-markdown.ts";
 import type { AnswerItemMark } from "./answer-document-types.ts";
 import type { AnswerBlock, AnswerRun } from "./types.ts";
 export type Grammar = {
@@ -10,8 +10,12 @@ export type Grammar = {
     fences: Readonly<Record<string, AnswerFenceParser>> | undefined;
     /** The document grammar: formulas, readable rejected fences, source facts, no premature bold heading. */
     document: boolean;
+    /** The default scan for complete links read this many units at the start of an inline text together with the text before it.
+     * -1: none, but for it a star stands before the text. */
+    skip?: number;
 };
 export declare const isAnswerContextReference: (id: string) => boolean;
+export declare const newGrammar: (options: AnswerMarkdownOptions, document?: boolean) => Grammar;
 /** Each unpaired surrogate becomes U+FFFD, so the length does not change. */
 export declare const wellFormed: (text: string) => string;
 type Structured = {
@@ -19,7 +23,7 @@ type Structured = {
     dropped: number;
 };
 type FenceInfo = {
-    width: number;
+    marks: string;
     info: string;
     token: string;
     tag: string;
@@ -36,7 +40,6 @@ export type Verdict = {
     said: boolean | AnswerBlock | null;
 };
 export declare function cloneAnswerBlock(block: AnswerBlock): AnswerBlock;
-export declare function sameTree(a: unknown, b: unknown): boolean;
 /** What a v1 block cannot say. Offsets are absolute. Only the document grammar fills them. */
 export type BlockFacts = {
     start: number;
@@ -58,6 +61,7 @@ type Reader = Reading & {
      * into a checkpoint, so the host is asked once. */
     leave?: () => boolean;
     verdict?: Verdict;
+    fenced?: boolean;
 };
 export declare const reading: () => Reading;
 /** Read complete blocks from `text`, which starts at `offset` on `firstLine`. This is the oracle for the engine below. */
@@ -67,9 +71,11 @@ export type Shared<T> = {
     size: number;
     tail: T[];
 };
+export declare const ownList: <T>(values: T[]) => Shared<T>;
 export declare const sharedLength: (values: Shared<unknown>) => number;
-/** Define `key` as an array that is built on its first read. */
-export declare function defineShared(target: object, key: string, { list, size, tail }: Shared<unknown>): void;
+export declare const sharedAt: <T>(values: Shared<T>, i: number) => T;
+/** The values as a frozen array, built on the first call. */
+export declare function lazyList<T>({ list, size, tail }: Shared<T>): () => readonly T[];
 type Text = {
     id: object;
     head: string;
@@ -87,6 +93,19 @@ type Lead = {
     from: number;
     added: string;
 };
+type Parts = Shared<unknown> & {
+    leads?: Lead[];
+    /** The runs of the item, or of the cell, that still grows: child number `at` of the block, and the cell in that row. */
+    last?: {
+        at: number;
+        cell: number;
+        runs: Parts;
+    };
+};
+export declare const knownParts: (target: object) => Parts | undefined;
+/** Define `key` as an array that is built on its first read, and keep its parts. */
+export declare function share(target: object, key: string, values: Parts): void;
+export declare function partsOf(block: AnswerBlock): Parts;
 /** Make a finished block immutable. The final part of a shared array is frozen when it is written. */
 export declare function freezeBlock(block: AnswerBlock): void;
 /** Forget how the text of a final block grew. */
@@ -95,19 +114,30 @@ export type TextDiff = {
     keep: number;
     add: string;
 };
-/** `keep` children are the same. `text`: child number `keep` is the same run with another text. Null: nothing changed. */
+/**
+ * `keep` children are the same. `text`: child number `keep` is the same run with another text. `runs`: only the runs that
+ * still grow in child number `keep` changed. Null: nothing changed.
+ */
 export type BlockDiff = {
     keep: number;
     text?: TextDiff;
+    runs?: RunsDiff;
 } | null;
+/** A change of the runs of one item or cell. */
+export type RunsDiff = {
+    cell: number;
+    from: Parts;
+    to: Parts;
+    diff: NonNullable<BlockDiff>;
+};
 /**
  * Compare two versions of one block, reading only what can differ. With `adopt`, values of the new block `b` that did
  * not change are replaced with those of `a`, so they keep their identity. With `texts`, a changed text gets its difference.
  * Undefined: only the whole block says the change.
  */
 export declare function diffBlock(a: AnswerBlock, b: AnswerBlock, adopt?: boolean, texts?: boolean): BlockDiff | undefined;
-/** The children of `block` from position `from`. */
-export declare function childrenFrom(block: AnswerBlock, from: number): unknown[];
+/** The same for two lists of children. `isRuns`: a child is a run, and not an item or a row. */
+export declare function diffParts(left: Parts, right: Parts, adopt: boolean, texts: boolean, isRuns: boolean): BlockDiff;
 export declare function sharedFrom<T>(values: Shared<T>, from: number): T[];
 /** Length of the equal start of two lists of marks. */
 export declare function sameMarks(a: Shared<AnswerItemMark>, b: Shared<AnswerItemMark>): number;
@@ -115,6 +145,8 @@ type Inline = {
     /** Runs whose opening and closing decisions cannot change. */
     runs: AnswerRun[];
     count: number;
+    /** `Grammar.skip` for the rest. */
+    skip: number;
     /** The final part of the ordinary run after them. */
     plain: Text;
     /** The rest: it starts at or before the first opener that later text can still complete. */
@@ -122,6 +154,7 @@ type Inline = {
     /** A destination hides all its text, not just its syntax. */
     hidden?: {
         runs: AnswerRun[];
+        guard: string[];
         depth: number;
         slash: boolean;
     };
@@ -130,10 +163,13 @@ type Inline = {
         guard: string[];
         plain: Text;
         count: number;
+        skip: number;
         source: Text;
+        streaming: boolean | undefined;
     };
-    /** The rest starts with a formula that is still open: while text arrives, only this closer changes how the text after it is read. */
-    closer?: string;
+    /** The rest starts with a formula that is still open: while text arrives, only one of these changes how the text after it is read. */
+    closers?: string[];
+    short?: Short;
     /** A long rest whose last run only gets longer while ordinary characters arrive. */
     open?: {
         before: AnswerRun[];
@@ -141,7 +177,29 @@ type Inline = {
         text: Text;
         streaming: boolean;
         lead?: Lead;
+        quiet: number;
+        /** It ends in a bare address, which goes on until another character ends it. */
+        address: boolean;
+        /** A parenthesis can end a link that starts before it. */
+        isLink: boolean;
     };
+};
+/** A long rest without a complete span, in a short form that later text reads in the same way. */
+type Short = {
+    /** The openers with the text around them, and then everything from `at` on as it was written. */
+    source: string;
+    at: number;
+    /** Start of the run that has `at`, what it shows of the context, and what it shows in the place of that. */
+    run: number;
+    context: string;
+    text: Text;
+    /** `text` has the final text before the rest too. */
+    joined: boolean;
+    /** Runs before the cut run, and the style of the cut run (undefined when trailing marks hide it). */
+    prefix: AnswerRun[];
+    style?: AnswerRun;
+    /** The text that was taken out has an address, and this open mark keeps it as text. */
+    quiet?: number;
 };
 type Position = {
     /** Offset and line where the block starts. */
@@ -174,10 +232,14 @@ type RowCache = Position & {
 type ProseCache = Position & {
     kind: "p" | "quote" | "heading";
     level?: number;
-    /** A star can still make the whole paragraph, or just this line, a heading. */
-    bold?: "paragraph" | {
-        before: ProseCache;
-        more: Text;
+    /** New text with one of `marks` can give an open line another meaning: a star makes it a heading, a line end makes it a formula.
+     * Then the text is read again from the state before the line, or the whole paragraph is when there is none. */
+    retry?: {
+        marks: string[];
+        before?: ProseCache;
+        more?: Text;
+        /** The paragraph starts with an open bold link that has a star, so its lines can together be a heading when it ends. */
+        isBold?: boolean;
     };
     inline: Inline;
     /** Text exists, so a space joins the next line. */
@@ -221,7 +283,15 @@ type FenceData = {
     dropped: number;
     withheld: number;
 };
-type Cache = RowCache | ProseCache | FenceCache;
+type Cache = (RowCache | ProseCache | FenceCache) & {
+    /** The open line in `pending` is a block of its own: its checkpoint, and the block before it as it was shown. */
+    after?: {
+        cache: Cache;
+        raw: Text;
+        blocks: AnswerBlock[];
+        facts: BlockFacts[];
+    };
+};
 /** Finds the end of one JSON value without a parse, so an open chart is parsed once and not for each update. */
 type JSONEnd = {
     depth: number;
@@ -233,8 +303,8 @@ type JSONEnd = {
 };
 /** Decides how much of an unfinished answer has a meaning that is settled enough to show. Reads each complete line once. */
 type Hold = {
-    /** Open fence: its backticks, and whether its lines are context IDs. */
-    width: number;
+    /** Open fence: its marks, and whether its lines are context IDs. */
+    marks: string;
     context: boolean;
     math: boolean;
     table: boolean;
@@ -242,11 +312,13 @@ type Hold = {
     /** The line before has a pipe. `header` is its offset when it can only be shown with the next line, or -1. */
     pipe: boolean;
     header: number;
-    /** Offset of the unfinished line, and its text. A long ordinary line keeps only `linePipe`. */
+    /** Offset of the unfinished line, and its text. */
     line: number;
-    text: string;
-    long: boolean;
-    linePipe: boolean;
+    text: Text;
+    /** Set once when the line is longer than HOLD. True: it is an ordinary line, and `text` only says whether it has a pipe. */
+    long: boolean | undefined;
+    /** Once released for display, the current line cannot be held again before its newline. */
+    released: boolean;
     /** Offset of the first unit that is not shown, and the text from there. */
     shown: number;
     held: string;
@@ -281,6 +353,14 @@ export type State = {
     openWithheld: number;
     /** Only in a document: the answer of the host about a line of the region that has no newline yet. */
     verdict: Verdict | undefined;
+    /** White space at the end of the open line. No block shows it until more text follows. */
+    spaces: string;
+    /** What the region shows, while such white space cannot change it. */
+    open: (Reading & {
+        g: Grammar;
+        /** The open line is a divider of this mark. */
+        mark: string;
+    }) | undefined;
 };
 export type Step = Reading & {
     state: State;
@@ -288,6 +368,8 @@ export type Step = Reading & {
     finals: number;
     /** Units read to make this step. */
     work: number;
+    /** Units copied or flattened to make this step. */
+    copied: number;
     stopped: boolean;
 };
 export declare const newState: (g: Grammar) => State;

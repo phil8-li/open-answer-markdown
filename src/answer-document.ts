@@ -1,14 +1,15 @@
 import type { AnswerFenceParser } from "./answer-markdown.ts"
-import type { AnswerBlock } from "./types.ts"
+import type { AnswerBlock, AnswerRun } from "./types.ts"
 import {
-  ANSWER_CHANGE_VERSION, AnswerDocumentError, type AnswerChange, type AnswerChangeOp, type AnswerChild,
+  ANSWER_CHANGE_VERSION, AnswerDocumentError, type AnswerChange, type AnswerChangeOpV2, type AnswerChangeV2, type AnswerChild,
   type AnswerItemMark, type AnswerNode, type AnswerSnapshot,
 } from "./answer-document-types.ts"
 import {
-  advance, childrenFrom, closeBlock, continuation, defineShared, diffBlock, freezeBlock, isAnswerContextReference,
-  newState, readBlocks, reading, rewrite, sameMarks, sharedFrom, sharedLength, wellFormed,
-  type BlockFacts, type Grammar, type Shared, type Step,
+  advance, closeBlock, continuation, diffBlock, diffParts, freezeBlock, knownParts, lazyList, newGrammar,
+  newState, ownList, partsOf, readBlocks, reading, rewrite, sameMarks, share, sharedAt, sharedFrom, sharedLength, wellFormed,
+  type BlockDiff, type BlockFacts, type Grammar, type RunsDiff, type Shared, type Step,
 } from "./answer-engine.ts"
+import { sameTree } from "./answer-shape.ts"
 
 export type AnswerDocumentOptions = {
   /** Decides whether a context ID can be shown. Sees complete lines only, each once until a rewrite. */
@@ -17,7 +18,12 @@ export type AnswerDocumentOptions = {
   customFences?: Readonly<Record<string, AnswerFenceParser>>
   /** The longest text, in UTF-16 units. Default 16,777,216. */
   maxChars?: number
+  /** Version of the changes. The default is 1, which each receiver can read. See `AnswerDocumentOptionsV2`. */
+  changeVersion?: 1
 }
+
+/** The same options with changes of version 2. Use it when all receivers can read them: they reject an unknown version. */
+export type AnswerDocumentOptionsV2 = Omit<AnswerDocumentOptions, "changeVersion"> & { changeVersion: 2 }
 
 export type AnswerDocumentStats = {
   revision: number
@@ -36,13 +42,13 @@ export type AnswerDocumentStats = {
  * One answer that is still arriving. Every call that changes it returns the change; a call that throws changes nothing,
  * so the same call can be made again.
  */
-export type AnswerDocument = {
+export type AnswerDocument<Change = AnswerChange> = {
   /** Add new text only. */
-  append(delta: string): AnswerChange
+  append(delta: string): Change
   /** Take the full text: an append when it only grew, a rewrite when it did not. Reopens a finished document. */
-  sync(text: string): AnswerChange
+  sync(text: string): Change
   /** Read the end as final and settle every node. A second call changes nothing. */
-  finish(): AnswerChange
+  finish(): Change
   /** Frozen and lazy. The same object until something visible changes. */
   snapshot(): AnswerSnapshot
   stats(): AnswerDocumentStats
@@ -50,15 +56,8 @@ export type AnswerDocument = {
 
 const MAX_CHARS = 16_777_216
 
-const grammarOf = (options: AnswerDocumentOptions, streaming: boolean): Grammar => ({
-  streaming,
-  ranges: false,
-  legacyFences: false,
-  extended: true,
-  accept: options.acceptReference ?? isAnswerContextReference,
-  fences: options.customFences,
-  document: true,
-})
+const grammarOf = ({ acceptReference, customFences }: Omit<AnswerDocumentOptions, "changeVersion">, streaming: boolean): Grammar =>
+  newGrammar({ acceptReference, customFences, streaming, extendedMarkdown: true }, true)
 
 function checkLength(length: number, limit = MAX_CHARS) {
   // Written so that NaN allows nothing, instead of everything.
@@ -68,17 +67,13 @@ function checkLength(length: number, limit = MAX_CHARS) {
   }
 }
 
-// The growing list behind `marks`, kept on the node out of sight of copies, comparisons and JSON.
-const MARKS = Symbol("marks")
-const marksOf = (node: AnswerNode) => (node as { [MARKS]?: Shared<AnswerItemMark> })[MARKS]
+/** The growing list behind `marks`. */
+const marksOf = (node: AnswerNode) => knownParts(node) as Shared<AnswerItemMark> | undefined
 
 function newNode(key: string, isSettled: boolean, block: AnswerBlock, facts: BlockFacts): AnswerNode {
   const node: Record<string, unknown> = { key, settled: isSettled, block }
   if (facts.indent) node.indent = facts.indent
-  if (facts.marks) {
-    defineShared(node, "marks", facts.marks)
-    Object.defineProperty(node, MARKS, { value: facts.marks })
-  }
+  if (facts.marks) share(node, "marks", facts.marks)
   if (facts.info !== undefined) node.info = facts.info
   if (facts.dropped) node.dropped = facts.dropped
   return Object.freeze(node) as AnswerNode
@@ -97,14 +92,16 @@ const SHORT = 48
 
 /** Writes ops from the comparison of old and new nodes in order. Positions count the nodes that are already new. */
 class Changes {
-  readonly ops: AnswerChangeOp[] = []
+  readonly ops: AnswerChangeOpV2[] = []
   readonly nodes: AnswerNode[] = []
   private readonly start: number
+  private readonly isV2: boolean
   private splice: { op: "splice"; at: number; remove: number; nodes: AnswerNode[] } | undefined
   private settles: { op: "settle"; at: number; count: number }[] = []
 
-  constructor(start: number) {
+  constructor(start: number, isV2: boolean) {
     this.start = start
+    this.isV2 = isV2
   }
 
   private get at() {
@@ -163,34 +160,70 @@ class Changes {
     else this.settles.push({ op: "settle", at: this.at, count: 1 })
   }
 
-  private patch(old: AnswerBlock, block: AnswerBlock, facts: BlockFacts, diff: ReturnType<typeof diffBlock>, common: number): boolean {
+  private patch(old: AnswerBlock, block: AnswerBlock, facts: BlockFacts, diff: BlockDiff, common: number): boolean {
     const at = this.at
-    const text = diff?.text
     if (block.type === "code") {
-      this.ops.push({ op: "text", at, ...text! })
+      this.ops.push({ op: "text", at, ...diff!.text! })
       return true
     }
-    if (block.type === "list") {
-      const keep = Math.min(diff ? diff.keep : common, common)
-      this.ops.push({ op: "children", at, keep, add: childrenFrom(block, keep) as AnswerChild[], marks: sharedFrom(facts.marks!, keep) })
+    const left = partsOf(old)
+    const right = partsOf(block)
+    if (block.type === "p" || block.type === "quote" || block.type === "heading") {
+      this.runs({}, left, right, diff!)
       return true
     }
-    if (block.type !== "table" && block.type !== "p" && block.type !== "quote" && block.type !== "heading") return false
-    let keep = diff!.keep
-    if (text) {
-      const rest = childrenFrom(block, keep + 1)
-      const isLast = !rest.length && childrenFrom(old, keep + 1).length === 0
-      if (isLast || text.keep >= SHORT) {
-        this.ops.push({ op: "text", at, run: keep, ...text })
-        if (isLast) return true
-        keep++
-      }
+    if (block.type !== "list" && block.type !== "table") return false
+    const isList = block.type === "list"
+    let keep = isList ? Math.min(diff ? diff.keep : common, common) : diff!.keep
+    // An item with another mark is a change of the whole item.
+    if (this.isV2 && (!isList || common > keep) && this.child(isList, keep, left, right, diff?.runs)) {
+      keep++
+      if (sharedLength(left) === keep && sharedLength(right) === keep) return true
     }
-    this.ops.push({ op: "children", at, keep, add: childrenFrom(block, keep) as AnswerChild[] })
+    this.ops.push({
+      op: "children", at, keep, add: sharedFrom(right, keep) as AnswerChild[],
+      ...(isList && { marks: sharedFrom(facts.marks!, keep) }),
+    })
     return true
   }
 
-  finish(): AnswerChangeOp[] {
+  /** Say how runs changed: those of a block, or of the item or cell at `place`. */
+  private runs(place: object, left: Shared<unknown>, right: Shared<unknown>, { keep, text }: NonNullable<BlockDiff>) {
+    const { at } = this
+    if (text) {
+      const isLast = sharedLength(left) === keep + 1 && sharedLength(right) === keep + 1
+      if (isLast || text.keep >= SHORT) {
+        this.ops.push({ op: "text", at, ...place, run: keep, ...text })
+        if (isLast) return
+        keep++
+      }
+    }
+    this.ops.push({ op: "children", at, ...place, keep, add: sharedFrom(right, keep) as AnswerChild[] } as AnswerChangeOpV2)
+  }
+
+  /** Version 2: say what changed inside one item or row. False: it is new, gone, or so short that it goes as a whole. */
+  private child(isList: boolean, index: number, left: Shared<unknown>, right: Shared<unknown>, known: RunsDiff | undefined): boolean {
+    const was = sharedAt(left, index) as unknown[] | undefined
+    const now = sharedAt(right, index) as unknown[] | undefined
+    if (!was || !now) return false
+    let { cell, from, to, diff } = known ?? { cell: 0 }
+    if (!known) {
+      while (!isList && cell < was.length && cell < now.length && sameTree(was[cell], now[cell])) cell++
+      const [a, b] = (isList ? [was, now] : [was[cell], now[cell]]) as (unknown[] | undefined)[]
+      if (a && b) diff = diffParts((from = ownList(a)), (to = ownList(b)), false, true, true) ?? undefined
+    }
+    if (diff) {
+      if (!cell && !diff.keep && !(diff.text && diff.text.keep >= SHORT)) return false
+      this.runs(isList ? { item: index } : { row: index, cell }, from!, to!, diff)
+      cell++
+    }
+    if (!isList && (was.length > cell || now.length > cell)) {
+      this.ops.push({ op: "children", at: this.at, row: index, keep: cell, add: now.slice(cell) as AnswerRun[][] })
+    }
+    return true
+  }
+
+  finish(): AnswerChangeOpV2[] {
     return [...this.ops, ...this.settles]
   }
 }
@@ -198,7 +231,12 @@ class Changes {
 /** A node of the open region with the offset of its first line. */
 type Slot = { node: AnswerNode; start: number }
 
-export function createAnswerDocument(options: AnswerDocumentOptions = {}): AnswerDocument {
+export function createAnswerDocument(options: AnswerDocumentOptionsV2): AnswerDocument<AnswerChangeV2>
+export function createAnswerDocument(options?: AnswerDocumentOptions): AnswerDocument
+export function createAnswerDocument(options: AnswerDocumentOptions | AnswerDocumentOptionsV2 = {}): AnswerDocument | AnswerDocument<AnswerChangeV2> {
+  const { changeVersion = ANSWER_CHANGE_VERSION } = options
+  if (changeVersion !== 1 && changeVersion !== 2) throw new RangeError("changeVersion must be 1 or 2")
+  const isV2 = changeVersion === 2
   const grammar = grammarOf(options, true)
   const lastGrammar = grammarOf(options, false)
   const { maxChars } = options
@@ -230,10 +268,11 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     }
   }
 
-  function commit(ops: AnswerChangeOp[], isFinished: boolean, rejected: number): AnswerChange {
+  // The overloads say which version a caller gets. Inside, both have the type of version 1.
+  function commit(ops: AnswerChangeOpV2[], isFinished: boolean, rejected: number): AnswerChange {
     const from = revision
     const change = {
-      v: ANSWER_CHANGE_VERSION, from, to: from, ops,
+      v: changeVersion as 1, from, to: from, ops: ops as AnswerChange["ops"],
       ...(isFinished !== !!paused ? { finished: isFinished } : {}),
       ...(rejected !== withheld ? { withheld: rejected } : {}),
     } as const
@@ -244,31 +283,39 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     return { ...change, to: revision }
   }
 
+  /** Finds the open node that starts at each asked offset, in rising order. Those between are gone. `Infinity` removes the rest. */
+  function walk(changes: Changes, shift = 0): (start: number) => AnswerNode | undefined {
+    let i = 0
+    return (start) => {
+      for (; i < open.length && open[i].start + shift < start; i++) changes.remove()
+      return i < open.length && open[i].start + shift === start ? open[i++].node : undefined
+    }
+  }
+
   // New versions of the open nodes. While text only grows, the block that starts at the same place keeps its key.
   function readStep(step: Step, all: boolean): { changes: Changes; slots: Slot[] } {
-    const changes = new Changes(final.length)
-    const slots: Slot[] = []
-    let i = 0
-    for (let j = 0; j < step.blocks.length; j++) {
-      const facts = step.facts[j]
-      while (i < open.length && open[i].start < facts.start) {
-        changes.remove()
-        i++
-      }
-      const fresh = { block: step.blocks[j], facts, settled: all || j < step.finals }
-      if (i < open.length && open[i].start === facts.start) changes.update(open[i++].node, fresh)
-      else changes.insert(insertion(fresh))
-      const node = changes.nodes[changes.nodes.length - 1]
-      if (node.settled) closeBlock(node.block as AnswerBlock)
-      slots.push({ node, start: facts.start })
-    }
-    for (; i < open.length; i++) changes.remove()
+    const changes = new Changes(final.length, isV2)
+    const oldAt = walk(changes)
+    const slots = step.facts.map((facts, i): Slot => {
+      const node = write(changes, oldAt(facts.start), { block: step.blocks[i], facts, settled: all || i < step.finals }, rewrites)
+      step.blocks[i] = node.block as AnswerBlock
+      return { node, start: facts.start }
+    })
+    oldAt(Infinity)
     return { changes, slots }
   }
 
-  function insertion({ block, facts, settled }: Fresh, rewrite = rewrites): AnswerNode {
-    freezeBlock(block)
-    return newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts)
+  /** Writes a new version of `old`, or a node with a key of its own. */
+  function write(changes: Changes, old: AnswerNode | undefined, fresh: Fresh, rewrite: number): AnswerNode {
+    if (old) changes.update(old, fresh)
+    else {
+      const { block, facts, settled } = fresh
+      freezeBlock(block)
+      changes.insert(newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts))
+    }
+    const node = changes.nodes[changes.nodes.length - 1]
+    if (node.settled) closeBlock(node.block as AnswerBlock)
+    return node
   }
 
   function grow(text: string, rest: string): AnswerChange {
@@ -289,32 +336,40 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     const total = final.length + open.length
     const nodeAt = (i: number) => (i < final.length ? final[i] : open[i - final.length].node)
     const end = read.resume < 0 ? total : read.resume
-    const changes = new Changes(read.kept)
+    const changes = new Changes(read.kept, isV2)
     let i = read.kept
     // Old and new nodes between the change and the place where the old ones go on pair by position, while the types match.
     let paired = true
     for (let j = 0; j < read.blocks.length; j++) {
       const fresh = { block: read.blocks[j], facts: read.facts[j], settled: j < read.finals }
       paired &&= i < end && nodeAt(i).block.type === fresh.block.type
-      if (paired) changes.update(nodeAt(i++), fresh)
-      else changes.insert(insertion(fresh, rewrites + 1))
-      const node = changes.nodes[changes.nodes.length - 1]
-      if (node.settled) closeBlock(node.block as AnswerBlock)
+      write(changes, paired ? nodeAt(i++) : undefined, fresh, rewrites + 1)
     }
     for (; i < end; i++) changes.remove()
     const shift = text.length - state.all.length
-    const nodes = final.slice(0, read.kept)
+    let nodes = final.slice(0, read.kept)
     let tail: Slot[]
     if (read.resume < 0) {
-      for (let j = 0; j < read.finals; j++) nodes.push(changes.nodes[j])
+      nodes = nodes.concat(changes.nodes.slice(0, read.finals))
       tail = read.facts.slice(read.finals).map(({ start }, j) => ({ node: changes.nodes[read.finals + j], start }))
     } else {
-      for (const node of changes.nodes) nodes.push(node)
       const after = final.slice(read.resume)
+      nodes = nodes.concat(changes.nodes, after)
       changes.skip(after)
-      for (const node of after) nodes.push(node)
       tail = (paused ?? open).map(({ node, start }) => ({ node, start: start + shift }))
-      if (paused) reopen(changes, tail, shift)
+      if (paused) {
+        // The document was finished, so its last nodes were read as final. Go back to how they were before.
+        const oldAt = walk(changes, shift)
+        for (const { node, start } of tail) {
+          const old = oldAt(start)
+          if (old === node) changes.skip([node])
+          else {
+            if (old) changes.remove()
+            changes.insert(node)
+          }
+        }
+        oldAt(Infinity)
+      }
     }
     const change = commit(changes.finish(), false, read.withheld)
     final = nodes
@@ -325,23 +380,6 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     parsed += read.work
     half = rest
     return change
-  }
-
-  // The document was finished, so its last nodes were read as final. Go back to how they were before.
-  function reopen(changes: Changes, tail: Slot[], shift: number) {
-    let i = 0
-    for (const slot of tail) {
-      for (; i < open.length && open[i].start + shift < slot.start; i++) changes.remove()
-      if (i < open.length && open[i].start + shift === slot.start) {
-        if (open[i].node === slot.node) changes.skip([slot.node])
-        else {
-          changes.remove()
-          changes.insert(slot.node)
-        }
-        i++
-      } else changes.insert(slot.node)
-    }
-    for (; i < open.length; i++) changes.remove()
   }
 
   /** Text without an open half of a surrogate pair at its end, and that half. */
@@ -381,20 +419,8 @@ export function createAnswerDocument(options: AnswerDocumentOptions = {}): Answe
     }),
     snapshot() {
       if (!current) {
-        const count = final.length
-        const [settledNodes, openNodes] = [final, open]
-        let nodes: readonly AnswerNode[] | undefined
-        current = Object.freeze({
-          v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld,
-          get nodes() {
-            if (!nodes) {
-              const all = settledNodes.slice(0, count)
-              for (const slot of openNodes) all.push(slot.node)
-              nodes = Object.freeze(all)
-            }
-            return nodes
-          },
-        } as const)
+        const nodes = lazyList({ list: final, size: final.length, tail: open.map(({ node }) => node) })
+        current = Object.freeze({ v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld, get nodes() { return nodes() } } as const)
       }
       return current
     },

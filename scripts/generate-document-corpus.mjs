@@ -68,6 +68,7 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
       () => `$$${word()}+${word()}$$`,
       () => `[${word()}](https://example.com/${pick(["a", "b"])})`,
       () => `[${word()}](ref:doc-${pick(["a", "b"])})`,
+      () => `https://example.com/${pick(["a", "b_(c)", "d."])}`,
       () => `[${pick([1, 2])}]`,
       () => `[^${pick(["1", "fn-a"])}]`,
     ])()
@@ -100,7 +101,9 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
       () => ["A | B", "--- | :-:", ...times(1, 3, () => `${inline()} | ${inline()}`)].join("\n"),
       () => `\`\`\`${pick(["", "ts", "ts title=demo", "diff", "embed"])}\n${times(1, 3, line).join("\n")}\n\`\`\``,
       () => `\`\`\`\`markdown\n\`\`\`js\n${word()}\n\`\`\`\n\`\`\`\``,
+      () => `~~~${pick(["", "js", "tools", "a\`b"])}\n${line()}\n\`\`\`\n~~~`,
       () => `$$\n${word()} * ${word()}\n$$`,
+      () => `$$${word()} * ${word()}$$`,
       () =>
         "```chart\n" +
         JSON.stringify({
@@ -119,10 +122,17 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
   const atoms = [
     "*",
     "**",
+    "***",
     "`",
     "```",
     "````",
+    "~~~",
+    "\n~~~\n",
     "$$",
+    "\n$$x$$\n",
+    "https://",
+    "https://a.b",
+    "HTTP://a.b/(c). ",
     "\\(",
     "\\)",
     "\\[",
@@ -141,6 +151,9 @@ export function generateDocumentInputs({ count = 10000, seed = 20261224 } = {}) 
     "> ",
     "- ",
     "1. ",
+    "-\n",
+    "42.\n",
+    "\n2)\n",
     "# ",
     "a",
     "é",
@@ -213,24 +226,26 @@ export function generateDocumentCorpus(createAnswerDocument, { count = 10000, se
   for (let i = 0; i < inputs.length; i++) {
     const { markdown, cuts, edit } = inputs[i]
     const pts = Array.from(markdown)
-    const doc = createAnswerDocument()
+    const doc = createAnswerDocument({ changeVersion: 2 })
     const snapshots = new Array(cuts.length)
+    // The change of each call, as the JSON that a receiver gets.
+    const changes = []
     let prev = 0
     for (let c = 0; c < cuts.length; c++) {
       const cut = cuts[c]
       const delta = pts.slice(prev, cut).join("")
-      doc.append(delta)
+      changes.push(JSON.stringify(doc.append(delta)))
       snapshots[c] = stripSnapshot(doc.snapshot())
       prev = cut
     }
     let edited = null
     if (edit !== null) {
-      doc.sync(edit)
+      changes.push(JSON.stringify(doc.sync(edit)))
       edited = stripSnapshot(doc.snapshot())
     }
-    doc.finish()
+    changes.push(JSON.stringify(doc.finish()))
     const final = stripSnapshot(doc.snapshot())
-    out[i] = { markdown, cuts, edit, snapshots, edited, final }
+    out[i] = { markdown, cuts, edit, snapshots, edited, final, changes }
   }
   return out
 }

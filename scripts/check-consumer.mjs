@@ -16,8 +16,8 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
 const MAX_ARCHIVE_BYTES = 60_000
-// All shipped JavaScript, compressed together. Rewindable inline, row and heading checkpoints
-// take the build to 45,562 bytes; allow about 500 bytes of headroom. The archive also includes the README.
+// All shipped JavaScript, compressed together. It has no comments; those are in src and in the type declarations.
+// The archive also includes the README.
 const MAX_CODE_BYTES = 46_000
 const BASELINE_COMMIT = "c37d9e6"
 
@@ -50,9 +50,11 @@ function hasGitCommit(sha) {
 const workDir = mkdtempSync(join(BASE_TMP, "oam-consumer-"))
 const packDir = join(workDir, "pack")
 const consumerDir = join(workDir, "consumer")
+const quickstartDir = join(workDir, "quickstart")
 const oldDir = join(workDir, "old")
 mkdirSync(packDir, { recursive: true })
 mkdirSync(consumerDir, { recursive: true })
+mkdirSync(quickstartDir, { recursive: true })
 mkdirSync(oldDir, { recursive: true })
 
 try {
@@ -62,7 +64,9 @@ try {
   // 1. The tracked build is the build of this source. Built in the work folder: a test can run this file while
   // other tests read dist, so nothing here writes to the checkout.
   const freshDir = join(workDir, "dist")
-  run(tscBin, ["--project", ROOT, "--outDir", freshDir])
+  // The same two passes as `npm run build`: one writes JavaScript without comments, one the type declarations with them.
+  run(tscBin, ["--project", ROOT, "--outDir", freshDir, "--removeComments"])
+  run(tscBin, ["--project", ROOT, "--outDir", freshDir, "--emitDeclarationOnly"])
   const built = readdirSync(freshDir).sort()
   assert.deepEqual(readdirSync(join(ROOT, "dist")).sort(), built, "dist has other files than a fresh build")
   for (const file of built) {
@@ -240,7 +244,7 @@ console.log("consumer-0.1.0: all 7 exports, ./schema/v1, AnswerBlockPatch, and e
 `
   writeFileSync(join(consumerDir, "consumer.ts"), consumerSource)
 
-  // 5. A program for the document API: all 11 new exports, ./schema/change-v1, a sender and a receiver.
+  // 5. A program for the document API: all 13 new exports, ./schema/change-v1, a sender and a receiver.
   const documentSource = `import {
   ANSWER_CHANGE_VERSION,
   AnswerDocumentError,
@@ -253,18 +257,24 @@ console.log("consumer-0.1.0: all 7 exports, ./schema/v1, AnswerBlockPatch, and e
   readAnswerContent,
   readAnswerInline,
   readTaskItem,
+  reuseAnswerBlocks,
   validateAnswerBlocks,
+  writeAnswerMarkdown,
   type AnswerChange,
   type AnswerChangeOp,
+  type AnswerChangeOpV2,
+  type AnswerChangeV2,
   type AnswerContent,
   type AnswerDocument,
   type AnswerDocumentOptions,
+  type AnswerDocumentOptionsV2,
   type AnswerDocumentStats,
   type AnswerInline,
   type AnswerNode,
   type AnswerSnapshot,
 } from "@phil8-li/open-answer-markdown"
 import schema from "@phil8-li/open-answer-markdown/schema/change-v1" with { type: "json" }
+import schemaV2 from "@phil8-li/open-answer-markdown/schema/change-v2" with { type: "json" }
 
 function check(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg)
@@ -311,13 +321,44 @@ check(list.items.map((item) => readTaskItem(item)?.checked).join() === "true,fal
 check(answerListDepths(nodes[1].marks!.map((mark) => mark.indent)).join() === "0,1", "expected two depths")
 const area = nodes[2].block
 check(area.type === "p" && readAnswerInline(area.runs).some((part) => part.kind === "math" && part.source === "a*b"), "expected a formula")
+const again: AnswerSnapshot = reuseAnswerBlocks(view, parseAnswerDocument(writeAnswerMarkdown(nodes), options))
+check(again.nodes.length === nodes.length && again.nodes.every((node, i) => node === nodes[i]), "expected the old nodes after a round trip")
+const blocks = reuseAnswerBlocks(answerSnapshotBlocks(view), answerSnapshotBlocks(again))
+check(writeAnswerMarkdown(blocks).startsWith("> [!NOTE] Seen in [1]\\n\\n- [x] Ship"), "expected the text of the blocks")
+const edited = [...blocks]
+edited[2] = { type: "p", runs: [{ text: "Area updated." }] }
+const afterEdit = reuseAnswerBlocks(blocks, answerSnapshotBlocks(parseAnswerDocument(writeAnswerMarkdown(edited), options)))
+check(afterEdit.length === blocks.length && afterEdit[0] === blocks[0] && afterEdit[1] === blocks[1] && afterEdit[2] !== blocks[2] && afterEdit[3] === blocks[3], "expected unchanged blocks to keep reference identity after an edit")
 try {
   sender.append("more")
   check(false, "expected an error")
 } catch (error) {
   check(error instanceof AnswerDocumentError && error.code === "finished", "expected the code finished")
 }
-console.log("consumer-0.2.0: all 11 new exports and ./schema/change-v1 passed")
+console.log("consumer-0.2.0: all 13 new exports and ./schema/change-v1 passed")
+
+// The same receiver with changes of version 2, and the same view as with version 1.
+check(schemaV2["x-schema-version"] === 2, "expected change schema v2")
+const newer: AnswerDocumentOptionsV2 = { acceptReference: options.acceptReference, changeVersion: 2 }
+const [older, longRow]: [AnswerDocument, AnswerDocument<AnswerChangeV2>] = [createAnswerDocument({ changeVersion: 1 }), createAnswerDocument(newer)]
+const tableAndList = "| a | b |\\n| --- | --- |\\n| 1 | " + "word ".repeat(200) + "|\\n\\n- " + "item ".repeat(200)
+let views: AnswerSnapshot[] = [emptyAnswerSnapshot, emptyAnswerSnapshot]
+const placedRows: AnswerChangeOpV2[] = []
+const placedItems: AnswerChangeOpV2[] = []
+for (const unit of tableAndList) {
+  const change: AnswerChangeV2 = JSON.parse(JSON.stringify(longRow.append(unit)))
+  for (const op of change.ops) {
+    if ("row" in op) placedRows.push(op)
+    if ("item" in op) placedItems.push(op)
+  }
+  views = [applyAnswerChange(views[0], older.append(unit)), applyAnswerChange(views[1], change)]
+}
+views = [
+  applyAnswerChange(views[0], older.finish()),
+  applyAnswerChange(views[1], JSON.parse(JSON.stringify(longRow.finish())) as AnswerChangeV2),
+]
+check(placedRows.length > 500 && placedItems.length > 500 && JSON.stringify(views[0]) === JSON.stringify(views[1]), "both versions must give the same view")
+console.log("changes of version 2: AnswerChangeV2, AnswerDocumentOptionsV2 and ./schema/change-v2 passed")
 `
   writeFileSync(join(consumerDir, "document.ts"), documentSource)
 
@@ -344,6 +385,46 @@ console.log("consumer-0.2.0: all 11 new exports and ./schema/change-v1 passed")
   for (const file of ["consumer.js", "document.js"]) {
     console.log(run(process.execPath, [join(consumerDir, "out", file)], { cwd: consumerDir }).stdout.trim())
   }
+
+  // 5b. Extract the first JavaScript Quick Start block verbatim from README.md, install the packed
+  //     tarball into an empty temporary directory (offline, --ignore-scripts), run quickstart.mjs,
+  //     and verify its stdout matches the expected output block right below it in README.md.
+  const readme = readFileSync(join(ROOT, "README.md"), "utf8")
+  const readmeBlocks = [...readme.matchAll(/^(`{3,})(\w*)\n([\s\S]*?)^\1$/gm)].map((match) => ({
+    language: match[2],
+    text: match[3],
+    start: match.index,
+    end: match.index + match[0].length,
+  }))
+  const firstJsIndex = readmeBlocks.findIndex((block) => block.language === "js")
+  assert.ok(firstJsIndex >= 0, "README.md has no JavaScript quick-start block")
+  const quickstartCode = readmeBlocks[firstJsIndex].text
+  const outputBlock = readmeBlocks[firstJsIndex + 1]
+  assert.ok(
+    outputBlock &&
+      outputBlock.language === "text" &&
+      /^\s*(?:[^\n]{0,80}:\s*)?$/.test(readme.slice(readmeBlocks[firstJsIndex].end, outputBlock.start)),
+    "README.md must have an expected text output block immediately below its first JavaScript block",
+  )
+  run("npm", [
+    "install",
+    "--offline",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--prefix",
+    quickstartDir,
+    tarballPath,
+  ])
+  const quickstartFile = join(quickstartDir, "quickstart.mjs")
+  writeFileSync(quickstartFile, quickstartCode)
+  const quickstartOut = run(process.execPath, [quickstartFile], { cwd: quickstartDir }).stdout
+  assert.equal(
+    quickstartOut,
+    outputBlock.text,
+    "README.md verbatim quickstart.mjs output did not match the expected output block",
+  )
+  console.log("readme-quickstart: verbatim quickstart.mjs ran in an empty folder and matched README output")
 
   // 6. Old -> new -> old compatibility across all 139 fixtures + stored snapshot downgrade
   if (!hasGitCommit(BASELINE_COMMIT)) {

@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 @testable import AnswerMarkdown
@@ -129,11 +130,11 @@ private struct Random {
 
 private let atoms = [
   "a", "b c", "word", "é", "e\u{301}", "🚀", "👩‍💻", "\u{301}", "\u{200D}", "\u{FEFF}", "\u{85}", "\u{2028}", "\u{0B}", " ", " ", "\t", "\r",
-  "\n", "\n", "\n", "\n\n", "\n\n", "\r\n", "- ", "* ", "• ", "1. ", "12) ", "-", "*", "**", "**t**", "**t:**\n", "_ _ _", "---\n", "# ", "### h\n",
-  "> ", ">", "> [!NOTE]\n", "|", "| a | b |\n", "--|--", "|--|--|\n", "| 1 | *2* |\n", "`", "``", "```", "````", "```js\n", "```js x=1\n", "\n```\n", "\n````\n",
+  "\n", "\n", "\n", "\n\n", "\n\n", "\r\n", "- ", "* ", "• ", "1. ", "12) ", "-\n", "1.\n", "42.\n", "-", "*", "**", "***", "***t***", "**t**", "**t:**\n", "_ _ _", "---\n", "# ", "### h\n",
+  "> ", ">", "> [!NOTE]\n", "|", "| a | b |\n", "--|--", "|--|--|\n", "| 1 | *2* |\n", "`", "``", "```", "````", "```js\n", "```js x=1\n", "\n```\n", "\n````\n", "~", "~~~", "~~~js\n", "\n~~~\n",
   "```tools\n", "```context\n", "doc-1\n", "other\n", "```options\n", "x :: y\n", ":: z\n", "a :: b :: c\n", "```insights\n", "```chart\n",
   "{\"title\":\"T\",\"kind\":\"bar\",\"labels\":[\"a\"],\"series\":[{\"label\":\"s\",\"values\":[1]}]}\n", "[{\"label\":\"A\",\"value\":\"1\"},{}]", "{",
-  "$", "$$", "$$\n", "$$x*y$$", "\\", "\\(", "\\)", "\\[", "\\]", "\\[\n", "\\]\n", "[", "]", "](", ")", "[a](b)", "[a](ref:c)", "[ ] ", "[x", "[1]", "::", ":",
+  "$", "$$", "$$\n", "$$x*y$$", "\n$$x$$\n", "\\", "\\(", "\\)", "\\[", "\\]", "\\[\n", "\\]\n", "[", "]", "](", ")", "[a](b)", "[a](ref:c)", "[ ] ", "[x", "h", "https://", "https://a.b", "HTTP://a.b/(c).", "[https://a.b](https://a.b)", "[1]", "::", ":",
 ]
 
 private func randomText(_ random: inout Random, _ count: Int) -> String {
@@ -358,10 +359,10 @@ final class DocumentTests: XCTestCase {
 
   func testSyncAfterFinishOpensTheDocumentAgain() throws {
     var live = Live()
-    try live.append("- One\n-")
+    try live.append("1. One\n7")
     try live.finish()
-    XCTAssertEqual(live.document.snapshot.nodes.map(\.key), ["0", "6"])
-    try live.sync("- One\n- Two")
+    XCTAssertEqual(live.document.snapshot.nodes.map(\.key), ["0", "7"])
+    try live.sync("1. One\n7. Two")
     XCTAssertFalse(live.document.snapshot.finished)
     XCTAssertEqual(live.document.snapshot.nodes.map(\.key), ["0"])
     XCTAssertFalse(live.document.snapshot.nodes[0].settled)
@@ -535,6 +536,57 @@ final class DocumentTests: XCTestCase {
   }
 
   /// Ordinary text after an open marker extends the last run without a scan, unless that run hides a destination.
+  /// The shared cases put stars, labels, addresses and formulas behind long text. No cut can change a node.
+  func testACutInLongInlineTextChangesNothing() throws {
+    struct Case: Decodable { let name: String, text: String, types: [String] }
+    let starts: [String] = ["", "\n", "**", "*", "[", "`", "**x** ", "\n**[", "\n**[x](", "**[a](b*c)**", "](", "\\("]
+    let parts: [String] = [
+      "a", "b ", " ", "\n", "*", "*", "**", "**", "***", "`", "`x`", "[", "[", "]", "(", ")", "](", "](", "[a](b)",
+      "**[a](b)**", "**[a*b](c)**", "**[a](b*c)**", "*[a](b*c)*", "***[a](b*c)***", "*[a](b)*", "***b***",
+      "**b** ", "\\", "$$", "$", "\\(x\\)", "\\(", "https://a.b ", "(https://a.b/c).", "é", "文", ":", "[1]", "[]",
+      "[a](b(c)*d)",
+    ]
+    let url = try XCTUnwrap(Bundle.module.url(forResource: "cut-cases", withExtension: "json"))
+    let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+    let long = String(repeating: "word ", count: 120)
+    func check(_ name: String, _ text: String, pieces size: Int, first: Int) throws -> [AnswerNode] {
+      let units = Array(text.utf16)
+      var live = Live()
+      var at = 0
+      var next = min(first, units.count)
+      while at < units.count {
+        try live.append(String(decoding: units[at..<next], as: UTF16.self))
+        var whole = AnswerDocument()
+        _ = try whole.append(String(decoding: units[..<next], as: UTF16.self))
+        assertSame(tree(live.document.snapshot), tree(whole.snapshot), "\(name), pieces of \(size), at \(next)")
+        at = next
+        next = min(units.count, next + size)
+      }
+      try live.finish()
+      XCTAssertEqual(exact(live.document.snapshot), exact(try parseAnswerDocument(text)), "\(name), pieces of \(size), finished")
+      return live.document.snapshot.nodes
+    }
+    for entry in cases {
+      for size in [1, 2, 3, 7, 16, 64] {
+        let nodes = try check(entry.name, long + entry.text, pieces: size, first: long.utf16.count - 9)
+        let types: [String] = nodes.map { node in
+          if case .heading = node.block { return "heading" }
+          return "p"
+        }
+        XCTAssertEqual(types, entry.types, entry.name)
+        _ = try check("\(entry.name), in an item", "- " + long + entry.text, pieces: size, first: long.utf16.count)
+      }
+      _ = try check(entry.name, long + entry.text, pieces: 1, first: 1)
+    }
+    var random = Random(state: 47)
+    for round in 0..<rounds {
+      let start = random.pick(starts)
+      var text = round % 3 == 0 ? start + long : long + start
+      for _ in 0..<(2 + random.next(12)) { text += random.pick(parts) }
+      _ = try check("round \(round): \(text.suffix(90).debugDescription)", text, pieces: 1 + random.next(5), first: long.utf16.count - 9)
+    }
+  }
+
   func testLongTextAfterAnOpenMarker() throws {
     let plain = String(repeating: "plain text ", count: 40)
     for opener in ["*", "**", "`", "[", "\\(", "$$", "[a](", "`[](]`[a](", "`[](]`*x [a](", "`[](]`**[a](", "[a] *", "\\\\*"] {
@@ -925,7 +977,8 @@ final class DocumentTests: XCTestCase {
     }
   }
 
-  /// Format of the corpus: [{ markdown, cuts, edit, snapshots, edited, final }], cuts in Unicode scalars.
+  /// Format of the corpus: [{ markdown, cuts, edit, snapshots, edited, final, changes }], cuts in Unicode scalars.
+  /// `changes` has the JSON of the change of each call, in version 2.
   func testDocumentCorpus() throws {
     guard let path = ProcessInfo.processInfo.environment["ANSWER_DOCUMENT_CORPUS"] else {
       throw XCTSkip("Set ANSWER_DOCUMENT_CORPUS to the generated JSON file")
@@ -937,19 +990,31 @@ final class DocumentTests: XCTestCase {
       let cuts = try XCTUnwrap(row["cuts"]?.array).compactMap(\.int)
       let snapshots = try XCTUnwrap(row["snapshots"]?.array)
       XCTAssertEqual(cuts.count, snapshots.count)
-      var document = AnswerDocument()
+      var changes = try XCTUnwrap(row["changes"]?.array).compactMap(\.text)[...]
+      // One receiver gets the changes of Swift, and one those of TypeScript.
+      var document = AnswerDocument(options: .init(changeVersion: .v2))
+      var own = AnswerSnapshot()
+      var other = AnswerSnapshot()
+      func check(_ change: AnswerChange, _ expected: JSONTree, _ place: String) throws {
+        assertSame(tree(document.snapshot), expected, "document \(index), \(place)")
+        try own.apply(AnswerChange(json: change.json()))
+        assertSame(tree(own), expected, "document \(index), \(place), change of Swift")
+        try other.apply(AnswerChange(json: Data(XCTUnwrap(changes.popFirst()).utf8)))
+        assertSame(tree(other), expected, "document \(index), \(place), change of TypeScript")
+      }
       var start = 0
       for (cut, expected) in zip(cuts, snapshots) {
-        _ = try document.append(String(String.UnicodeScalarView(scalars[start..<cut])))
+        let change = try document.append(String(String.UnicodeScalarView(scalars[start..<cut])))
         start = cut
-        assertSame(tree(document.snapshot), expected, "document \(index), cut \(cut)")
+        try check(change, expected, "cut \(cut)")
       }
       if let edit = row["edit"]?.text {
-        _ = try document.sync(edit)
-        assertSame(tree(document.snapshot), try XCTUnwrap(row["edited"]), "document \(index), edited")
+        let change = try document.sync(edit)
+        try check(change, try XCTUnwrap(row["edited"]), "edited")
       }
-      _ = document.finish()
-      assertSame(tree(document.snapshot), try XCTUnwrap(row["final"]), "document \(index), final")
+      let change = document.finish()
+      try check(change, try XCTUnwrap(row["final"]), "final")
+      XCTAssertTrue(changes.isEmpty)
     }
   }
 }

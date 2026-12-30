@@ -1,4 +1,3 @@
-/** JSON Schema maxLength counts Unicode code points, not UTF-16 units. */
 export function validChartText(value) {
     return typeof value === "string" && value.length <= 480 && !!value.trim() &&
         (value.length <= 240 || Array.from(value).length <= 240);

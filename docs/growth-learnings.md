@@ -2,7 +2,7 @@
 
 Durable marketing, conversion, and distribution ledger for [Open Answer Markdown](https://phil8-li.github.io/open-answer-markdown/) (`@phil8-li/open-answer-markdown`, MIT License, TypeScript + Swift).
 
-> **Zero-Product-Analytics Firewall:** All instrumentation in this document applies **strictly to the static marketing landing pages** (`site/index.html` and `site/compare/index.html`) via `site/track.js`. Zero tracking code may ever enter `src/`, `dist/`, `Sources/`, `Tests/`, `schema/`, or `package.json#files` (`["dist", "!dist/answer-engine.d.ts", "schema"]`).
+> **Zero-Product-Analytics Firewall:** All instrumentation in this document applies **strictly to the static marketing landing pages** (`site/index.html` and `site/compare/index.html`) via `site/track.js`. Zero tracking code may ever enter `src/`, `dist/`, `Sources/`, `Tests/`, `schema/`, or `package.json#files` (`["dist", "!dist/answer-engine.d.ts", "!dist/answer-shape.d.ts", "schema"]`).
 
 ---
 
@@ -43,7 +43,7 @@ Comparison deep link template: append the same query string to `https://phil8-li
 2. **One hypothesis per PR:** Isolate one change per PR so metric impact stays cleanly attributable.
 3. **Honest sample-size gate:** Wait **at least 7 full days** AND **at least 100 visits** (or **>= 30 primary conversion events**) before declaring `KEEP` or `REVERT`. Below that threshold, label `EARLY SIGNAL` and focus on objective UX/friction fixes or distribution before concluding.
 4. **Zero fabricated numbers:** Never invent metrics, extrapolate tiny samples, or back-fill missing telemetry. Mark uncollected data honestly as `PENDING`.
-5. **Non-negotiable technical gates:** Keep `dist/` unchanged (`git diff --exit-code -- dist`), keep `package.json#files` strictly `["dist", "!dist/answer-engine.d.ts", "schema"]`, keep `site/track.js < 3 KB` and staged Pages bundle `< 700 KiB`, and pass `npm run typecheck`, `npm test`, `site/aeo-gen.mjs --check`, `site/aeo-audit.mjs`, `site/check.mjs`, `site/stage.mjs`, and `site/track-smoke.mjs`.
+5. **Non-negotiable technical gates:** Keep `dist/` unchanged (`git diff --exit-code -- dist`), keep `package.json#files` strictly `["dist", "!dist/answer-engine.d.ts", "!dist/answer-shape.d.ts", "schema"]`, keep `site/track.js < 3 KB` and staged Pages bundle `< 700 KiB`, and pass `npm run typecheck`, `npm test`, `site/aeo-gen.mjs --check`, `site/aeo-audit.mjs`, `site/check.mjs`, `site/stage.mjs`, and `site/track-smoke.mjs`.
 
 ---
 
@@ -58,7 +58,7 @@ Comparison deep link template: append the same query string to `https://phil8-li
 ## 5. Proven Rules, Do Not Repeat & Initial ICE-Ranked Experiment Queue
 
 ### Proven Rules
-- **Allowlist staging guarantees zero leakage:** `site/stage.mjs` explicitly enumerates published files and `site/check.mjs` enforces total bundle `< 700 KiB` plus `package.json#files === ["dist", "!dist/answer-engine.d.ts", "schema"]`.
+- **Allowlist staging guarantees zero leakage:** `site/stage.mjs` explicitly enumerates published files and `site/check.mjs` enforces total bundle `< 700 KiB` plus `package.json#files === ["dist", "!dist/answer-engine.d.ts", "!dist/answer-shape.d.ts", "schema"]`.
 - **Single-source AEO verification:** `site/aeo-gen.mjs` + `site/aeo-audit.mjs` keep `index.html`, `compare/index.html`, `llms.txt`, `llms-full.txt`, `setup.md`, and `sitemap.xml` byte-exact with source facts (`139` fixtures, `471` tests, `1000` corpus cases, `0` runtime deps).
 
 ### Do Not Repeat

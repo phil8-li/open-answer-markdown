@@ -1,53 +1,40 @@
 import { ANSWER_CHANGE_VERSION, AnswerDocumentError, } from "./answer-document-types.js";
-import { advance, childrenFrom, closeBlock, continuation, defineShared, diffBlock, freezeBlock, isAnswerContextReference, newState, readBlocks, reading, rewrite, sameMarks, sharedFrom, sharedLength, wellFormed, } from "./answer-engine.js";
+import { advance, closeBlock, continuation, diffBlock, diffParts, freezeBlock, knownParts, lazyList, newGrammar, newState, ownList, partsOf, readBlocks, reading, rewrite, sameMarks, share, sharedAt, sharedFrom, sharedLength, wellFormed, } from "./answer-engine.js";
+import { sameTree } from "./answer-shape.js";
 const MAX_CHARS = 16_777_216;
-const grammarOf = (options, streaming) => ({
-    streaming,
-    ranges: false,
-    legacyFences: false,
-    extended: true,
-    accept: options.acceptReference ?? isAnswerContextReference,
-    fences: options.customFences,
-    document: true,
-});
+const grammarOf = ({ acceptReference, customFences }, streaming) => newGrammar({ acceptReference, customFences, streaming, extendedMarkdown: true }, true);
 function checkLength(length, limit = MAX_CHARS) {
-    // Written so that NaN allows nothing, instead of everything.
     if (!(length <= limit)) {
         throw new AnswerDocumentError("limit", `The text would have ${length} UTF-16 units and maxChars is ${limit}. Finish this document or start a new one.`);
     }
 }
-// The growing list behind `marks`, kept on the node out of sight of copies, comparisons and JSON.
-const MARKS = Symbol("marks");
-const marksOf = (node) => node[MARKS];
+const marksOf = (node) => knownParts(node);
 function newNode(key, isSettled, block, facts) {
     const node = { key, settled: isSettled, block };
     if (facts.indent)
         node.indent = facts.indent;
-    if (facts.marks) {
-        defineShared(node, "marks", facts.marks);
-        Object.defineProperty(node, MARKS, { value: facts.marks });
-    }
+    if (facts.marks)
+        share(node, "marks", facts.marks);
     if (facts.info !== undefined)
         node.info = facts.info;
     if (facts.dropped)
         node.dropped = facts.dropped;
     return Object.freeze(node);
 }
-/** The same node with another flag. */
 const settledNode = (node, isSettled) => newNode(node.key, isSettled, node.block, {
     start: 0, indent: node.indent ?? 0, marks: marksOf(node), info: node.info, dropped: node.dropped ?? 0,
 });
-/** A text op costs about 50 characters more than the runs it saves are worth when they are short. */
 const SHORT = 48;
-/** Writes ops from the comparison of old and new nodes in order. Positions count the nodes that are already new. */
 class Changes {
     ops = [];
     nodes = [];
     start;
+    isV2;
     splice;
     settles = [];
-    constructor(start) {
+    constructor(start, isV2) {
         this.start = start;
+        this.isV2 = isV2;
     }
     get at() {
         return this.start + this.nodes.length;
@@ -57,7 +44,6 @@ class Changes {
             this.ops.push((this.splice = { op: "splice", at: this.at, remove: 0, nodes: [] }));
         return this.splice;
     }
-    /** Continue at another position. The nodes between do not change. */
     skip(nodes) {
         this.splice = undefined;
         for (const node of nodes)
@@ -70,7 +56,6 @@ class Changes {
         this.open().nodes.push(node);
         this.nodes.push(node);
     }
-    /** The new version of `old`. It keeps the key. */
     update(old, { block, facts, settled }) {
         const marks = marksOf(old);
         const sameFacts = (old.indent ?? 0) === facts.indent && old.info === facts.info && (old.dropped ?? 0) === facts.dropped;
@@ -107,30 +92,66 @@ class Changes {
     }
     patch(old, block, facts, diff, common) {
         const at = this.at;
-        const text = diff?.text;
         if (block.type === "code") {
-            this.ops.push({ op: "text", at, ...text });
+            this.ops.push({ op: "text", at, ...diff.text });
             return true;
         }
-        if (block.type === "list") {
-            const keep = Math.min(diff ? diff.keep : common, common);
-            this.ops.push({ op: "children", at, keep, add: childrenFrom(block, keep), marks: sharedFrom(facts.marks, keep) });
+        const left = partsOf(old);
+        const right = partsOf(block);
+        if (block.type === "p" || block.type === "quote" || block.type === "heading") {
+            this.runs({}, left, right, diff);
             return true;
         }
-        if (block.type !== "table" && block.type !== "p" && block.type !== "quote" && block.type !== "heading")
+        if (block.type !== "list" && block.type !== "table")
             return false;
-        let keep = diff.keep;
+        const isList = block.type === "list";
+        let keep = isList ? Math.min(diff ? diff.keep : common, common) : diff.keep;
+        if (this.isV2 && (!isList || common > keep) && this.child(isList, keep, left, right, diff?.runs)) {
+            keep++;
+            if (sharedLength(left) === keep && sharedLength(right) === keep)
+                return true;
+        }
+        this.ops.push({
+            op: "children", at, keep, add: sharedFrom(right, keep),
+            ...(isList && { marks: sharedFrom(facts.marks, keep) }),
+        });
+        return true;
+    }
+    runs(place, left, right, { keep, text }) {
+        const { at } = this;
         if (text) {
-            const rest = childrenFrom(block, keep + 1);
-            const isLast = !rest.length && childrenFrom(old, keep + 1).length === 0;
+            const isLast = sharedLength(left) === keep + 1 && sharedLength(right) === keep + 1;
             if (isLast || text.keep >= SHORT) {
-                this.ops.push({ op: "text", at, run: keep, ...text });
+                this.ops.push({ op: "text", at, ...place, run: keep, ...text });
                 if (isLast)
-                    return true;
+                    return;
                 keep++;
             }
         }
-        this.ops.push({ op: "children", at, keep, add: childrenFrom(block, keep) });
+        this.ops.push({ op: "children", at, ...place, keep, add: sharedFrom(right, keep) });
+    }
+    child(isList, index, left, right, known) {
+        const was = sharedAt(left, index);
+        const now = sharedAt(right, index);
+        if (!was || !now)
+            return false;
+        let { cell, from, to, diff } = known ?? { cell: 0 };
+        if (!known) {
+            while (!isList && cell < was.length && cell < now.length && sameTree(was[cell], now[cell]))
+                cell++;
+            const [a, b] = (isList ? [was, now] : [was[cell], now[cell]]);
+            if (a && b)
+                diff = diffParts((from = ownList(a)), (to = ownList(b)), false, true, true) ?? undefined;
+        }
+        if (diff) {
+            if (!cell && !diff.keep && !(diff.text && diff.text.keep >= SHORT))
+                return false;
+            this.runs(isList ? { item: index } : { row: index, cell }, from, to, diff);
+            cell++;
+        }
+        if (!isList && (was.length > cell || now.length > cell)) {
+            this.ops.push({ op: "children", at: this.at, row: index, keep: cell, add: now.slice(cell) });
+        }
         return true;
     }
     finish() {
@@ -138,25 +159,25 @@ class Changes {
     }
 }
 export function createAnswerDocument(options = {}) {
+    const { changeVersion = ANSWER_CHANGE_VERSION } = options;
+    if (changeVersion !== 1 && changeVersion !== 2)
+        throw new RangeError("changeVersion must be 1 or 2");
+    const isV2 = changeVersion === 2;
     const grammar = grammarOf(options, true);
     const lastGrammar = grammarOf(options, false);
     const { maxChars } = options;
     let state = newState(grammar);
-    // Final nodes only grow, so a snapshot captures the length. A rewrite switches to a fresh array.
     let final = [];
     let open = [];
-    /** The open region before `finish`, which `sync` goes back to. */
     let paused;
     let revision = 0;
     let withheld = 0;
     let rewrites = 0;
     let parsed = 0;
-    /** The first half of a surrogate pair. It waits for the second. */
     let half = "";
     let updating = false;
     let current;
     function guard(update) {
-        // A host callback must not change the document between a read and the commit of that read.
         if (updating) {
             throw new AnswerDocumentError("recursive", "A callback of this document called append, sync or finish. Return from the callback first.");
         }
@@ -171,7 +192,7 @@ export function createAnswerDocument(options = {}) {
     function commit(ops, isFinished, rejected) {
         const from = revision;
         const change = {
-            v: ANSWER_CHANGE_VERSION, from, to: from, ops,
+            v: changeVersion, from, to: from, ops: ops,
             ...(isFinished !== !!paused ? { finished: isFinished } : {}),
             ...(rejected !== withheld ? { withheld: rejected } : {}),
         };
@@ -182,34 +203,37 @@ export function createAnswerDocument(options = {}) {
         current = undefined;
         return { ...change, to: revision };
     }
-    // New versions of the open nodes. While text only grows, the block that starts at the same place keeps its key.
-    function readStep(step, all) {
-        const changes = new Changes(final.length);
-        const slots = [];
+    function walk(changes, shift = 0) {
         let i = 0;
-        for (let j = 0; j < step.blocks.length; j++) {
-            const facts = step.facts[j];
-            while (i < open.length && open[i].start < facts.start) {
+        return (start) => {
+            for (; i < open.length && open[i].start + shift < start; i++)
                 changes.remove();
-                i++;
-            }
-            const fresh = { block: step.blocks[j], facts, settled: all || j < step.finals };
-            if (i < open.length && open[i].start === facts.start)
-                changes.update(open[i++].node, fresh);
-            else
-                changes.insert(insertion(fresh));
-            const node = changes.nodes[changes.nodes.length - 1];
-            if (node.settled)
-                closeBlock(node.block);
-            slots.push({ node, start: facts.start });
-        }
-        for (; i < open.length; i++)
-            changes.remove();
+            return i < open.length && open[i].start + shift === start ? open[i++].node : undefined;
+        };
+    }
+    function readStep(step, all) {
+        const changes = new Changes(final.length, isV2);
+        const oldAt = walk(changes);
+        const slots = step.facts.map((facts, i) => {
+            const node = write(changes, oldAt(facts.start), { block: step.blocks[i], facts, settled: all || i < step.finals }, rewrites);
+            step.blocks[i] = node.block;
+            return { node, start: facts.start };
+        });
+        oldAt(Infinity);
         return { changes, slots };
     }
-    function insertion({ block, facts, settled }, rewrite = rewrites) {
-        freezeBlock(block);
-        return newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts);
+    function write(changes, old, fresh, rewrite) {
+        if (old)
+            changes.update(old, fresh);
+        else {
+            const { block, facts, settled } = fresh;
+            freezeBlock(block);
+            changes.insert(newNode(rewrite ? `${facts.start}.${rewrite}` : `${facts.start}`, settled, block, facts));
+        }
+        const node = changes.nodes[changes.nodes.length - 1];
+        if (node.settled)
+            closeBlock(node.block);
+        return node;
     }
     function grow(text, rest) {
         const step = advance(state, text, grammar, rest !== "");
@@ -229,41 +253,42 @@ export function createAnswerDocument(options = {}) {
         const total = final.length + open.length;
         const nodeAt = (i) => (i < final.length ? final[i] : open[i - final.length].node);
         const end = read.resume < 0 ? total : read.resume;
-        const changes = new Changes(read.kept);
+        const changes = new Changes(read.kept, isV2);
         let i = read.kept;
-        // Old and new nodes between the change and the place where the old ones go on pair by position, while the types match.
         let paired = true;
         for (let j = 0; j < read.blocks.length; j++) {
             const fresh = { block: read.blocks[j], facts: read.facts[j], settled: j < read.finals };
             paired &&= i < end && nodeAt(i).block.type === fresh.block.type;
-            if (paired)
-                changes.update(nodeAt(i++), fresh);
-            else
-                changes.insert(insertion(fresh, rewrites + 1));
-            const node = changes.nodes[changes.nodes.length - 1];
-            if (node.settled)
-                closeBlock(node.block);
+            write(changes, paired ? nodeAt(i++) : undefined, fresh, rewrites + 1);
         }
         for (; i < end; i++)
             changes.remove();
         const shift = text.length - state.all.length;
-        const nodes = final.slice(0, read.kept);
+        let nodes = final.slice(0, read.kept);
         let tail;
         if (read.resume < 0) {
-            for (let j = 0; j < read.finals; j++)
-                nodes.push(changes.nodes[j]);
+            nodes = nodes.concat(changes.nodes.slice(0, read.finals));
             tail = read.facts.slice(read.finals).map(({ start }, j) => ({ node: changes.nodes[read.finals + j], start }));
         }
         else {
-            for (const node of changes.nodes)
-                nodes.push(node);
             const after = final.slice(read.resume);
+            nodes = nodes.concat(changes.nodes, after);
             changes.skip(after);
-            for (const node of after)
-                nodes.push(node);
             tail = (paused ?? open).map(({ node, start }) => ({ node, start: start + shift }));
-            if (paused)
-                reopen(changes, tail, shift);
+            if (paused) {
+                const oldAt = walk(changes, shift);
+                for (const { node, start } of tail) {
+                    const old = oldAt(start);
+                    if (old === node)
+                        changes.skip([node]);
+                    else {
+                        if (old)
+                            changes.remove();
+                        changes.insert(node);
+                    }
+                }
+                oldAt(Infinity);
+            }
         }
         const change = commit(changes.finish(), false, read.withheld);
         final = nodes;
@@ -275,28 +300,6 @@ export function createAnswerDocument(options = {}) {
         half = rest;
         return change;
     }
-    // The document was finished, so its last nodes were read as final. Go back to how they were before.
-    function reopen(changes, tail, shift) {
-        let i = 0;
-        for (const slot of tail) {
-            for (; i < open.length && open[i].start + shift < slot.start; i++)
-                changes.remove();
-            if (i < open.length && open[i].start + shift === slot.start) {
-                if (open[i].node === slot.node)
-                    changes.skip([slot.node]);
-                else {
-                    changes.remove();
-                    changes.insert(slot.node);
-                }
-                i++;
-            }
-            else
-                changes.insert(slot.node);
-        }
-        for (; i < open.length; i++)
-            changes.remove();
-    }
-    /** Text without an open half of a surrogate pair at its end, and that half. */
     function split(text) {
         const last = text.charCodeAt(text.length - 1);
         return last >= 0xd800 && last <= 0xdbff ? [text.slice(0, -1), text.slice(-1)] : [text, ""];
@@ -329,28 +332,14 @@ export function createAnswerDocument(options = {}) {
             const change = commit(changes.finish(), true, step.withheld);
             paused = open;
             open = slots;
-            // The text can go on after `sync`. The host is not asked again about a last line that stays the same.
             state = { ...state, verdict: step.state.verdict };
             parsed += step.work;
             return change;
         }),
         snapshot() {
             if (!current) {
-                const count = final.length;
-                const [settledNodes, openNodes] = [final, open];
-                let nodes;
-                current = Object.freeze({
-                    v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld,
-                    get nodes() {
-                        if (!nodes) {
-                            const all = settledNodes.slice(0, count);
-                            for (const slot of openNodes)
-                                all.push(slot.node);
-                            nodes = Object.freeze(all);
-                        }
-                        return nodes;
-                    },
-                });
+                const nodes = lazyList({ list: final, size: final.length, tail: open.map(({ node }) => node) });
+                current = Object.freeze({ v: ANSWER_CHANGE_VERSION, revision, finished: !!paused, withheld, get nodes() { return nodes(); } });
             }
             return current;
         },
@@ -361,7 +350,6 @@ export function createAnswerDocument(options = {}) {
         }),
     };
 }
-/** Internal: the nodes of `text`, read once from the start. The document must agree with it after every call. */
 export function readAnswerNodes(text, finished, options = {}) {
     const boundaries = [];
     const out = readBlocks(text, grammarOf(options, !finished), {
@@ -380,7 +368,6 @@ export function readAnswerNodes(text, finished, options = {}) {
         }),
     };
 }
-/** Read a stored answer: finished, at revision 1. */
 export function parseAnswerDocument(text, options = {}) {
     checkLength(text.length, options.maxChars);
     const { withheld, nodes } = readAnswerNodes(wellFormed(text), true, options);

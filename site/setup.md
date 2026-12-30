@@ -69,7 +69,7 @@ npm run test:integration
 node example.mjs && node example-document.mjs
 ```
 
-The tests build the package first. Expect 496 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
+The tests build the package first. Expect 660 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
 
 Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md) before an edit.
 
@@ -99,6 +99,7 @@ Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markd
 - [Performance](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/PERFORMANCE.md)
 - [Schema for blocks](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-blocks.v1.json)
 - [Schema for snapshots and changes](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v1.json)
+- [Schema for changes of version 2](https://github.com/phil8-li/open-answer-markdown/blob/main/schema/answer-change.v2.json)
 - [Shared examples](https://github.com/phil8-li/open-answer-markdown/blob/main/Tests/AnswerMarkdownTests/cases.json)
 - [Architecture](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/ARCHITECTURE.md)
 - [Testing](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md)

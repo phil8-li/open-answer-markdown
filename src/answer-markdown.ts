@@ -1,8 +1,9 @@
 import type { AnswerBlock } from "./types.ts"
 import {
-  advance, cloneAnswerBlock, closeBlock, continuation, diffBlock, freezeBlock, isAnswerContextReference,
-  newState, readBlocks, rewrite, sameTree, type Grammar,
+  advance, cloneAnswerBlock, closeBlock, continuation, diffBlock, freezeBlock, lazyList,
+  newGrammar, newState, readBlocks, rewrite, type Grammar,
 } from "./answer-engine.ts"
+import { sameTree } from "./answer-shape.ts"
 
 export type AnswerFenceParser = (body: string, tag: string) => AnswerBlock | null | undefined
 
@@ -20,21 +21,11 @@ export type AnswerMarkdownOptions = {
   extendedMarkdown?: boolean
 }
 
-const grammarOf = (options: AnswerMarkdownOptions): Grammar => ({
-  streaming: !!options.streaming,
-  ranges: !!options.includeRanges,
-  legacyFences: !!options.legacyFences,
-  extended: !!options.extendedMarkdown && !options.legacyFences,
-  accept: options.acceptReference ?? isAnswerContextReference,
-  fences: options.customFences,
-  document: false,
-})
-
 export function parseAnswerMarkdown(
   text: string,
   options: AnswerMarkdownOptions = {},
 ): AnswerBlock[] {
-  return readBlocks(text, grammarOf(options)).blocks
+  return readBlocks(text, newGrammar(options)).blocks
 }
 
 export type AnswerMarkdownStream = (text: string) => AnswerBlock[]
@@ -94,31 +85,10 @@ export function applyAnswerBlockPatches(
   return target
 }
 
-// The final blocks only grow, never mutate; a rewrite switches to a fresh array.
-// Capture its length now, so even a first read many updates later is stable.
-function updateView(
-  final: AnswerBlock[], tail: AnswerBlock[], settledCount: number, patches: AnswerBlockPatch[],
-): AnswerMarkdownUpdate {
-  const count = final.length
-  let snapshot: readonly AnswerBlock[] | undefined
-  return {
-    settledCount,
-    patches,
-    get blocks() {
-      if (!snapshot) {
-        const blocks = final.slice(0, count)
-        for (const block of tail) blocks.push(block)
-        snapshot = Object.freeze(blocks)
-      }
-      return snapshot
-    },
-  }
-}
-
 export function createAnswerMarkdownStream(
   options: AnswerMarkdownOptions = {},
 ): IncrementalAnswerMarkdownStream {
-  const initial = grammarOf(options)
+  const initial = newGrammar(options)
   let state = newState(initial)
   let extended = initial.extended
   // The engine settles a block as soon as a later one starts. `settledCount` still reports only the
@@ -139,7 +109,7 @@ export function createAnswerMarkdownStream(
       // Text that only grew is a delta. The comparison is exact.
       const added = delta ? input : continuation(state, input)
       // Options are read for each update, as in 0.1.0: a host can change its policy between two of them.
-      const grammar = grammarOf(options)
+      const grammar = newGrammar(options)
       if (grammar.extended !== extended) {
         return replaceText(delta ? state.all.head + state.all.small + input : input, grammar, true)
       }
@@ -149,13 +119,14 @@ export function createAnswerMarkdownStream(
     }
   }
 
+  const old = (i: number) => (i < final.length ? final[i] : tail[i - final.length])
+
   // Patches for `blocks` at position `start`, against the blocks that were there. New blocks that say the same as
   // before become the old object. Blocks that only moved keep their own.
-  function compare(blocks: AnswerBlock[], old: (i: number) => AnswerBlock | undefined, start: number,
-    patches: AnswerBlockPatch[], moved = false) {
+  function compare(blocks: AnswerBlock[], start: number, patches: AnswerBlockPatch[], moved = false) {
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i]
-      const was = old(start + i)
+      const was: AnswerBlock | undefined = old(start + i)
       const same = was && diffBlock(was, block, !moved) === null && sameTree(was.range, block.range)
       if (!same) patches.push({ op: was ? "replace" : "append", index: start + i, block })
       if (moved) continue
@@ -166,46 +137,46 @@ export function createAnswerMarkdownStream(
 
   function appendText(input: string, grammar: Grammar): AnswerMarkdownUpdate {
     const step = advance(state, input, grammar)
-    const start = final.length
+    const before = final.length + tail.length
     const patches: AnswerBlockPatch[] = []
-    compare(step.blocks, (i) => tail[i - start], start, patches)
-    if (tail.length > step.blocks.length) patches.push({ op: "truncate", index: start + step.blocks.length })
+    compare(step.blocks, final.length, patches)
     for (let i = 0; i < step.finals; i++) {
       closeBlock(step.blocks[i])
       final.push(step.blocks[i])
     }
     tail = step.finals ? step.blocks.slice(step.finals) : step.blocks
-    return commit(step.state, step.work, patches)
+    return commit(step.state, step.work, patches, before)
   }
 
   function replaceText(text: string, grammar: Grammar, reset = false): AnswerMarkdownUpdate {
     const step = reset ? { ...advance(newState(grammar), text, grammar), kept: 0, resume: -1, prefix: 0 }
       : rewrite(state, text, grammar)
     const { kept, resume, blocks } = step
-    const old = (i: number) => (i < final.length ? final[i] : tail[i - final.length])
     const before = final.length + tail.length
     const patches: AnswerBlockPatch[] = []
-    compare(blocks, old, kept, patches)
+    compare(blocks, kept, patches)
     const after = resume < 0 ? [] : final.slice(resume).concat(tail)
     const next = kept + blocks.length
     // The blocks after the change moved to other positions, unless the change has as many blocks as before.
-    if (resume >= 0 && resume !== next) compare(after, old, next, patches, true)
-    if (before > next + after.length) patches.push({ op: "truncate", index: next + after.length })
+    if (resume >= 0 && resume !== next) compare(after, next, patches, true)
     if (step.prefix < state.v1.end) invalidations++
-    const all = final.slice(0, kept)
-    for (const block of blocks) all.push(block)
-    for (const block of after) all.push(block)
+    const all = final.slice(0, kept).concat(blocks, after)
     final = all.slice(0, step.state.count)
     tail = all.slice(step.state.count)
     extended = grammar.extended
-    return commit(step.state, step.work, patches)
+    return commit(step.state, step.work, patches, before)
   }
 
-  function commit(next: typeof state, work: number, patches: AnswerBlockPatch[]): AnswerMarkdownUpdate {
+  function commit(next: typeof state, work: number, patches: AnswerBlockPatch[], before: number): AnswerMarkdownUpdate {
+    const count = final.length + tail.length
+    if (before > count) patches.push({ op: "truncate", index: count })
     state = next
     chunks++
     reparsedChars += work
-    return updateView(final, tail, state.v1.count, patches)
+    // The final blocks only grow, never mutate; a rewrite switches to a fresh array.
+    // So the length of now is enough, and even a first read many updates later is stable.
+    const blocks = lazyList({ list: final, size: final.length, tail })
+    return { settledCount: state.v1.count, patches, get blocks() { return blocks() } }
   }
 
   const diff = (text: string) => update(text, false)
@@ -213,10 +184,7 @@ export function createAnswerMarkdownStream(
   const push = (text: string) => diff(text).blocks
   const stream: AnswerMarkdownStream = (text) => {
     diff(text)
-    const blocks = new Array<AnswerBlock>(final.length + tail.length)
-    for (let i = 0; i < final.length; i++) blocks[i] = mutableCopy(final[i])
-    for (let i = 0; i < tail.length; i++) blocks[final.length + i] = mutableCopy(tail[i])
-    return blocks
+    return final.concat(tail).map(mutableCopy)
   }
   return Object.assign(stream, {
     push, diff, patch: diff, append, pushDelta: append,

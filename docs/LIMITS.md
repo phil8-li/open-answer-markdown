@@ -10,7 +10,7 @@ An `AnswerDocumentError` has a `code`. Its message gives the cause and the next 
 | `finished` | `append` | The document is finished. | Call `sync` with the full text, or start a new document. |
 | `recursive` | `append`, `sync`, `finish`, only TypeScript | A callback updated its own document. | Return from the callback first, then update. |
 | `gap` | `applyAnswerChange`, `apply` | A change is missing or came in the wrong order. | Stop applying changes. Ask the sender for a snapshot and go on from it. |
-| `version` | `applyAnswerChange`, Swift `init(json:)` | `v` is not 1. | Update the client. Until then, send v1 patches or blocks to it. |
+| `version` | `applyAnswerChange`, Swift `init(json:)` | `v` of a change is not 1 or 2, or `v` of a snapshot is not 1. | Update the client. Until then, send v1 patches or blocks to it. |
 | `invalid` | `applyAnswerChange`, `apply`, Swift `init(json:)` | A field, a position or a shape is wrong. In Swift, also broken JSON. | Drop the change, report the transport error, and ask for a snapshot. |
 
 Other errors: broken JSON in TypeScript is a `SyntaxError` from `JSON.parse`; treat it as `invalid`. An error of your `acceptReference` comes out of the call unchanged. The stream of 0.1.0 throws an `Error` for an update from its own callback, and `applyAnswerBlockPatches` throws a `RangeError` for a wrong position.
@@ -45,25 +45,24 @@ There is no limit for the number of blocks and documents. A document holds the t
 
 ## Costs that still grow
 
-An update does not read finished blocks again. Single long open table rows, open list items, open ATX headings, paragraphs or continuation lines starting with unclosed `**`, open link destinations, and unclosed openers followed by completed inline spans now advance from rewindable local parse points in both TypeScript and Swift, keeping `parsed` and `reparsedChars` linear in line length.
+An update does not read finished blocks again. One long open part is linear too, in characters read and copied, in both languages. This holds for ordinary text in table rows, list items, headings, quotes and paragraphs, for a new block after an open one, for trailing spaces, for link destinations and for bare addresses. It also holds for these marks, thousands of times without an end: `[a`, `*[`, and after an open `**` or backtick also `[x] `, `](`, `\(` and escaped stars. `test-limits-linear.mjs` and `LimitsLinearTests.swift` have the list of inputs that are checked up to 64 KB.
 
 These cases still read or send more than the new text:
 
-- Repeated `[a` chunks are quadratic. Each new `[` makes the previous one visible again, changing text already shown.
-- **Degenerate unclosed markers without a completed span:** an unclosed `**` followed by repeated `[x] ` (no closed span) or repeated `a\* `, an unclosed backtick or `[` followed by repeated bare `*`, or an unclosed backtick followed by `$` in document mode (linear in `createAnswerMarkdownStream`). At 8 KB in pieces of 1 character, these remain quadratic (~22M to 33.6M units read, ~4x per doubling); `**` + repeated `[x] ` is also ~1.45x slower in wall-clock time at 4 KB in TypeScript (and ~1.3x slower at 16 KB in Swift) than in 0.2.0.
-- **Open link destination followed by stop markers:** `[x](https://` followed by repeated `*`, backticks, or `$` stays quadratic in TypeScript; in Swift, `*` stays linear outside heading-candidate paragraphs, while backticks, `$`, and `\` remain quadratic.
-- **Adjacent-block transitions and trailing spaces:** a long open list item directly after an unseparated paragraph (`intro\n- ` + text in TypeScript; linear in Swift), text directly after a table row before its first pipe, `#` alone on a line (`#\n` + long text in both TypeScript and Swift), and long runs of trailing spaces on open lines.
-- **Wire JSON and cell copies for one very long open row or item:** `children` ops in schema v1 still carry the whole open row or list item on each update (and wide rows with many cells copy and freeze the cell array), so wire bytes for a single growing row remain quadratic in both languages until schema v2 adds cell-level `text` ops.
+- **One very long open row or item in changes of version 1:** each `children` op has the whole open row or item again, so the bytes for one row grow with the square of its length, in both languages. [Changes of version 2](API.md#changes-of-version-2) send only the new text. In both versions a row with many cells, or an item with many runs, copies its list of cells or runs for each update.
 - **`stream(text)`, the callable of 0.1.0**, copies the whole answer. Use a document, or `append`.
 - **The first read of `nodes` or `blocks`** after an update makes a new list. If a server only sends changes, it does not need to read them.
+- **One open line of thousands of characters that can still become another block:** the opening line of a fence, a line inside a fence that has only its marks, a line of only digits, and after other text a line of only `-`, `*`, `_`, backticks or tildes. Each update reads that line again.
+- **Some marks, thousands of times in one open paragraph, item or cell.** Each update reads again from the first mark that is still open. In both languages: backticks or `](` after `**[` at the start of a line, `` `[x](y `` again and again, and marks that never close after a bold or italic link with a star in its address. Only in TypeScript: `)` after `*[a](b*`, `\(` at the start of a cell, and `*[` right after `[!NOTE]`. Only in Swift: stars after `**[` at the start of a line. 4,096 characters of the slowest one took 1.4 seconds in all, one character at a time. [Times](PERFORMANCE.md#marks-that-repeat)
+- **`reuseAnswerBlocks`** reads both answers. After one edit it compares each block at most twice. With more edits it also reads the blocks between the first and the last edit one time more.
 - **`includeRanges`** turns off the reuse of blocks after an edit.
-- **Swift, a `text` change with characters outside ASCII:** the receiver counts the units of that one string. This takes about 0.2 ms for 100 KB and 2 ms for 1 MB on a development machine.
+- **Swift, a `text` change with characters outside ASCII:** the receiver counts the units of that one string, also inside a cell or an item. This takes about 0.2 ms for 100 KB and 2 ms for 1 MB on a development machine.
 
 ## What your app must do
 
 Blocks come from a model or a person. Treat them as untrusted data.
 
-- **Links.** `href` is the text that was written, also `javascript:` and `data:`. Allow only schemes that you list, such as `https:`, `http:` and `mailto:`.
+- **Links.** `href` is the text that was written, also `javascript:` and `data:`. A document also makes links from bare `http://` and `https://` addresses in the text. Allow only schemes that you list, such as `https:`, `http:` and `mailto:`.
 - **References.** `ref`, the IDs of `context`, and the `id` of an `embed` are only names. Check for each one if this person may open it.
 - **`tools`, `options` and `insights`** describe something. Never run a tool because an answer names it.
 - **Text.** Insert it as text, never as HTML.

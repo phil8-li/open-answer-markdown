@@ -21,10 +21,13 @@ How the package works inside. To use it, read the [API](API.md).
 | `answer-document-types.ts` | `AnswerDocumentTypes.swift` | Nodes, snapshots, changes, errors |
 | `answer-change.ts` | `AnswerChange.swift` | The receiver. It imports no parser. |
 | `answer-content.ts` | `AnswerContent.swift` | The content readers. They import no parser. |
+| `write-markdown.ts` | `AnswerMarkdownWriter.swift` | Blocks to Markdown. It imports no parser. |
+| `reuse-blocks.ts` | `AnswerBlockReuse.swift` | Old blocks in the place of equal new ones. It imports no parser. |
 | `answer-markdown.ts` | | Options, blocks, v1 patches, mutable copies |
+| `answer-shape.ts`, internal | | The fields of each block, and small functions that the validator, the engine, the receiver, the readers, the writer and the reuse of blocks share. It imports no parser. |
 | `answer-chart.ts`, `schema.ts`, `types.ts` | `AnswerBlock.swift` | Block types and checks |
 
-The two engines share no code. They share the test cases in `Tests/AnswerMarkdownTests/*.json`, and each reads generated answers of the other. `src/index.ts` exports by name; nothing from the engine is public.
+The two engines share no code. They share the test cases in `Tests/AnswerMarkdownTests/*.json`, and each reads generated answers of the other. `src/index.ts` exports by name; nothing from the engine or from `answer-shape.ts` is public.
 
 ## Who owns what
 
@@ -62,6 +65,8 @@ The engine keeps the finished blocks, the place where the open part starts, and 
 
 `settledCount` of the 0.1.0 stream still reports only the boundaries that 0.1.0 had.
 
+Some text decides late. A line that starts with `$$` can become a formula when it ends, as a line that starts with `**` can become a heading: the state before the line stays beside the text until then. A bare address goes on until a character ends it, so the final text ends before it, and also before a scheme that is only half there.
+
 ## The hold rule
 
 A document parses only the text whose meaning is decided. [`scripts/hold-oracle.mjs`](../scripts/hold-oracle.mjs) says in 45 lines how much that is; the engine must agree with it. The shown length never goes back while text grows. It costs one line of delay for a table, and for the first line below a table. Without it, blocks appear, change their type and vanish.
@@ -72,9 +77,22 @@ A document parses only the text whose meaning is decided. [`scripts/hold-oracle.
 
 `finish` keeps the state from before it. A longer text after it goes on from there.
 
+## Back to Markdown
+
+The grammar removes no escape and keeps the text of each run as it was written. So the writer puts the marks back and has the source line again. It knows these exceptions:
+
+- The lines of a paragraph were joined with a space. If the joined line starts another block, such as `42.` and then `rain`, line ends go back.
+- Under such a `42.`, a line that is bold as a whole would be a heading. A line end goes back where neither part is such a line.
+- The parser trims a reference. The writer puts a space or U+2028 after it when the text needs one: after a backslash, or where a line end stood.
+- A list item of dashes would be a divider after `-`, so it gets `*`.
+- A heading can have a line break other than LF only when its whole line is bold.
+- A line end takes one CR before it, so a CR at the end of a code line is written twice.
+
+A change of the grammar can add an exception. The round trips in `test-codec-reuse.mjs` find it, if the new marks are in their lists.
+
 ## Ops
 
-The change compares each old and new node only from where the engine knows that they can differ. So its cost follows the new text, not the size of the block. The [four ops](API.md#changes) address positions, because the revision already fixes the order. JSON Patch was not used: it cannot add text to a string.
+The change compares each old and new node only from where the engine knows that they can differ. So its cost follows the new text, not the size of the block. The [four ops](API.md#changes) address positions, because the revision already fixes the order. In version 2 two of them can also name an item, a row or a cell. They are the same ops at another place, so a longer cell, a new run in a cell and a new cell need no names of their own. The engine keeps the runs of the open item or cell beside the block, and compares only those. JSON Patch was not used: it cannot add text to a string.
 
 A Swift snapshot applies ops in place. The payload of a block leaves the enum before it changes, so that its arrays have one owner; a second reference makes a copy. If a later op of a change fails, the ops before it are undone.
 

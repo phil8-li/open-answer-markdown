@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import * as api from "@phil8-li/open-answer-markdown"
 import blockSchema from "@phil8-li/open-answer-markdown/schema/v1" with { type: "json" }
 import changeSchema from "@phil8-li/open-answer-markdown/schema/change-v1" with { type: "json" }
+import changeSchemaV2 from "@phil8-li/open-answer-markdown/schema/change-v2" with { type: "json" }
 import { readAnswerNodes } from "./dist/answer-document.js"
 import { generateParityCorpus } from "./scripts/generate-corpus.mjs"
 
@@ -18,15 +19,16 @@ function follow(document, view, change) {
   return next
 }
 
-test("the package has the 7 names of 0.1.0 and 11 new ones, and both schemas", () => {
+test("the package has the 7 names of 0.1.0 and 13 new ones, and the three schemas", () => {
   assert.deepEqual(Object.keys(api).sort(), [
     "ANSWER_BLOCK_SCHEMA_VERSION", "ANSWER_CHANGE_VERSION", "AnswerDocumentError", "answerBlockIsObject", "answerListDepths",
     "answerSnapshotBlocks", "applyAnswerBlockPatches", "applyAnswerChange", "createAnswerDocument", "createAnswerMarkdownStream",
     "emptyAnswerSnapshot", "parseAnswerChart", "parseAnswerDocument", "parseAnswerMarkdown", "readAnswerContent", "readAnswerInline",
-    "readTaskItem", "validateAnswerBlocks",
+    "readTaskItem", "reuseAnswerBlocks", "validateAnswerBlocks", "writeAnswerMarkdown",
   ])
   assert.equal(blockSchema["x-schema-version"], 1)
   assert.match(changeSchema.$id, /answer-change\.v1/)
+  assert.match(changeSchemaV2.$id, /answer-change\.v2/)
 })
 
 test("a receiver that gets only the changes has the snapshot of the sender after every call", () => {
@@ -35,8 +37,9 @@ test("a receiver that gets only the changes has the snapshot of the sender after
     ...generateParityCorpus({ each: 150 }).map((item) => item.markdown),
   ]
   assert.ok(texts.length > 700 && texts.every((text) => typeof text === "string"))
-  for (const [index, text] of texts.entries()) {
-    const document = createAnswerDocument()
+  const runs = [undefined, { changeVersion: 2 }].flatMap((options) => texts.map((text, index) => ({ options, text, index })))
+  for (const { options, text, index } of runs) {
+    const document = createAnswerDocument(options)
     const size = 1 + (index % 9)
     let view = emptyAnswerSnapshot
     for (let at = 0; at < text.length; at += size) view = follow(document, view, document.append(text.slice(at, at + size)))
@@ -54,6 +57,16 @@ test("a receiver that gets only the changes has the snapshot of the sender after
     view = follow(document, view, document.sync(edited))
     view = follow(document, view, document.sync(edited + "\n\n- end"))
     follow(document, view, document.finish())
+  }
+})
+
+test("a change of version 2 sends a whole item when its mark changed", () => {
+  for (const [before, after] of [["- a\n- b", "  - a\n- b"], ["1. a\n2. b", "7. a\n2. b"], ["- a\n- b", "- a!\n  - b!"]]) {
+    const document = createAnswerDocument({ changeVersion: 2 })
+    const view = follow(document, emptyAnswerSnapshot, document.append(before))
+    const change = document.sync(after)
+    follow(document, view, change)
+    assert.ok(change.ops.some((op) => op.op === "children" && op.marks), JSON.stringify(change))
   }
 })
 

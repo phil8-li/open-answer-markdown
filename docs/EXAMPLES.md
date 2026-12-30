@@ -3,10 +3,11 @@
 Each JavaScript sample is a whole program, and `test-docs.mjs` runs it with every `npm test`. Samples with a note need a browser, React or Swift. For the shortest start, see the [README](../README.md#quick-start). [`example-document.mjs`](../example-document.mjs) in the repository shows the size of each message.
 
 - [A server that parses, and clients that only draw](#a-server-that-parses-and-clients-that-only-draw)
+- [A long row in small changes](#a-long-row-in-small-changes)
 - [Draw in the DOM](#draw-in-the-dom) · [React](#react) · [SwiftUI](#swiftui)
 - [References and your own fences](#references-and-your-own-fences)
 - [Citations, formulas, tasks and callouts](#citations-formulas-tasks-and-callouts)
-- [An edited answer](#an-edited-answer) · [Store and open an answer](#store-and-open-an-answer)
+- [An edited answer](#an-edited-answer) · [Edit one block of an answer](#edit-one-block-of-an-answer) · [Store and open an answer](#store-and-open-an-answer)
 
 ## A server that parses, and clients that only draw
 
@@ -82,6 +83,56 @@ If `applyAnswerChange` throws, close the connection and call `follow` again. [Wh
 
 A revision counts the updates of one document object. After a restart of the server the count starts again, so a client must take the new snapshot before it applies a change. A client that kept its old revision would take the new changes for old ones and ignore them.
 
+## A long row in small changes
+
+A change of version 1 has the whole table row or list item that grows. With `changeVersion: 2` (Swift: `changeVersion: .v2`), a growing open table cell or list item sends only its new text. This program sends one long cell, one character at a time, and counts what goes over the wire:
+
+```js
+import { applyAnswerChange, createAnswerDocument, emptyAnswerSnapshot } from "@phil8-li/open-answer-markdown"
+
+function send(text, options) {
+  const answer = createAnswerDocument(options)
+  let view = emptyAnswerSnapshot
+  let sent = 0
+  const publish = (change) => {
+    const message = JSON.stringify(change)
+    sent += message.length
+    view = applyAnswerChange(view, JSON.parse(message)) // the client reads both versions
+  }
+  for (const character of text) publish(answer.append(character))
+  publish(answer.finish())
+  return { sent, view: JSON.stringify(view) }
+}
+
+const text = "| Day | Notes |\n| --- | --- |\n| Mon | " + "Light rain. ".repeat(500) + "|"
+const [one, two] = [send(text), send(text, { changeVersion: 2 })]
+console.log(`${text.length} characters: ${one.sent} in version 1, ${two.sent} in version 2`)
+console.log("same view:", one.view === two.view)
+```
+
+```text
+6039 characters: 15597108 in version 1, 562180 in version 2
+same view: true
+```
+
+If you collect text for a while only to keep a long row small on the wire, delete that code:
+
+```diff
+-let waiting = ""
+-const timer = setInterval(() => {
+-  if (waiting) publish(answer.append(waiting))
+-  waiting = ""
+-}, 100)
+-const receive = (delta) => { waiting += delta }
+-const end = () => { clearInterval(timer); publish(answer.append(waiting)); publish(answer.finish()) }
++const receive = (delta) => publish(answer.append(delta))
++const end = () => publish(answer.finish())
+```
+
+You can also delete code that cuts a long row or item into parts, or that compares two rows to find the new text. Keep a timer that has another reason, for example to draw at most once for each frame, or because each message of your transport is expensive.
+
+All receivers must [read version 2 first](MIGRATION.md#send-changes-of-version-2).
+
 ## Draw in the DOM
 
 This sample needs a browser. Each block keeps its element while it grows, and with it the scroll position. Text that did not change keeps its selection. An element is replaced only when a block needs another tag, for example a paragraph that becomes a table.
@@ -154,7 +205,7 @@ This sample was tested with React 19. The store holds the view of one answer. `m
 import { memo, useSyncExternalStore } from "react"
 import {
   applyAnswerChange, emptyAnswerSnapshot,
-  type AnswerChange, type AnswerNode, type AnswerRun, type AnswerSnapshot,
+  type AnswerChange, type AnswerChangeV2, type AnswerNode, type AnswerRun, type AnswerSnapshot,
 } from "@phil8-li/open-answer-markdown"
 
 export function createAnswerStore() {
@@ -171,7 +222,7 @@ export function createAnswerStore() {
     },
     get: () => view,
     reset: set, // a snapshot from the server
-    apply: (change: AnswerChange) => set(applyAnswerChange(view, change)),
+    apply: (change: AnswerChange | AnswerChangeV2) => set(applyAnswerChange(view, change)),
   }
 }
 
@@ -337,6 +388,49 @@ console.log(after.map((node, i) => `${node.key} ${node.block === before[i].block
 ```
 
 After `finish`, `sync` opens the document again. Call `finish` once more when the new text is complete.
+
+## Edit one block of an answer
+
+A person edits one block, and the store keeps Markdown text. `writeAnswerMarkdown` serializes blocks or nodes back to Markdown (lengthening fences around inner backticks and escaping pipes in table cells). After the next load, `reuseAnswerBlocks` puts the old objects back for every unchanged block, so `===` or `React.memo` skips them.
+
+```js
+import { answerSnapshotBlocks, parseAnswerDocument, reuseAnswerBlocks, writeAnswerMarkdown } from "@phil8-li/open-answer-markdown"
+
+const shown = parseAnswerDocument("# Trip\n\nTake a coat.\n\n| Day | Rain |\n| --- | --- |\n| Mon | 4 mm |")
+
+// Edit: change one block, and write all blocks as Markdown for the store.
+const nodes = [...shown.nodes]
+nodes[1] = { ...nodes[1], block: { type: "p", runs: [{ text: "Take " }, { text: "boots", bold: true }, { text: "." }] } }
+const text = writeAnswerMarkdown(nodes)
+console.log(text)
+
+// Load: the parser makes new objects. The old ones come back where nothing changed.
+const parsed = parseAnswerDocument(text)
+const next = reuseAnswerBlocks(shown, parsed)
+console.log(next.nodes.map((node, i) => `${node.key} ${node === shown.nodes[i] ? "same" : "new"}`).join(", "))
+
+// Plain blocks work the same way (strict === identity for unchanged blocks).
+const oldBlocks = answerSnapshotBlocks(shown)
+const reused = reuseAnswerBlocks(oldBlocks, answerSnapshotBlocks(parsed))
+console.log("reused blocks:", reused.filter((block, i) => block === oldBlocks[i]).length, "of", reused.length)
+```
+
+```text
+# Trip
+
+Take **boots**.
+
+| Day | Rain |
+| --- | --- |
+| Mon | 4 mm |
+0 same, 8 new, 22 same
+reused blocks: 2 of 3
+```
+
+What custom code each function lets you delete (both have the same names in Swift):
+
+- **`writeAnswerMarkdown`:** delete your hand-rolled block-to-Markdown serializer, backtick fence-length calculation, table pipe escaping, and list-marker formatting.
+- **`reuseAnswerBlocks`:** delete your custom block-diff or reconciler, per-block `JSON.stringify` equality checks, content-keyed render caches, and old-to-new node key maps.
 
 ## Store and open an answer
 

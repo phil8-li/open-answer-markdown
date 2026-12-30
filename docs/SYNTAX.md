@@ -1,6 +1,6 @@
 # Syntax
 
-The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default output of `parseAnswerMarkdown` in both languages. Documents use [extended link and table rules](#links-and-tables-in-documents). Unknown syntax stays as readable text.
+The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default output of `parseAnswerMarkdown` in both languages. Documents use [extended link and table rules](#links-and-tables-in-documents) and [more syntax](#more-syntax-in-documents). Unknown syntax stays as readable text.
 
 ## Blocks
 
@@ -17,7 +17,7 @@ The [shared cases](../Tests/AnswerMarkdownTests/cases.json) show the default out
 
 A list has one level. An item is one line: a second, indented line is a paragraph of its own. A list inside a list gives items with a larger `indent` in `marks`; [`answerListDepths`](API.md#content-readers) turns them into levels.
 
-**Not read:** raw HTML, images (`![a](b)` gives `!` and a link), reference links, automatic links, `~~~` fences, code by indentation, headings with an underline, hard line breaks, `_a_`, `__a__` and `~~a~~`. They stay as text.
+**Not read:** raw HTML, images (`![a](b)` gives `!` and a link), reference links, addresses without `http://` or `https://`, code by indentation, headings with an underline, hard line breaks, `_a_`, `__a__` and `~~a~~`. They stay as text.
 
 ## Text inside a block
 
@@ -27,7 +27,7 @@ A list has one level. An item is one line: a second, indented line is a paragrap
 | `[a](https://example.com)` | `link: true` and `href` |
 | `[a](ref:doc-1)` | `ref: "doc-1"`, an ID for your app |
 
-The first complete span wins, from left to right. Documents also allow [emphasis around a link](#links-and-tables-in-documents).
+The first complete span wins, from left to right. Documents also read [emphasis around a link](#links-and-tables-in-documents), `***bold italic***` and bare `http://`/`https://` [addresses](#more-syntax-in-documents).
 
 An odd number of backslashes before a star, a backtick, a bracket or the closing parenthesis of a destination makes it plain text. The backslashes stay in the text, and nothing changes the Unicode form. The default block parser splits cells at every pipe, including after a backslash and inside backticks.
 
@@ -51,9 +51,24 @@ Documents always use the following rules. To use them with `parseAnswerMarkdown`
 | 1 |
 ```
 
+## More syntax in documents
+
+These rules are on where the [link and table rules](#links-and-tables-in-documents) are: always in documents, and with `extendedMarkdown: true` in `parseAnswerMarkdown` and the TypeScript stream. The [shared examples](../Tests/AnswerMarkdownTests/syntax-extended-cases.json) also have text that each rule must leave alone.
+
+- **Bold and italic.** `***a***` gives one run with `bold` and `italic`. A link that fills it is one link run with both. The opening mark is exactly three stars, and the text starts right after it. If the next star starts only one or two stars, the first star is text: `***a** b` gives `*` and bold `a`. While text arrives, `***a`, `***a*` and `***a**` show `a` in both styles.
+- **A formula on one line,** only in documents. A line that is only `$$x$$` is the same block as the lines `$$`, `x` and `$$`: `code` with `lang: "math"`. It ends an open paragraph. Inside a sentence, an item, a quote, a cell or a heading, `$$x$$` stays a part of the text. If the line has a pipe and a separator line follows, it is the header of a table.
+- **Fences of tildes.** `~~~` works as three backticks do, for [code and for the data tags](#fences): three or more tildes, closed by a line that has only tildes, at least as many. One kind of fence does not close with the other. If the opening line has one more tilde after the first ones, as in `~~~a~~~`, it is text. A backtick is allowed there. `~~a~~` stays text.
+- **Empty items.** A complete line that is only `-`, `*` or `•` is an item with the text `""`. A number alone, `2.` or `2)`, is one when an ordered list is open directly before it, or when the number is 0 or 1. Else it stays text, because `42.` can be an answer. Under an open paragraph such a line belongs to the paragraph.
+- **Bare addresses.** `https://` or `http://`, in any case, and a letter or a digit after it start a link: one run with `link: true`, where `text` and `href` are the address as it was written.
+  - It goes on over ASCII characters. White space, `` < > " ` | \ ^ { } * [ ] `` and each character that is not ASCII end it. Then `.`, `,`, `;`, `:`, `!` and `?` at the end are not a part of it, and neither is a `)` without its `(`. So `(https://example.com/a_(b)).` links `https://example.com/a_(b)`.
+  - A letter, a digit or `_` right before it, or `](`, makes it text.
+  - Code, formulas, links and styles that are complete come first. An address that fills a bold or italic text has that style too.
+  - While text arrives, an address at the end is text, because it can go on. It is also text after an open mark that already gives the end a style, such as `` `curl https://example.com -o ``. So no half address is ever a link.
+  - Nothing checks the address. [Your app decides](LIMITS.md#what-your-app-must-do) which links it opens.
+
 ## Fences
 
-A fence opens with three or more backticks and closes on a line that has only backticks, at least as many as the opening line. So a fence of four backticks can hold a sample with three. If the opening line has one more backtick after the first ones, as in `` ```npm install``` ``, it is text. An open fence runs to the end of the text.
+A fence opens with three or more backticks and closes on a line that has only backticks, at least as many as the opening line. So a fence of four backticks can hold a sample with three. If the opening line has one more backtick after the first ones, as in `` ```npm install``` ``, it is text. An open fence runs to the end of the text. Documents also read [fences of tildes](#more-syntax-in-documents).
 
 The first word after the backticks is the language, or one of these tags. The case of the tag does not matter.
 
@@ -111,8 +126,8 @@ This is not the shape of the block: an object with `items` around the array has 
 
 `createAnswerDocument` and Swift `AnswerDocument` read the same syntax, with these differences from `parseAnswerMarkdown`:
 
-- **Formulas.** `\(a\)`, `\[a\]` and `$$a$$` inside a text are one plain run with their marks, so a star in a formula is not italics. A line that is only `$$` or `\[` opens a block that ends at `$$` or `\]`: `code` with `lang: "math"`. One `$` is a dollar.
-- **Held text.** Before `finish`, the end of the text waits while its meaning is open: a list mark without text, a line with only `#` or backticks, an opening line of a fence, a line that starts with `|` until the next line says if it is a table, the line below a table until it has a `|` or ends, half of a callout or task mark, and an ID in a `context` fence until its line is complete. A line over 1,024 UTF-16 units does not wait, except an ID.
+- **Formulas.** `\(a\)`, `\[a\]` and `$$a$$` inside a text are one plain run with their marks, so a star in a formula is not italics. A line that is only `$$` or `\[` opens a block that ends at `$$` or `\]`: `code` with `lang: "math"`. So does a line that is only [`$$a$$`](#more-syntax-in-documents). One `$` is a dollar.
+- **Held text.** Before `finish`, the end of the text waits while its meaning is open: a list mark without text, a line with only `#`, backticks or tildes, an opening line of a fence, a line that starts with `|` until the next line says if it is a table, the line below a table until it has a `|` or ends, a line that starts with `$$` until text follows its second `$$` or it ends, half of a callout or task mark, and an ID in a `context` fence until its line is complete. A line over 1,024 UTF-16 units does not wait, except an ID.
 - **A bold line** becomes a heading only when the line is complete.
 - **A fence with no valid line** is code, as above.
 - **Half of a surrogate pair** becomes U+FFFD when it cannot get its other half.
@@ -125,7 +140,7 @@ This is not the shape of the block: an object with `items` around the array has 
 | --- | --- | --- | --- |
 | Citation | `[` one to three digits `]`, so `[0]` to `[999]`, also `[01]`; or `[^id]` with 1 to 64 of `A-Z a-z 0-9 _ -` | `readAnswerInline` | The same text |
 | Formula in a text | `\(a\)`, `\[a\]`, `$$a$$` | `readAnswerInline` | The text with its marks |
-| Formula block | Lines `$$` and `$$`, or `\[` and `\]`, or a fence `math` | `readAnswerContent` | `code` |
+| Formula block | Lines `$$` and `$$`, or `\[` and `\]`, or a line that is only `$$a$$`, or a fence `math` | `readAnswerContent` | `code` |
 | Callout | A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` | `readAnswerContent` | `quote` |
 | Footnotes | A paragraph that starts with `[^id]:` | `readAnswerContent` | `p` |
 | Diff | A fence `diff` | `readAnswerContent` | `code` |

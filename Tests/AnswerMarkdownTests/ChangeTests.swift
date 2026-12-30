@@ -225,7 +225,7 @@ final class ChangeTests: XCTestCase {
     XCTAssertThrowsError(try AnswerSnapshot(json: Data(missingV.utf8))) { err in
       XCTAssertEqual((err as? AnswerDocumentError)?.code, .version)
     }
-    let badV = #"{"v":2,"from":0,"to":1,"ops":[]}"#
+    let badV = #"{"v":3,"from":0,"to":1,"ops":[]}"#
     XCTAssertThrowsError(try AnswerChange(json: Data(badV.utf8))) { err in
       XCTAssertEqual((err as? AnswerDocumentError)?.code, .version)
     }
