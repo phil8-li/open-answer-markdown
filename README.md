@@ -24,13 +24,13 @@ If you need ready-made HTML or a full CommonMark tree, choose a renderer or a pa
 The package is not on the npm registry. Install one commit from GitHub. You need Node.js 22 or newer, or a browser with ES modules.
 
 ```sh
-npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/dd3f601510cb09aaa60d3b7e1b1a3b5575881a6a
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/1a5c706ad5004acb8ba2e9e62cab81423d116f65
 ```
 
 For Swift 6, iOS 16 or macOS 13, add the package and the product `AnswerMarkdown`:
 
 ```swift
-.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "dd3f601510cb09aaa60d3b7e1b1a3b5575881a6a")
+.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "1a5c706ad5004acb8ba2e9e62cab81423d116f65")
 ```
 
 ## Quick start

@@ -116,13 +116,13 @@ For Swift 6 run `swift test` in the checkout instead of the npm commands. See th
 For TypeScript you need Node.js 22 or newer, or a browser with ES modules. The package is not on the npm registry. Install one commit from GitHub (`v0.2.0`):
 
 ```sh
-npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/dd3f601510cb09aaa60d3b7e1b1a3b5575881a6a
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/1a5c706ad5004acb8ba2e9e62cab81423d116f65
 ```
 
 For Swift 6, iOS 16 or macOS 13, add the same commit to `Package.swift`, and the product `AnswerMarkdown` to your target:
 
 ```swift
-.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "dd3f601510cb09aaa60d3b7e1b1a3b5575881a6a")
+.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "1a5c706ad5004acb8ba2e9e62cab81423d116f65")
 ```
 
 ## 2. Follow an answer
