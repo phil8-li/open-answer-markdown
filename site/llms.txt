@@ -17,13 +17,13 @@ v0.2.0 · 139 shared fixtures, 732 Node tests, 1000 generated cases and 0 runtim
 Pinned GitHub tarball (`v0.2.0`, not on the npm registry):
 
 ```sh
-npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/666eae76ecb3a16266d2d9ea317bb3e80054547c
+npm install https://codeload.github.com/phil8-li/open-answer-markdown/tar.gz/dd3f601510cb09aaa60d3b7e1b1a3b5575881a6a
 ```
 
 SwiftPM (`Package.swift`, product `AnswerMarkdown`):
 
 ```swift
-.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "666eae76ecb3a16266d2d9ea317bb3e80054547c")
+.package(url: "https://github.com/phil8-li/open-answer-markdown.git", revision: "dd3f601510cb09aaa60d3b7e1b1a3b5575881a6a")
 ```
 
 ## Source checkout
