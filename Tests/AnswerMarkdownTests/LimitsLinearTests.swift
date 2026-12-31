@@ -209,6 +209,24 @@ final class LimitsLinearOracleTests: XCTestCase {
       closer: "a](https://example.com)* end",
       hasFormula: false
     ),
+    AdversarialCase(
+      id: "26-unicode-address",
+      make: { "https://example.org/" + repeatToLength("资料", $0) },
+      closer: "。下一句",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "27-open-authority",
+      make: { "https://example.org*" + repeatToLength("team", $0) },
+      closer: "@host.example/path",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "28-interrupted-authority",
+      make: { "https://example.org" + repeatToLength("*a", $0) },
+      closer: "@host.example/path",
+      hasFormula: false
+    ),
   ]
 
   // MARK: - Standalone UTF-16 exact AST comparators
@@ -402,6 +420,31 @@ final class LimitsLinearOracleTests: XCTestCase {
     try verifyAdversarialLinear(Self.adversarialCases[18])
   }
 
+  func testPendingAddressWork() throws {
+    for suffix in [")a", "]", "。", ")", "*", "”", "http://a/", "[]"] {
+      var previous = 0
+      for n in [1024, 2048, 4096] {
+        var doc = AnswerDocument()
+        let start = suffix == ")a" ? "https://a.example$$x$$" : "https://a.example"
+        let source: String
+        switch suffix {
+        case "http://a/": source = Self.repeatToLength(suffix, n) + "*"
+        case "[]": source = "See [" + start + Self.repeatToLength("]", n)
+        default: source = start + Self.repeatToLength(suffix, n)
+        }
+        for ch in source { _ = try doc.append(String(ch)) }
+        var whole = AnswerDocument()
+        _ = try whole.append(source)
+        assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "pending address")
+        _ = doc.finish()
+        let expected = try parseAnswerDocument(source)
+        assertNodesUTF16Equal(doc.snapshot.nodes, expected.nodes, "finished address")
+        if previous > 0 { XCTAssertLessThanOrEqual(Double(doc.work.read), Self.maxDoubling * Double(previous)) }
+        previous = doc.work.read
+      }
+    }
+  }
+
   func test14LongBareAddress() throws {
     try verifyAdversarialLinear(Self.adversarialCases[19])
   }
@@ -426,7 +469,7 @@ final class LimitsLinearOracleTests: XCTestCase {
     try verifyAdversarialLinear(Self.adversarialCases[24])
   }
 
-  func test20To25LabelEndsFormulaStartsAndLinksAfterAnOpenMark() throws {
+  func test20To28OpenMarksAndAddresses() throws {
     for entry in Self.adversarialCases[25...] { try verifyAdversarialLinear(entry) }
   }
 

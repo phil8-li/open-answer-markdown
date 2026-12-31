@@ -185,32 +185,5 @@ export function formulaCloser(text: string, at: number): string | undefined {
 export const isFormulaLine = (line: string) =>
   line.startsWith("$$") && nextDelimiter(line, "$$", 2) === line.length - 2 && !!line.slice(2, -2).trim()
 
-/** Units that a bare address can have after its host starts. */
-export const isAddressUnit = (text: string) => /^[!#-)+-;=?-Z_a-z~]+$/.test(text)
-const ADDRESS = /https?:\/\/[a-z\d][!#-)+-;=?-Z_a-z~]*/iy
-
-/**
- * The bare address at `at`: `stop` is where its characters end, and `end` is before the marks that close a sentence or a bracket.
- * A complete formula ends it. Without `final`, `isOpen` says that later text can change it.
- */
-export function addressAt(text: string, at: number, final: boolean, formulas: boolean): { end: number; stop: number; isOpen: boolean } | undefined {
-  ADDRESS.lastIndex = at
-  const found = /(?:\w|\]\()$/.test(text.slice(Math.max(0, at - 2), at)) ? undefined : ADDRESS.exec(text)?.[0]
-  if (!found) return
-  let stop = at + found.length
-  let isOpen = !final && stop === text.length
-  for (let i = formulas ? found.indexOf("$$") : -1; i >= 0; i = found.indexOf("$$", i + 1)) {
-    const close = nextDelimiter(text, "$$", at + i + 2)
-    if (close === at + i + 2 || (final && close < 0)) continue
-    stop = at + i
-    isOpen = close < 0
-    break
-  }
-  let end = stop
-  let extra = text.slice(at, end).replace(/[^)]/g, "").length - text.slice(at, end).replace(/[^(]/g, "").length
-  while (/[.,;:!?]/.test(text[end - 1]) || (text[end - 1] === ")" && extra-- > 0)) end--
-  return { end, stop, isOpen }
-}
-
 /** A line without the CR of its CRLF. */
 export const withoutCR = (line: string) => (line.endsWith("\r") ? line.slice(0, -1) : line)

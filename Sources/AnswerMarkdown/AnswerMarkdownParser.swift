@@ -164,13 +164,29 @@ extension UnsafeBufferPointer where Element == UInt16 {
   }
 }
 
-/// A unit that a bare address can have after its host starts.
-func isAddressUnit(_ unit: UInt16) -> Bool {
-  switch unit {
-  case 33, 35...41, 43...59, 61, 63...90, 95, 97...122, 126: return true
+private func addressBreak(_ u: UInt16) -> Bool {
+  switch u {
+  case 0xFEFF: return false
+  case 0xFF08, 0xFF09, 0x300C, 0x300D, 0xFF0C, 0x3002, 0xFF1B, 0xFF1A, 0xFF01, 0xFF1F, 0x3001: return true
+  default: return u < 32 || (127...159).contains(u) || isJSTrimWhitespace(u)
+  }
+}
+
+private func trailingMark(_ u: UInt16) -> Bool {
+  switch u {
+  case 33, 34, 39, 44, 46, 58, 59, 62, 63, 93, 125, 0x2019, 0x201D: return true
   default: return false
   }
 }
+
+private func addressMark(_ u: UInt16) -> Bool {
+  switch u {
+  case 42, 60, 91, 92, 94, 96, 123, 124, 0xAD, 0x200B...0x200F, 0x202A...0x202E, 0x2060...0x2069, 0xFEFF: return true
+  default: return false
+  }
+}
+
+private func isAddressUnit(_ u: UInt16) -> Bool { !addressBreak(u) && !addressMark(u) }
 
 /// A unit that can start or end a span, or that can change what an earlier one means.
 private func isInlineUnit(_ unit: UInt16) -> Bool {
@@ -241,6 +257,7 @@ struct InlineReader {
   /// The default scan for complete links read this many units at the start of the text together with the text before it.
   /// -1: none, but for it a star stands before the text.
   var skip = 0
+  var inside = false
 
   enum Kind { case code, link, style, math, address }
 
@@ -256,6 +273,8 @@ struct InlineReader {
     var close = -1
     /// The link after the first stars is still open, so the style can still end after it.
     var isLoose = false
+    var styledAddress = false
+    var pendingAddress = false
   }
 
   /// What follows the text of a scan. One or two stars at the end of `***text` can be the start of the closer, and a bare address
@@ -356,7 +375,17 @@ struct InlineReader {
     var last = triples ? lo + skip : lo
     var quiet = 0
     var address = false
+    var active = inside
     func emit(_ found: Span) {
+      var found = found
+      // Remove only the closing stars of this span.
+      if extended, found.kind == .style, found.bracket < 0, !active,
+        let link = units.address(found.start + found.width, hi, isComplete: ending == .complete, math: false, close: found.close, width: found.width) {
+        found.styledAddress = !link.isOpen && link.end == found.close
+        found.pendingAddress = link.isOpen
+        address = link.isOpen
+      }
+      if extended && found.kind != .address { active = visibleAddress(active, found) }
       last = found.end
       quiet = 0
       span(found)
@@ -384,7 +413,8 @@ struct InlineReader {
       let start = i
       let unit = units[i]
       i += 1
-      let isH = extended && unit | 32 == 104
+      if active && addressBreak(unit) { active = false }
+      let isH = extended && !active && unit | 32 == 104 && units.scheme(start, from: lo, hi)
       guard unit == 42 || unit == 91 || unit == 96 || isH || (math && (unit == 36 || unit == 92)) else { continue }
       if unit != 92 && !isH && units.isEscaped(start, from: lo) { continue }
       while next < keep.count && keep[next] <= start { next += 1 }
@@ -393,7 +423,8 @@ struct InlineReader {
       var stars = 0
       switch unit {
       case 72, 104:
-        guard quiet == 0, let found = units.address(start, from: lo, hi, isComplete: ending == .complete || ending == .backslash, math: math)
+        active = true
+        guard quiet == 0, let found = units.address(start, hi, isComplete: ending == .complete, math: math)
         else { continue }
         address = found.stop == hi
         if !found.isOpen {
@@ -500,10 +531,11 @@ struct InlineReader {
         }
         failure = close == hi ? .openMath : .dead
       default:
-        // The scan consumes a backslash with the unit after it, so this one is never escaped.
+        // Consume paired backslashes together. Leave boundaries for the scanner.
         guard i < hi else { continue }
-        if units[i] | 32 != 104 { i += 1 }
+        if units[i] == 92 { i += 1; continue }
         guard units[start + 1] == 40 || units[start + 1] == 91 else { continue }
+        i += 1
         let isInline = units[start + 1] == 40
         let close = (isInline ? noParen : noBracket) ? hi : findBackslash(isInline ? 41 : 93, i, hi)
         if isInline { noParen = close == hi } else { noBracket = close == hi }
@@ -566,7 +598,7 @@ struct InlineReader {
     case closed
     /// Ordinary text only makes the last run longer. `quiet`: also a bare address does.
     case text(quiet: Bool)
-    /// The last run ends in a bare address, which goes on until another unit ends it. `isLink`: a parenthesis can end a link before it.
+    /// The address stays plain until a boundary. Only a pending explicit link needs a bracket or parenthesis check.
     case address(isLink: Bool)
     /// The last run is an open formula. Only its closer, or one of a mark before it, does more than make it longer.
     case formula(closer: UInt16, watch: Openers)
@@ -710,14 +742,21 @@ struct InlineReader {
     return run
   }
 
+  /// Only the label contributes to the visible run of an explicit link.
+  private func visibleAddress(_ active: Bool, _ span: Span) -> Bool {
+    let width = span.kind == .code || span.kind == .link ? 1 : span.width
+    let start = span.start + width + (span.kind == .style && span.bracket >= 0 ? 1 : 0)
+    let end = span.bracket >= 0 ? span.bracket : (span.kind == .style ? span.close : span.end - width)
+    return units.inAddress(active, start, end)
+  }
+
   private func run(_ span: Span) -> AnswerRun {
     switch span.kind {
     case .code: return AnswerRun(text: units.string(span.start + 1, span.end - 1), code: true)
     case .style:
       let lo = span.start + span.width
       if span.bracket >= 0 { return styled(run(Span(start: lo, end: span.close, kind: .link, bracket: span.bracket)), span.width) }
-      let isAddress = extended && units.address(lo, from: lo, span.close, isComplete: true, math: math)?.end == span.close
-      return styled(isAddress ? run(Span(start: lo, end: span.close, kind: .address)) : AnswerRun(text: units.string(lo, span.close)), span.width)
+      return styled(span.styledAddress ? run(Span(start: lo, end: span.close, kind: .address)) : AnswerRun(text: units.string(lo, span.close)), span.width)
     case .math: return AnswerRun(text: units.string(span.start, span.end))
     case .address:
       let text = units.string(span.start, span.end)
@@ -770,7 +809,7 @@ struct InlineReader {
     guard let opener = healOpener(last, hi) else {
       if out.recordStarts { out.starts.append(last) }
       out.runs.append(AnswerRun(text: pendingLabel(last, hi)))
-      return !labelStaysOpen(last, hi) ? .closed : isEnd && state.address ? .address(isLink: hasLinkPair(lo, hi)) : .text(quiet: state.quiet > 0)
+      return !labelStaysOpen(last, hi) ? .closed : isEnd && state.address ? .address(isLink: pendingLink(lo, hi) != nil) : .text(quiet: state.quiet > 0)
     }
     if opener.at > last {
       if out.recordStarts { out.starts.append(last) }
@@ -787,7 +826,7 @@ struct InlineReader {
     while opener.width > 1 && stop > start && units[stop - 1] == 42 && !units.isEscaped(stop - 1, from: last) { stop -= 1 }
     if units.trimmed(start, stop).isEmpty { return .closed }
     out.runs.append(styled(AnswerRun(text: pendingLabel(start, stop)), opener.width))
-    return !labelStaysOpen(start, stop) ? .closed : isEnd && state.address ? .address(isLink: hasLinkPair(lo, hi)) : .text(quiet: state.quiet > 0)
+    return !labelStaysOpen(start, stop) ? .closed : isEnd && state.address ? .address(isLink: pendingLink(lo, hi) != nil) : .text(quiet: state.quiet > 0)
   }
 
   /// The first mark that later text can close, with its number of stars, or 0 for code.
@@ -919,6 +958,7 @@ struct InlineReader {
     var passed: Openers = []
     /// `InlineReader.skip` for the text from `end` on.
     var skip = 0
+    var inside = false
   }
 
   /// The full parse is the judge of this rule: a prefix is decided only when no opener in it is open,
@@ -927,10 +967,11 @@ struct InlineReader {
   ///
   /// With `passesOpeners`, an opener without a closer does not end it. Then the answer holds until one of `passed` closes.
   func decided(_ lo: Int, _ end: Int, afterText: Bool, passesOpeners: Bool = false, limit: Int = .max) -> Decided {
-    var found = Decided(last: lo, end: lo)
+    var found = Decided(last: lo, end: lo, inside: inside)
     if !hasMarker(lo, end) {
       found.end = max(lo, units.beforeAddress(lo, end) - 2)
       if found.end > lo && isLowSurrogate(units[found.end]) { found.end -= 1 }
+      found.inside = units.inAddress(inside, lo, found.end)
       found.skip = skip(after: found.end, from: lo, nil)
       return found
     }
@@ -960,13 +1001,15 @@ struct InlineReader {
     }, span: { span in
       if stopped { return }
       // The last star of `**bold*` ends a span now, and with one more star it does not.
-      if span.end > bracket || (passesOpeners ? span.end == hi : span.isLoose) {
+      if span.pendingAddress || span.end > bracket || (passesOpeners ? span.end == hi : span.isLoose) {
         blocker = min(blocker, span.start)
         stopped = true
         return
       }
       let text = span.start > found.last || (found.runs == 0 && afterText)
       found.runs += text ? 2 : 1
+      found.inside = units.inAddress(found.inside, found.last, span.start)
+      found.inside = visibleAddress(found.inside, span)
       found.last = span.end
       found.passed.formUnion(passed)
       if span.isLoose { found.passed.insert(.bracket) }
@@ -975,6 +1018,9 @@ struct InlineReader {
     })
     if blocker != found.last {
       found.end = max(found.last, blocker - 2)
+      // Taking an extra slash from an adjacent scheme would hide it from the checkpoint.
+      let scheme = units.beforeAddress(found.last, found.end + 1)
+      if scheme <= found.end { found.end = units.schemeContext(scheme, from: found.last) }
       // Two backslashes are final. A third one can escape the unit after it, so it stays.
       var slashes = found.end
       while slashes > found.last && units[slashes - 1] == 92 { slashes -= 1 }
@@ -999,6 +1045,7 @@ struct InlineReader {
     }
     // An open star or backtick of the default scan also decides which links after it stay.
     if passesOpeners, let other { for at in other.open where at < found.end || units[at] != 91 { found.passed.insert(Openers(units[at])) } }
+    found.inside = units.inAddress(found.inside, found.last, found.end)
     found.skip = skip(after: found.end, from: lo, other)
     return found
   }
@@ -1193,7 +1240,7 @@ private func sameRunStyle(_ a: AnswerRun, _ b: AnswerRun) -> Bool {
     && sameText(a.ref, b.ref)
 }
 
-private func sameRunList(_ a: [AnswerRun], _ b: [AnswerRun]) -> Bool {
+func sameRunList(_ a: [AnswerRun], _ b: [AnswerRun]) -> Bool {
   a.elementsEqual(b) { sameText($0.text, $1.text) && sameRunStyle($0, $1) }
 }
 
@@ -1231,6 +1278,7 @@ struct OpenText: Sendable {
     var openers: InlineReader.Openers = []
     /// `InlineReader.skip` for the text from `at` on.
     var skip = 0
+    var inside = false
     var hasRuns: Bool { runs > 0 || text.units > 0 }
 
     mutating func move(by decided: InlineReader.Decided, in units: AnswerUnits) {
@@ -1238,6 +1286,7 @@ struct OpenText: Sendable {
       runs += decided.runs
       text.add(units, decided.last..<decided.end)
       openers.formUnion(decided.passed)
+      inside = decided.inside
       skip = decided.skip
       at = decided.end
     }
@@ -1492,7 +1541,7 @@ struct OpenText: Sendable {
     let end = tail.withUnsafeBufferPointer { units -> Int in
       let hi = units.trimmedEnd(0, units.count)
       work.read += hi
-      let decided = InlineReader(units: units, math: true, skip: next.skip).decided(0, hi, afterText: next.text.units > 0)
+      let decided = InlineReader(units: units, math: true, skip: next.skip, inside: next.inside).decided(0, hi, afterText: next.text.units > 0)
       next.move(by: decided, in: units)
       return decided.end
     }
@@ -1523,7 +1572,7 @@ struct OpenText: Sendable {
       let hi = units.trimmedEnd(0, units.count)
       if hi <= from { return }
       work.read += hi - from
-      let decided = InlineReader(units: units, math: true, skip: next.skip).decided(from, hi, afterText: next.text.units > 0, passesOpeners: true)
+      let decided = InlineReader(units: units, math: true, skip: next.skip, inside: next.inside).decided(from, hi, afterText: next.text.units > 0, passesOpeners: true)
       next.move(by: decided, in: units)
     }
     if next.at > from { ahead = next }
@@ -1533,7 +1582,7 @@ struct OpenText: Sendable {
     tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
       guard hi > Self.short, base.skip == 0 else { return nil }
-      let reader = InlineReader(units: units, math: true)
+      let reader = InlineReader(units: units, math: true, inside: base.inside)
       work.read += hi
       guard let cut = reader.shorten(0, hi) else { return nil }
       let fullRead = reader.runs(0, hi, streaming: true, continues: false, recordStarts: true)
@@ -1541,7 +1590,7 @@ struct OpenText: Sendable {
       let nextUnits = Array(units[0..<cut.low]) + Array(units[cut.high..<hi])
       work.copied += nextUnits.count
       let read = nextUnits.withUnsafeBufferPointer { buf in
-        InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+        InlineReader(units: buf, math: true, inside: base.inside).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
       }
       guard read.canBeShort, fullRead.runs.count == read.runs.count, fullRead.opensWithText == read.opensWithText,
         let at = read.starts.firstIndex(of: cut.run), fullRead.starts.firstIndex(of: cut.run) == at
@@ -1602,7 +1651,7 @@ struct OpenText: Sendable {
     }
     work.read += short.units.count
     let read = short.units.withUnsafeBufferPointer { buf in
-      InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+      InlineReader(units: buf, math: true, inside: base.inside).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
     }
     if !read.canBeShort || (short.quiet > 0 && short.quiet != read.quiet) { return nil }
     guard read.opensWithText == short.opensWithText, let at = read.starts.firstIndex(of: short.run) else { return nil }
@@ -1635,14 +1684,14 @@ struct OpenText: Sendable {
     }
     if shortenIfLong && short.units.count >= 128 {
       let cut = short.units.withUnsafeBufferPointer { buf in
-        InlineReader(units: buf, math: true).shorten(0, buf.count)
+        InlineReader(units: buf, math: true, inside: base.inside).shorten(0, buf.count)
       }
       if let cut, cut.run == short.run, cut.high > short.at, cut.low >= short.at {
         let more = Array(short.units[short.at..<cut.low])
         if !more.contains(91) {
           let kept = Array(short.units[0..<cut.low]) + Array(short.units[cut.high...])
           let keptRead = kept.withUnsafeBufferPointer { buf in
-            InlineReader(units: buf, math: true).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+            InlineReader(units: buf, math: true, inside: base.inside).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
           }
           if keptRead.canBeShort && keptRead.runs.count == read.runs.count && keptRead.opensWithText == short.opensWithText,
             let keptAt = keptRead.starts.firstIndex(of: short.run), keptAt == at
@@ -1681,7 +1730,7 @@ struct OpenText: Sendable {
     _ units: AnswerUnits, from point: Point, math: Bool, streaming: Bool, extended: Bool = true
   ) -> (change: RunsChange, end: InlineReader.End) {
     let hi = max(point.at, units.trimmedEnd(0, units.count))
-    let read = InlineReader(units: units, math: math, extended: extended, skip: point.skip).runs(point.at, hi, streaming: streaming, continues: point.hasRuns)
+    let read = InlineReader(units: units, math: math, extended: extended, skip: point.skip, inside: point.inside).runs(point.at, hi, streaming: streaming, continues: point.hasRuns)
     let joins = read.opensWithText && point.text.units > 0
     return (RunsChange(keep: point.runs, text: point.text, runs: read.runs, joins: joins), read.end)
   }
@@ -1735,10 +1784,12 @@ struct OpenText: Sendable {
       let unit = units[i]
       if case .address(let isLink) = open.kind {
         // Only two dollars can start a formula.
-        if !isAddressUnit(unit) || (isLink && unit == 41) || (unit == 36 && units[i - 1] == 36) { return false }
+        if !isAddressUnit(unit) || (isLink && (unit == 41 || unit == 93)) || (unit == 36 && units[i - 1] == 36) { return false }
         continue
       }
-      if case .text(quiet: false) = open.kind, units.startsAddress(before: i) { return false }
+      if case .text(let quiet) = open.kind {
+        if !quiet && units.startsAddress(before: i) { return false }
+      }
       if !isInlineUnit(unit) { continue }
       switch open.kind {
       case .closed, .hidden, .address: return false
@@ -2647,7 +2698,7 @@ struct BlockReader {
         level: level, runs: InlineReader(units: text, math: document, extended: extended).runs(start..<hi, streaming: streaming))
     }
     guard let close = boldEnd(text, lo, hi, extended: extended) else { return nil }
-    var runs = InlineReader(units: text, math: document, extended: extended).runs(lo..<(close + 2), streaming: false)
+    var runs = InlineReader(units: text, math: document, extended: extended).runs(lo..<(close + 2), streaming: streaming && extended)
     if close + 2 < hi {
       if runs[0].link || runs[0].ref != nil { runs.append(AnswerRun(text: ":")) }
       else { runs[0].text += ":" }
@@ -2890,7 +2941,28 @@ extension UnsafeBufferPointer where Element == UInt16 {
     return hi
   }
 
-  /// The first unit after `http://` or `https://` at `start`, when it can start a host.
+  /// A decision survives inline marks, including a label but excluding its destination.
+  func inAddress(_ active: Bool, _ lo: Int, _ hi: Int) -> Bool {
+    var seen = active
+    for i in lo..<hi {
+      if addressBreak(self[i]) { seen = false }
+      else if !seen && self[i] | 32 == 104 { seen = scheme(i, from: lo, hi) }
+    }
+    return seen
+  }
+
+  func scheme(_ i: Int, from lo: Int, _ hi: Int) -> Bool {
+    afterScheme(i, hi) != nil && schemeContext(i, from: lo) == i
+  }
+
+  /// Keep exactly the preceding text that would suppress this scheme on a fresh read.
+  func schemeContext(_ i: Int, from lo: Int) -> Int {
+    if i > lo && (isWordByte(self[i - 1]) || self[i - 1] == 95) { return i - 1 }
+    if i >= lo + 2 && self[i - 2] == 93 && self[i - 1] == 40 { return i - 2 }
+    return i
+  }
+
+  /// The first unit after `http://` or `https://` at `start`.
   private func afterScheme(_ start: Int, _ hi: Int) -> Int? {
     var i = start
     for unit in "http".utf8 {
@@ -2898,50 +2970,55 @@ extension UnsafeBufferPointer where Element == UInt16 {
       i += 1
     }
     if i < hi && self[i] | 32 == 115 { i += 1 }
-    return hasPrefix("://", at: i, hi) && i + 3 < hi && isWordByte(self[i + 3]) ? i + 3 : nil
+    return hasPrefix("://", at: i, hi) ? i + 3 : nil
   }
 
-  /// The bare address at `start`: `stop` is where its units end, and `end` is before the marks that close a sentence or a bracket.
-  /// A complete formula ends it. `isOpen`: later text can change it.
-  func address(_ start: Int, from lo: Int, _ hi: Int, isComplete: Bool, math: Bool) -> (end: Int, stop: Int, isOpen: Bool)? {
-    guard let host = afterScheme(start, hi) else { return nil }
-    if start > lo {
-      let before = self[start - 1]
-      if isWordByte(before) || before == 95 || (before == 40 && start - 1 > lo && self[start - 2] == 93) { return nil }
-    }
+  /// A mark inside the run makes the whole candidate doubtful. Only a known style closer can be removed.
+  func address(_ start: Int, _ hi: Int, isComplete: Bool, math: Bool, close: Int = -1, width: Int = 0)
+    -> (end: Int, stop: Int, isOpen: Bool)? {
+    guard let host = afterScheme(start, hi), host < hi, isWordByte(self[host]) else { return nil }
     var stop = host
-    while stop < hi && isAddressUnit(self[stop]) { stop += 1 }
-    var isOpen = !isComplete && stop == hi
-    var i = math ? host : stop
-    while i + 1 < stop {
-      if self[i] == 36 && self[i + 1] == 36 {
-        let close = findDollars(i + 2, hi, from: lo)
-        let isMissing = close == hi
-        if isMissing ? !isComplete : close != i + 2 {
-          stop = i
-          isOpen = isMissing
-          break
+    while stop < hi && (isWordByte(self[stop]) || self[stop] == 45 || self[stop] == 46) { stop += 1 }
+    if stop + 1 < hi && self[stop] == 58 && isDigit(self[stop + 1]) {
+      stop += 1
+      while stop < hi && isDigit(self[stop]) { stop += 1 }
+    }
+    let path = stop < hi && (self[stop] == 47 || self[stop] == 63 || self[stop] == 35)
+    let pathStart = stop
+    var extra = 0
+    var end = stop
+    while end > host && self[end - 1] == 46 { end -= 1 }
+    while stop < hi && !addressBreak(self[stop]) {
+      if stop == close {
+        stop = Swift.min(stop + width, hi)
+        continue
+      }
+      let ch = self[stop]
+      stop += 1
+      if trailingMark(ch) { continue }
+      if ch == 41 {
+        extra += 1
+        if extra > 0 { continue }
+      }
+      if !path || (close >= 0 && stop > close) || addressMark(ch) || (math && hasPrefix("$$", at: stop - 1, hi)) { return nil }
+      if ch == 40 { extra -= 1 }
+      end = stop
+    }
+    if close >= stop || (!path && stop < hi && (self[stop] == 0xFF08 || self[stop] == 0x300C)) { return nil }
+    if path && pathStart < end {
+      for j in pathStart..<end {
+        switch self[j] {
+        case 34, 62, 93, 125, 0x2019, 0x201D: return nil
+        default: break
         }
       }
-      i += 1
     }
-    var extra = 0
-    for i in host..<stop { extra += self[i] == 41 ? 1 : self[i] == 40 ? -1 : 0 }
-    var end = stop
-    while true {
-      switch self[end - 1] {
-      case 33, 44, 46, 58, 59, 63: end -= 1
-      case 41 where extra > 0:
-        extra -= 1
-        end -= 1
-      default: return (end, stop, isOpen)
-      }
-    }
+    return (end, stop, !isComplete && stop == hi)
   }
 
   /// Unit `at` is the first one of the host of a bare address.
   fileprivate func startsAddress(before at: Int) -> Bool {
-    guard at >= 7, self[at - 1] == 47, isWordByte(self[at]) else { return false }
+    guard at >= 7, self[at - 1] == 47 else { return false }
     return afterScheme(at - 7, at + 1) == at || (at >= 8 && afterScheme(at - 8, at + 1) == at)
   }
 

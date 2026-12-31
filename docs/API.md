@@ -139,10 +139,10 @@ Both are pure: they change nothing that you give them. [A program that uses both
 - Give it `snapshot.nodes` to keep the indents and numbers of list items too. The keys, `indent`, `info` and `dropped` of a node can be others.
 - The text is not always the text that you parsed: `**Plan:**` alone on a line becomes `### **Plan:**`, and a list of `insights` becomes JSON.
 - A fence is longer than each run of backticks in its text. A language with a backtick in it gets a fence of tildes. A pipe in a cell gets a backslash.
-- A link that shows its own address is written without brackets where the parser finds the same address again. Else it is `[address](address)`.
+- The writer tries bare addresses in the complete inline text, including styles and neighbouring runs. If a link would change, the writer uses brackets where possible. After a literal `[`, it can keep a later address bare so the bracket stays in the text. For example, `[https://a.example](https://a.example)**b**` keeps its brackets.
 - A code block with the tag of a data fence, such as `options`, gets a colon after the tag. So it stays code.
 - Text that your app puts into a plain run is written as it is. The grammar cannot hide marks in it, so `2*3*4` is read as italic text. To find such a block, parse the text and compare the blocks.
-- Three rare texts can change, because the blocks do not say what the parser removed or moved: a reference that ends in a star and then a space, `(ref:a* )`, before other marks, and a bold heading `**[…](…)**:` where the parser reads the start as plain text and puts the colon there, and a link `[address](address)` after stars on both sides of an open bracket, such as `**[**`, where only the brackets of the link keep these stars from being a style.
+- Two rare texts can change, because the blocks do not say what the parser removed or moved: a reference that ends in a star and then a space, `(ref:a* )`, before other marks, and a bold heading `**[…](…)**:` where the parser reads the start as plain text and puts the colon there.
 - Read the text with the same options. If you have a fence parser for `js`, it also gets a code block that came from a fence `js:x`, because the block only says `js`.
 - Fields that no text can say are not written: `prompt` of an options block, and `description`, `icon` and `accent` of an option.
 

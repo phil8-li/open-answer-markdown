@@ -235,6 +235,24 @@ const ADVERSARIAL_CASES = [
     modes: ["doc", "stream"],
     closer: "a](https://example.com)* end",
   },
+  {
+    id: "26-unicode-address",
+    make: (n) => "https://example.org/" + rep("资料", n),
+    modes: ["doc"],
+    closer: "。下一句",
+  },
+  {
+    id: "27-open-authority",
+    make: (n) => "https://example.org*" + rep("team", n),
+    modes: ["doc"],
+    closer: "@host.example/path",
+  },
+  {
+    id: "28-interrupted-authority",
+    make: (n) => "https://example.org" + rep("*a", n),
+    modes: ["doc"],
+    closer: "@host.example/path",
+  },
 ]
 
 function measurePublicParsed(text, mode, label) {
@@ -627,5 +645,53 @@ test("regression: hold buffer stays linear in copied units for long lines starti
       }
       prev = eng.copied
     }
+  }
+})
+
+test("parsed work doubles with the suffix after a rejected host and formula", () => {
+  const work = [1024, 2048, 4096].map(n => {
+    const doc = createAnswerDocument()
+    doc.append("https://a.example$$x$$")
+    for (const ch of rep(")a", n)) doc.append(ch)
+    return doc.stats().parsed
+  })
+  console.log("parsed units at 1024, 2048, 4096:", work.join(", "))
+  assert.ok(work.slice(1).every((value, i) => value <= MAX_DOUBLING * work[i]), work.join(", "))
+})
+
+test("pending address suffixes and repeated schemes take linear work", (t) => {
+  // parsed counts a full read once. Count the scanner's single-unit tests too,
+  // so a loop over every remaining suffix cannot hide inside that read.
+  const scans = [1024, 2048, 4096].map(n => {
+    const testUnit = RegExp.prototype.test
+    let units = 0
+    const probe = t.mock.method(RegExp.prototype, "test", function (value) {
+      if (value?.length === 1) units++
+      return testUnit.call(this, value)
+    })
+    try {
+      parseAnswerDocument(rep("http://a/", n) + "*")
+    } finally {
+      probe.mock.restore()
+    }
+    assert.ok(units >= n)
+    return units
+  })
+  assert.ok(scans.slice(1).every((value, i) => value <= MAX_DOUBLING * scans[i]), scans.join(", "))
+  for (const suffix of ["]", "。", ")", "*", "”", "http://a/", "[]"]) {
+    const work = [1024, 2048, 4096].map(n => {
+      const doc = createAnswerDocument()
+      const repeated = suffix.startsWith("http")
+      const start = suffix === "[]" ? "See [https://a.example" : "https://a.example"
+      const source = repeated ? rep(suffix, n) + "*" : start + suffix.at(-1).repeat(n)
+      for (const unit of source) doc.append(unit)
+      const whole = createAnswerDocument()
+      whole.append(source)
+      assert.deepEqual(doc.snapshot().nodes, whole.snapshot().nodes)
+      doc.finish()
+      assert.deepEqual(doc.snapshot().nodes, parseAnswerDocument(source).nodes)
+      return doc.stats().parsed
+    })
+    assert.ok(work.slice(1).every((value, i) => value <= MAX_DOUBLING * work[i]), suffix + work)
   }
 })

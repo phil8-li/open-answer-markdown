@@ -1,46 +1,37 @@
-import { BREAK, addressAt, destination, escapedDelimiter, isAddressUnit, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.js";
+import { sameInline } from "./answer-engine.js";
+import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.js";
 const MARKERS = /^(?:(?:[-*•]|\d+[.)]|#{1,3}) (?=\S))+/;
 const DIVIDER = /^([-*_])(?: *\1){2,}$/;
 const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$|~{3,}[^~]*$)/g;
 const reference = (ref) => `ref:${ref}${escapedDelimiter(ref, ref.length) ? " " : ""}`;
-const starsOf = ({ bold, italic }) => "*".repeat((bold ? 2 : 0) + (italic ? 1 : 0));
-function writeRun(run, isBare = false) {
-    const { text, code, link, href, ref } = run;
-    const target = ref !== undefined ? reference(ref) : link ? href ?? "" : href;
-    return starsOf(run) + (code ? `\`${text}\`` : target !== undefined && !isBare ? `[${text}](${target})` : text) + starsOf(run);
-}
-const isAddress = ({ text, href, code, ref }) => !!href && href === text && !code && ref === undefined;
-function textAfter(runs, i) {
-    let after = starsOf(runs[i]);
-    while (!after.endsWith("*") && ++i < runs.length) {
-        const { text } = runs[i];
-        const { end, depth } = destination(text, 0);
-        if (writeRun(runs[i]) === text)
-            after += text;
-        else
-            return after + (isAddress(runs[i]) && !starsOf(runs[i]) && (depth || end < text.length) ? text : "*");
-    }
-    return after;
-}
 function inline(runs) {
-    let before = "";
-    return runs.map((run, i) => {
-        const { text } = run;
-        if (starsOf(run))
-            before = "";
-        const at = before.length;
-        const first = isAddress(run) && /((?:^|[^\]])\(|^|[^\w(])https?:\/\/[a-z\d]/i.exec(before + text);
-        const isBare = first && first.index + first[1].length === at &&
-            addressAt(before + text + textAfter(runs, i), at, true, true)?.end === at + text.length;
-        const written = writeRun(run, !!isBare);
-        const isFormula = text.startsWith("$$") && nextDelimiter(text, "$$", 2) === text.length - 2;
-        before = written === text && !isFormula ? before + text : "";
-        let start = before.length;
-        while (start && isAddressUnit(before[start - 1]))
-            start--;
-        before = before.slice(Math.max(0, start - 2));
-        return written;
-    }).join("");
+    let bare = "", mixed = "", explicit = "", label, escaped;
+    for (const run of runs) {
+        const { text, code, link, href, ref } = run;
+        const marks = "*".repeat((run.bold ? 2 : 0) + (run.italic ? 1 : 0));
+        const target = ref !== undefined ? reference(ref) : link ? href ?? "" : href;
+        const plain = marks + text + marks;
+        const bracketed = (url) => marks + `[${text}](${url})` + marks;
+        if (href && href === text && !code && ref === undefined) {
+            const { end, depth } = destination(text, 0);
+            const uneven = depth || end < text.length;
+            bare += plain;
+            mixed += label || uneven || (!marks && escaped) ? plain : bracketed(text);
+            escaped = false;
+            explicit += bracketed(uneven ? text.replace(/\\.|[()]/g, m => m.length === 1 ? "\\" + m : m) : text);
+        }
+        else {
+            const part = code ? marks + "`" + text + "`" + marks : target !== undefined ? bracketed(target) : plain;
+            bare += part;
+            mixed += part;
+            explicit += part;
+            escaped = escapedDelimiter(part, part.length);
+            for (const mark of part.matchAll(/\\.|([\[\]])/g))
+                if (mark[1])
+                    label = mark[0] === "[";
+        }
+    }
+    return bare === explicit || sameInline(bare, runs) ? bare : sameInline(mixed, runs) ? mixed : explicit;
 }
 const tableRow = (cells) => `| ${cells.map((cell) => inline(cell).replaceAll("|", "\\|")).join(" | ")} |`;
 function fence(tag, body) {

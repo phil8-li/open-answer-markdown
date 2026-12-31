@@ -548,6 +548,9 @@ test("the writer does not throw for blocks that a host made", () => {
   for (const text of ["a".repeat(3_000_000), "\\".repeat(3_000_000), "**[a ".repeat(100_000), `a** ${"**b ".repeat(100_000)}`]) for (const link of [{}, { link: true, href: `${text} b` }, { ref: text }]) {
     writeAnswerMarkdown([{ type: "p", runs: [{ text: "42. " }, { text, bold: true, ...link }] }])
   }
+  const text = "https://a.example/("
+  const adjacent = [{ text, href: text, link: true }, { text: "b", code: true }]
+  assert.equal(writeAnswerMarkdown([{ type: "p", runs: adjacent }]), "[https://a.example/(](https://a.example/\\()\x60b\x60")
   const written = writeAnswerMarkdown(blocks)
   assert.ok(written.startsWith("\n\n2*3*4\n\n|  |\n|\n|  |\n\n-\n\n> [a]()[b](c)**`d`**\n\n***both******[e](ref:doc-1)***\n\n" + "`".repeat(200_001) + "\n"))
 })

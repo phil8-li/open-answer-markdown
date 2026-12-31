@@ -1,4 +1,6 @@
 [
+  {"name": "literal-brackets-before-an-address", "text": "](https://a.example é) https://b.example end", "types": ["p"]},
+  {"name": "literal-brackets-before-an-address-and-style", "text": "](https://a.example**x** https://b.example。", "types": ["p"]},
   {"name": "star-in-the-label-of-a-bold-line", "text": "\n**[2*3 table](https://example.com)**", "types": ["p", "heading"]},
   {"name": "star-in-the-label-and-more-text", "text": "\n**[2*3 table](https://example.com)**\n\nnext", "types": ["p", "heading", "p"]},
   {"name": "stars-in-the-label-and-the-address", "text": "\n**[a*b](c*d)**:\nnext", "types": ["p", "heading", "p"]},
@@ -16,5 +18,10 @@
   {"name": "formula-that-hides-a-link-from-a-style", "text": "\n**[one *c](d)\\([]($$[(two[a](c)**$$", "types": ["p"]},
   {"name": "label-end-in-code-that-is-open", "text": "[one`]]``]*`](", "types": ["p"]},
   {"name": "short-label-before-a-long-formula", "text": "[][two$ 1\\((ordinary words that go on for a while without any mark in them at all, `[]$$$", "types": ["p"]},
-  {"name": "code-over-a-link-in-an-open-address", "text": "[`](](c)**([a](c)`*", "types": ["p"]}
+  {"name": "code-over-a-link-in-an-open-address", "text": "[`](](c)**([a](c)`*", "types": ["p"]},
+  {"name": "adjacent-schemes-after-formula", "text": "...]} $$x*y$$https://https://42. https://a.b\r_ _ _\\]", "types": ["p"]},
+  {"name": "adjacent-schemes-after-bold", "text": "...]} **bold**https://https://42. https://a.b\r_ _ _\\]", "types": ["p"]},
+  {"name": "adjacent-schemes-after-code", "text": "...]} `code`https://https://42. https://a.b\r_ _ _\\]", "types": ["p"]},
+  {"name": "adjacent-schemes-after-link", "text": "...]} [label](u)https://https://42. https://a.b\r_ _ _\\]", "types": ["p"]},
+  {"name": "adjacent-schemes-after-reference", "text": "...]} [label](ref:c)https://https://42. https://a.b\r_ _ _\\]", "types": ["p"]}
 ]

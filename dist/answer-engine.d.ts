@@ -13,9 +13,12 @@ export type Grammar = {
     /** The default scan for complete links read this many units at the start of an inline text together with the text before it.
      * -1: none, but for it a star stands before the text. */
     skip?: number;
+    /** A scheme already started in the visible text before the checkpoint. */
+    inside?: boolean;
 };
 export declare const isAnswerContextReference: (id: string) => boolean;
 export declare const newGrammar: (options: AnswerMarkdownOptions, document?: boolean) => Grammar;
+export declare function sameInline(source: string, runs: readonly AnswerRun[]): boolean;
 /** Each unpaired surrogate becomes U+FFFD, so the length does not change. */
 export declare const wellFormed: (text: string) => string;
 type Structured = {
@@ -145,6 +148,7 @@ type Inline = {
     /** Runs whose opening and closing decisions cannot change. */
     runs: AnswerRun[];
     count: number;
+    inside?: boolean;
     /** `Grammar.skip` for the rest. */
     skip: number;
     /** The final part of the ordinary run after them. */
@@ -160,6 +164,7 @@ type Inline = {
     };
     /** Before a provisional span: a possible closer reopens this suffix, never a previous block. */
     back?: {
+        inside?: boolean;
         guard: string[];
         plain: Text;
         count: number;
@@ -178,9 +183,8 @@ type Inline = {
         streaming: boolean;
         lead?: Lead;
         quiet: number;
-        /** It ends in a bare address, which goes on until another character ends it. */
         address: boolean;
-        /** A parenthesis can end a link that starts before it. */
+        /** A bracket or parenthesis can still complete an explicit link. */
         isLink: boolean;
     };
 };
