@@ -1,0 +1,30 @@
+name: Front door
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * *"
+permissions:
+  contents: read
+jobs:
+  front-door:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node site/set-install-pin.mjs --check
+      - name: Strict front-door check on main, schedule, or manual run
+        if: github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: node scripts/check-front-door.mjs
+      - name: Source check and pending-pin check on pull requests and feature branches
+        if: github.ref != 'refs/heads/main' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: |
+          node scripts/check-front-door.mjs --source
+          node scripts/check-front-door.mjs --allow-pending
