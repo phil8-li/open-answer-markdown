@@ -485,7 +485,7 @@ function boldMark(line, g) {
     const label = nextDelimiter(line, "]", 3);
     return label < 0 ? "]" : label === line.length - 1 ? "(" : destination(line, label + 2).end < line.length ? "*" : ")";
 }
-const isWholeBold = (line, g) => line.startsWith("**") && isBoldLine(line, boldStar(line, g));
+export const isWholeBold = (line, g) => line.startsWith("**") && isBoldLine(line, boldStar(line, g));
 function asHeading(line, streaming, g, bold = true) {
     const level = atxLevel(line);
     if (level) {
@@ -605,7 +605,7 @@ function parseInsightLine(line) {
     return newInsight(label, value, parts.join(" :: ").trim() || undefined, action);
 }
 const newInsight = (label, value, description, action) => ({
-    label, value, ...(description !== undefined ? { description } : {}), ...(action ? { action } : {}),
+    label, value, ...(description !== undefined && { description }), ...(action && { action }),
 });
 function parseInsightValue(item) {
     if (!isRecord(item))
@@ -649,21 +649,14 @@ function readInsightsJSON(source, g) {
     if (!items.length)
         return null;
     const block = { type: "insights", items: items };
-    return { block: g.document ? wellFormedTree(block) : block, dropped: values.length - items.length };
+    return { block: ownBlock(block, g), dropped: values.length - items.length };
 }
 const readJSON = (tag, source, g) => (tag === "chart" ? readChart(source, g) : readInsightsJSON(source.trim(), g));
-const isKindTooDeep = (kind) => !chartKind(kind, MAX_KIND_DEPTH);
+const ownBlock = (block, g) => !g.document ? block : block.type === "chart" && !chartKind(block.kind, MAX_KIND_DEPTH) ? null : wellFormedTree(block);
 function readChart(source, g) {
     const chart = parseAnswerChart(source);
-    if (chart && g.document) {
-        if (isKindTooDeep(chart.kind))
-            return null;
-        chart.title = wellFormed(chart.title);
-        chart.labels = chart.labels.map(wellFormed);
-        for (const entry of chart.series)
-            entry.label = wellFormed(entry.label);
-    }
-    return chart && { block: chart, dropped: 0 };
+    const block = chart && ownBlock(chart, g);
+    return block && { block, dropped: 0 };
 }
 function readFenceInfo(line, marks) {
     const info = line.slice(marks.length).trimStart();
@@ -678,11 +671,13 @@ function opening(line, complete, g) {
     if (g.document && complete && opensFormula(line))
         return FORMULA;
 }
-function infoFact(fence, block) {
-    const known = block.type === "code" ? block.lang : isBuiltIn(fence.tag) ? fence.tag : fence.token;
-    return fence.info && fence.info !== known ? fence.info : undefined;
+function fenceFacts({ info, tag, token }, block, dropped, indent) {
+    const known = block.type === "code" ? block.lang : isBuiltIn(tag) ? tag : token;
+    return {
+        info: info && info !== known ? info : undefined, dropped,
+        ...(block.type === "list" && { indent: 0, marks: ownList(block.items.map(() => Object.freeze({ indent }))) }),
+    };
 }
-const listFacts = (block, indent) => block.type === "list" ? { indent: 0, marks: ownList(block.items.map(() => Object.freeze({ indent }))) } : undefined;
 function ask(out, g, at, line, isOpen, call, id) {
     if (!g.document)
         return call();
@@ -737,11 +732,7 @@ function customFence(g, tag, body) {
         return null;
     try {
         const block = structuredClone(g.fences[tag](body, tag));
-        if (!block || !validateAnswerBlocks([block]).valid)
-            return null;
-        if (g.document && block.type === "chart" && isKindTooDeep(block.kind))
-            return null;
-        return g.document ? wellFormedTree(cloneAnswerBlock(block)) : cloneAnswerBlock(block);
+        return block && validateAnswerBlocks([block]).valid ? ownBlock(cloneAnswerBlock(block), g) : null;
     }
     catch {
         return null;
@@ -814,7 +805,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             type: "list",
             ordered: ordered || undefined,
             items: items.map((item, index) => parseInlineRuns(item, streaming && index === last, g)),
-        }, i - items.length, i - 1, g.document ? { indent: 0, marks: ownList(marks) } : undefined);
+        }, i - items.length, i - 1, { indent: 0, marks: ownList(marks) });
     };
     const flushBlock = (streaming = false) => {
         flushParagraph(streaming);
@@ -843,8 +834,7 @@ export function readBlocks(text, g, out = reading(), offset = 0, firstLine = 1) 
             const read = readFenceBody(fence, lines.slice(first + 1, i), closed, g, out, g.document ? startOf(first) : 0, i >= lastLine);
             out.withheld += read.withheld;
             if (read.block)
-                emit(read.block, first, closed ? i : lastLine, g.document
-                    ? { info: infoFact(fence, read.block), dropped: read.dropped, ...listFacts(read.block, indentOf(lines[first])) } : undefined);
+                emit(read.block, first, closed ? i : lastLine, fenceFacts(fence, read.block, read.dropped, indentOf(lines[first])));
             if (closed && i < lastLine && settle(i + 1, true))
                 return out;
             continue;
@@ -1019,10 +1009,8 @@ function resetLeads(block) {
     }
 }
 function commonPrefix(a, b) {
-    let i = samePrefix(a, b);
-    if (i && i < Math.max(a.length, b.length) && a.charCodeAt(i - 1) >= 0xd800 && a.charCodeAt(i - 1) <= 0xdbff)
-        i--;
-    return i;
+    const i = samePrefix(a, b);
+    return splitsSurrogatePair(a, i) || splitsSurrogatePair(b, i) ? i - 1 : i;
 }
 function diffText(a, b, left, right) {
     let base = 0;
@@ -1674,7 +1662,7 @@ function extendRows(cache, input, update) {
     const position = blocks.length;
     const total = cache.count + values.length;
     const block = (kind === "table" ? { type: "table", header: cache.header } : { type: "list", ordered: cache.ordered || undefined });
-    const facts = kind === "list" && g.document ? { indent: 0, marks: ownList(marks) } : undefined;
+    const facts = kind === "list" ? { indent: 0, marks: ownList(marks) } : undefined;
     emitBlock(g, update, block, cache, end, cache.line + total + (kind === "table" ? 1 : -1), facts);
     const after = isTail ? undefined : readAfter(text.slice(from, at), rest, base + at, cache.line + total + (kind === "table" ? 2 : 0), update);
     update.quiet = false;
@@ -1691,7 +1679,7 @@ function extendRows(cache, input, update) {
         }
         size += values.length - 1;
     }
-    if (facts)
+    if (facts && g.document)
         update.facts[position].marks = { list: cache.marks, size, tail: marks.slice(size - cache.count) };
     shareBlock(block, { list: cache.values, size, tail: size === cache.count ? values : [values[values.length - 1]], last });
     if (ended)
@@ -1969,7 +1957,7 @@ function extendFence(cache, input, update) {
     }
     const line = cache.line + 1 + lines;
     if (block) {
-        emitBlock(g, update, block, cache, base + read, line, g.document ? { info: infoFact(fence, block), dropped, ...listFacts(block, cache.indent) } : undefined);
+        emitBlock(g, update, block, cache, base + read, line, fenceFacts(fence, block, dropped, cache.indent));
     }
     if (closed && newline >= 0) {
         const start = newline + 1;
@@ -2263,8 +2251,7 @@ export function advance(state, input, g, half = false, final = false, stop) {
     else if (hold)
         ({ hold, visible } = advanceHold(hold, input, half, counter));
     const shown = state.open;
-    if (shown && !final && isTrailingSpace(visible, shown.mark) && shown.g.streaming === g.streaming &&
-        shown.g.legacyFences === g.legacyFences && shown.g.extended === g.extended && shown.g.document === g.document) {
+    if (shown && !final && isTrailingSpace(visible, shown.mark) && shown.g.streaming === g.streaming && shown.g.legacyFences === g.legacyFences) {
         const { blocks, facts } = shown;
         for (const block of blocks)
             resetLeads(block);
@@ -2470,7 +2457,7 @@ export function rewrite(old, text, g, half = false) {
         blocks, facts, kept, finals, resume: oldCount, prefix, work, withheld: old.withheld + old.openWithheld + rejected,
         state: {
             ...old, all: newText(text), start: old.start + shift,
-            cache: cache && { ...cache, ...(cache.after ? { pending: textOf(cache.after.raw), after: undefined } : {}), at: cache.at + shift, next: cache.next + shift, ...("end" in cache ? { end: cache.end + shift } : {}) },
+            cache: cache && { ...cache, ...(cache.after && { pending: textOf(cache.after.raw), after: undefined }), at: cache.at + shift, next: cache.next + shift, ...("end" in cache && { end: cache.end + shift }) },
             hold: hold && { ...hold, line: hold.line + shift, shown: hold.shown + shift, header: hold.header < 0 ? -1 : hold.header + shift },
             count: old.count + moved, v1: old.v1.end > (offsets[resume - 1] ?? 0) ? { count: old.v1.count + moved, end: old.v1.end + shift } : state.v1,
             boundaries: { ...boundaries, size: boundaries.offsets.length }, withheld: old.withheld + rejected, verdict: undefined, open: undefined,

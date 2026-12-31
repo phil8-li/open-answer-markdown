@@ -8,7 +8,6 @@ const CONTROL_RE = /[\x00-\x1f\x7f-\x9f]/;
 const EMBED_KIND_RE = /^[a-z][a-z0-9.-]{0,63}$/;
 const SAFE_INT_RE = /^(?:0|[1-9]\d{0,15})$/;
 const isPlain = (run) => !run.link && run.href === undefined && run.ref === undefined && !run.code;
-const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 function cloneRun(run, text = run.text) {
     const out = { text };
     if (run.link)
@@ -26,12 +25,7 @@ function cloneRun(run, text = run.text) {
     return out;
 }
 const orEmpty = (runs) => (runs.length ? runs : [{ text: "" }]);
-function codePoints(text) {
-    let n = 0;
-    for (const _ of text)
-        n++;
-    return n;
-}
+const codePoints = (text) => [...text].length;
 function matchInlineMath(text) {
     const closer = formulaCloser(text, 0);
     const end = text.length - 2;
@@ -73,9 +67,7 @@ export function readAnswerInline(runs, accept) {
             out.push({ kind: "citation", id, run: cloneRun(run, match[0]) });
             last = match.index + match[0].length;
         }
-        if (last === 0)
-            out.push({ kind: "run", run: cloneRun(run) });
-        else if (last < text.length)
+        if (!last || last < text.length)
             out.push({ kind: "run", run: cloneRun(run, text.slice(last)) });
     }
     return out;
@@ -141,7 +133,7 @@ function readEmbed(text) {
         const colon = line.indexOf(":");
         if (colon < 0)
             return null;
-        const name = asciiLower(line.slice(0, colon).trim());
+        const name = line.slice(0, colon).trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
         if (!name)
             return null;
         fields[name] = line.slice(colon + 1).trim();

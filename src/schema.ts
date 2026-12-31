@@ -1,6 +1,5 @@
-import { validChartText } from "./answer-chart.ts"
 import {
-  ACTION, INSIGHT, OPTION, RUN, SERIES, TOOL, blockFields, chartKind, hasFields, isField, isRecord, isRun,
+  ACTION, INSIGHT, OPTION, RUN, SERIES, TOOL, blockFields, chartKind, hasFields, isField, isRecord, isRun, validChartText,
   type Fields,
 } from "./answer-shape.ts"
 

@@ -89,6 +89,10 @@ export function fieldCopies(each) {
         series: (series) => each(series, (value) => (isRecord(value) ? { ...value, values: list(value.values) } : value)),
     };
 }
+export function validChartText(value) {
+    return typeof value === "string" && value.length <= 480 && !!value.trim() &&
+        (value.length <= 240 || Array.from(value).length <= 240);
+}
 export function sameTree(a, b, keysOf = Object.keys) {
     while (Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1) {
         a = a[0];

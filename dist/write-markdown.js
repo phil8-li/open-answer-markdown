@@ -1,4 +1,4 @@
-import { sameInline } from "./answer-engine.js";
+import { isWholeBold, sameInline } from "./answer-engine.js";
 import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.js";
 const MARKERS = /^(?:(?:[-*•]|\d+[.)]|#{1,3}) (?=\S))+/;
 const DIVIDER = /^([-*_])(?: *\1){2,}$/;
@@ -46,14 +46,9 @@ const entries = (tag, lines) => fence(tag, lines.map((parts) => {
     return /^(?:[-*•]\s|`+$)/.test(line) ? `- ${line}` : line;
 }).join("\n"));
 function splitBold(text) {
+    if (!isWholeBold(text, { extended: true }))
+        return;
     const label = nextDelimiter(text, "]", 4);
-    if (!isBoldLine(text)) {
-        if (!text.startsWith("**[") || text[3] === "]" || text[label + 1] !== "(")
-            return;
-        const { end } = destination(text, label + 2);
-        if (end === label + 2 || !/^\)\*\*:?$/.test(text.slice(end)))
-            return;
-    }
     let word = 0;
     for (const { index } of text.matchAll(JOINT)) {
         const end = index + 1;

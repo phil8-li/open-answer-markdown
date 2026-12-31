@@ -1,5 +1,4 @@
-import { validChartText } from "./answer-chart.js";
-import { ACTION, INSIGHT, OPTION, RUN, SERIES, TOOL, blockFields, chartKind, hasFields, isField, isRecord, isRun, } from "./answer-shape.js";
+import { ACTION, INSIGHT, OPTION, RUN, SERIES, TOOL, blockFields, chartKind, hasFields, isField, isRecord, isRun, validChartText, } from "./answer-shape.js";
 export const ANSWER_BLOCK_SCHEMA_VERSION = 1;
 const object = (fields, expected) => (value, path, fail) => {
     if (hasFields(value, fields))

@@ -113,6 +113,12 @@ export function fieldCopies(each: (values: any, copy: Copy) => any): Record<stri
   }
 }
 
+/** JSON Schema maxLength counts Unicode code points, not UTF-16 units. */
+export function validChartText(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 480 && !!value.trim() &&
+    (value.length <= 240 || Array.from(value).length <= 240)
+}
+
 /** Equal in every key. `keysOf` says which keys of an object count. Arrays with one value can be deep, so they are a loop. */
 export function sameTree(a: any, b: any, keysOf: (value: object) => string[] = Object.keys): boolean {
   while (Array.isArray(a) && Array.isArray(b) && a.length === 1 && b.length === 1) {

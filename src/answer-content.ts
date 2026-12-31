@@ -40,8 +40,6 @@ const SAFE_INT_RE = /^(?:0|[1-9]\d{0,15})$/
 
 const isPlain = (run: Readonly<AnswerRun>) =>
   !run.link && run.href === undefined && run.ref === undefined && !run.code
-const asciiLower = (s: string) =>
-  s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32))
 
 function cloneRun(run: Readonly<AnswerRun>, text: string = run.text): AnswerRun {
   const out: AnswerRun = { text }
@@ -56,11 +54,7 @@ function cloneRun(run: Readonly<AnswerRun>, text: string = run.text): AnswerRun 
 
 const orEmpty = (runs: AnswerRun[]): AnswerRun[] => (runs.length ? runs : [{ text: "" }])
 
-function codePoints(text: string): number {
-  let n = 0
-  for (const _ of text) n++
-  return n
-}
+const codePoints = (text: string) => [...text].length
 
 function matchInlineMath(text: string): { source: string; display: boolean } | null {
   const closer = formulaCloser(text, 0)
@@ -103,8 +97,7 @@ export function readAnswerInline(
       out.push({ kind: "citation", id, run: cloneRun(run, match[0]) })
       last = match.index + match[0].length
     }
-    if (last === 0) out.push({ kind: "run", run: cloneRun(run) })
-    else if (last < text.length) out.push({ kind: "run", run: cloneRun(run, text.slice(last)) })
+    if (!last || last < text.length) out.push({ kind: "run", run: cloneRun(run, text.slice(last)) })
   }
   return out
 }
@@ -163,7 +156,7 @@ function readEmbed(text: string): AnswerContent | null {
     if (!line.trim()) continue
     const colon = line.indexOf(":")
     if (colon < 0) return null
-    const name = asciiLower(line.slice(0, colon).trim())
+    const name = line.slice(0, colon).trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase())
     if (!name) return null
     fields[name] = line.slice(colon + 1).trim()
   }

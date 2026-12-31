@@ -19,6 +19,7 @@ export type Grammar = {
 export declare const isAnswerContextReference: (id: string) => boolean;
 export declare const newGrammar: (options: AnswerMarkdownOptions, document?: boolean) => Grammar;
 export declare function sameInline(source: string, runs: readonly AnswerRun[]): boolean;
+export declare const isWholeBold: (line: string, g: Pick<Grammar, "extended">) => boolean;
 /** Each unpaired surrogate becomes U+FFFD, so the length does not change. */
 export declare const wellFormed: (text: string) => string;
 type Structured = {

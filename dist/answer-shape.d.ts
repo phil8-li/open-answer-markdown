@@ -34,6 +34,8 @@ export declare function copyChartKind(kind: unknown): unknown;
 type Copy = (value: any) => any;
 /** How each field of a block is copied. `each` copies the values of an array. */
 export declare function fieldCopies(each: (values: any, copy: Copy) => any): Record<string, Copy>;
+/** JSON Schema maxLength counts Unicode code points, not UTF-16 units. */
+export declare function validChartText(value: unknown): value is string;
 /** Equal in every key. `keysOf` says which keys of an object count. Arrays with one value can be deep, so they are a loop. */
 export declare function sameTree(a: any, b: any, keysOf?: (value: object) => string[]): boolean;
 /** Units before `keep` end with the first half of a pair, and the second half follows. */

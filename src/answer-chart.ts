@@ -1,3 +1,4 @@
+import { validateAnswerBlocks } from "./schema.ts"
 import type { AnswerBlock } from "./types.ts"
 
 export type AnswerChart = {
@@ -8,52 +9,15 @@ export type AnswerChart = {
   series: { label: string; values: number[] }[]
 }
 
-/** JSON Schema maxLength counts Unicode code points, not UTF-16 units. */
-export function validChartText(value: unknown): value is string {
-  return typeof value === "string" && value.length <= 480 && !!value.trim() &&
-    (value.length <= 240 || Array.from(value).length <= 240)
-}
-
 export function parseAnswerChart(source: string): AnswerChart | null {
   try {
-    const value: unknown = JSON.parse(source)
-    if (!value || typeof value !== "object") return null
-    const chart = value as Record<string, unknown>
-    if (!validChartText(chart.title)) return null
-    const canonicalKind = String(chart.kind)
-    if (!["bar", "line", "area", "pie"].includes(canonicalKind)) return null
-    if (
-      !Array.isArray(chart.labels) ||
-      !chart.labels.length ||
-      chart.labels.length > 200 ||
-      !chart.labels.every(validChartText)
-    )
-      return null
-    const labels = chart.labels as string[]
-    if (!Array.isArray(chart.series) || !chart.series.length || chart.series.length > 12)
-      return null
-    const series: AnswerChart["series"] = []
-    for (const item of chart.series) {
-      if (!item || typeof item !== "object") return null
-      const entry = item as Record<string, unknown>
-      if (
-        !validChartText(entry.label) ||
-        !Array.isArray(entry.values) ||
-        entry.values.length !== labels.length ||
-        !entry.values.every((number) => typeof number === "number" && Number.isFinite(number))
-      )
-        return null
-      if (canonicalKind === "pie" && entry.values.some((number) => Number(number) < 0)) return null
-      series.push({ label: entry.label, values: entry.values as number[] })
+    const { title, kind, labels, series } = JSON.parse(source)
+    // Other fields are ignored, so only the known ones are checked.
+    const chart: AnswerChart = {
+      type: "chart", title, kind, labels, series: series.map(({ label, values }: AnswerChart["series"][number]) => ({ label, values })),
     }
-    if (canonicalKind === "pie" && series.length !== 1) return null
-    return {
-      type: "chart",
-      title: chart.title,
-      kind: chart.kind as AnswerChart["kind"],
-      labels,
-      series,
-    }
+    // As in 0.1.0, a kind in more arrays than the stack can hold throws here, and the chart is not valid.
+    return String(kind) && validateAnswerBlocks([chart]).valid ? chart : null
   } catch {
     return null
   }

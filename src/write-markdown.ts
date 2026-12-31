@@ -1,6 +1,6 @@
 // Blocks back to Markdown. The grammar removes no escape and keeps the text of each run as it was written, so putting the
 // marks back gives the source line again. Swift has the same rules in AnswerMarkdownWriter.swift.
-import { sameInline } from "./answer-engine.ts"
+import { isWholeBold, sameInline } from "./answer-engine.ts"
 import type { AnswerNode } from "./answer-document-types.ts"
 import type { ReadonlyAnswerBlock } from "./answer-markdown.ts"
 import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.ts"
@@ -67,12 +67,8 @@ const entries = (tag: string, lines: readonly (readonly (string | undefined)[])[
  * line. A link that fills the line can have stars in it. Gives undefined for other text, and "" when there is no place.
  */
 function splitBold(text: string): string | undefined {
+  if (!isWholeBold(text, { extended: true })) return
   const label = nextDelimiter(text, "]", 4)
-  if (!isBoldLine(text)) {
-    if (!text.startsWith("**[") || text[3] === "]" || text[label + 1] !== "(") return
-    const { end } = destination(text, label + 2)
-    if (end === label + 2 || !/^\)\*\*:?$/.test(text.slice(end))) return
-  }
   let word = 0
   for (const { index } of text.matchAll(JOINT)) {
     const end = index + 1
