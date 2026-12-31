@@ -227,6 +227,145 @@ final class LimitsLinearOracleTests: XCTestCase {
       closer: "@host.example/path",
       hasFormula: false
     ),
+    // Lines of marks or digits, and marks after a complete link or label.
+    AdversarialCase(
+      id: "29-dashes-after-text",
+      make: { "intro\n" + repeatToLength("-", $0) },
+      closer: " - x\nend",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "30-stars-after-text",
+      make: { "intro\n" + repeatToLength("*", $0) },
+      closer: " * x** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "31-underscores-after-text",
+      make: { "intro\n" + repeatToLength("_", $0) },
+      closer: " _\t_ end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "32-spaced-divider-after-text",
+      make: { "intro\n" + repeatToLength("- ", $0) },
+      closer: "-x\nend",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "33-backticks-after-text",
+      make: { "intro\n" + repeatToLength("`", $0) },
+      closer: "js\ncode\n",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "34-tildes-after-text",
+      make: { "intro\n" + repeatToLength("~", $0) },
+      closer: " a ~ end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "35-backticks-in-a-fence",
+      make: { "```\ncode\n" + repeatToLength("`", $0) },
+      closer: " x\nmore",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "36-tildes-in-a-fence",
+      make: { "~~~js\ncode\n" + repeatToLength("~", $0) },
+      closer: " \nafter",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "37-only-digits",
+      make: { repeatToLength("1", $0) },
+      closer: ". item\n2. next",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "38-digits-after-text",
+      make: { "intro\n" + repeatToLength("1", $0) },
+      closer: ") item",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "39-digits-then-text",
+      make: { "intro\n" + repeatToLength("1", $0) },
+      closer: " a.b) c\nend",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "40-bold-label-repeated-label-end",
+      make: { "**[" + repeatToLength("](", $0) },
+      closer: "x](y)** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "41-italic-link-with-star-repeated-parenthesis",
+      make: { "*[a](b*" + repeatToLength(")", $0) },
+      closer: "* end*",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "42-formula-start-in-a-cell",
+      make: { "| a | b |\n| --- | --- |\n| " + repeatToLength("\\(", $0) },
+      closer: "x\\| y\\) | end |\nnext",
+      hasFormula: true
+    ),
+    AdversarialCase(
+      id: "43-callout-repeated-star-and-bracket",
+      make: { "[!NOTE]" + repeatToLength("*[", $0) },
+      closer: "a](https://example.com)* end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "44-quote-callout-repeated-star-and-bracket",
+      make: { "> [!NOTE] " + repeatToLength("*[", $0) },
+      closer: "a]* end\nnext",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "45-bold-label-repeated-star",
+      make: { "**[" + repeatToLength("*", $0) },
+      closer: "a](b)** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "46-bold-link-with-star-then-stars",
+      make: { "**[x](a*b)** " + repeatToLength("*", $0) },
+      closer: "y** end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "47-italic-link-with-star-then-stars",
+      make: { "*[x](a*b)* " + repeatToLength("*", $0) },
+      closer: "y* end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "48-bold-link-with-star-then-backticks",
+      make: { "**[x](a*b)** " + repeatToLength("`", $0) },
+      closer: "y` *z* `[u](v) end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "49-bold-link-with-star-then-brackets",
+      make: { "**[x](a*b)** " + repeatToLength("[a", $0) },
+      closer: "](https://example.com) end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "50-repeated-backtick-and-open-link",
+      make: { repeatToLength("`[x](y ", $0) },
+      closer: "z) ` end",
+      hasFormula: false
+    ),
+    AdversarialCase(
+      id: "51-repeated-empty-label",
+      make: { repeatToLength("[]", $0) },
+      closer: "(x) [y](z) end",
+      hasFormula: false
+    ),
   ]
 
   // MARK: - Standalone UTF-16 exact AST comparators
@@ -470,7 +609,79 @@ final class LimitsLinearOracleTests: XCTestCase {
   }
 
   func test20To28OpenMarksAndAddresses() throws {
-    for entry in Self.adversarialCases[25...] { try verifyAdversarialLinear(entry) }
+    for entry in Self.adversarialCases[25..<34] { try verifyAdversarialLinear(entry) }
+  }
+
+  func test29To51LinesOfMarksAndMarksAfterALink() throws {
+    XCTAssertEqual(Self.adversarialCases.count, 57)
+    for entry in Self.adversarialCases[34...] { try verifyAdversarialLinear(entry) }
+  }
+
+  /// Each start with its repeated marks, and then each way to go on. The marks are long enough for a checkpoint and a short form.
+  func testLinesOfMarksEqualAFullReadAfterEachCharacter() throws {
+    let starts = [
+      ("intro\n", "-"), ("intro\n", "* "), ("- item\n", "_"), ("intro\n", "`"), ("| a |\n|---|\n| b |\n", "~"), ("```\ncode\n", "`"),
+      ("~~~options\nA\n", "~"), ("", "1"), ("intro\n", "7"), ("- item\n", "0"), ("**[", "]("), ("*[a](b*", ")"), ("| a |\n|---|\n| ", "\\("),
+      ("| a |\n|---|\n| x ", "a\\"), ("> [!NOTE]", "*["), ("**[", "*"), ("**[x](a*b)** ", "*"), ("*[x](a*b)* ", "`"),
+      ("- **[x](a*b)** ", "[a"), ("", "`[x](y "), ("x ", "\\"),
+    ]
+    let ends = [
+      "\n\nend", " a\nend", ". a) b", "`c` [d](e) f", "*g* **h**", "](i) *j", "\t- k", "$$l$$ \\) | m", "\\| n\n", "\n- o\n",
+    ]
+    for (start, unit) in starts {
+      for end in ends {
+        // The hold rule hides the first 1,024 units of some lines, so a long piece comes first.
+        let base = start + Self.repeatToLength(unit, 1100)
+        var doc = AnswerDocument()
+        _ = try doc.append(start + Self.repeatToLength(unit, 700))
+        _ = try doc.append(String(base.dropFirst(start.count + 700)))
+        var text = base
+        for scalar in (Self.repeatToLength(unit, 30) + end).unicodeScalars {
+          text.unicodeScalars.append(scalar)
+          _ = try doc.append(String(scalar))
+          var whole = AnswerDocument()
+          _ = try whole.append(text)
+          assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "\(start)\(unit) + \(end) at \(text.utf16.count)")
+        }
+        _ = doc.finish()
+        assertNodesUTF16Equal(doc.snapshot.nodes, try parseAnswerDocument(text).nodes, "\(start)\(unit) + \(end), finished")
+      }
+    }
+  }
+
+  func testRegressionBoldLineAfterBareHeadingMarks() throws {
+    for hashes in ["#", "##", "###"] {
+      for line in ["**)**", "**bold**", "**[x](a*b)**", "**bold**:"] {
+        for end in ["", "\n", "\r\n", "\nmore"] {
+          let text = hashes + "\n" + line + end
+          var doc = AnswerDocument()
+          var prefix = ""
+          for scalar in text.unicodeScalars {
+            prefix.unicodeScalars.append(scalar)
+            _ = try doc.append(String(scalar))
+            var whole = AnswerDocument()
+            _ = try whole.append(prefix)
+            assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "bold line after \(hashes)")
+          }
+          _ = doc.finish()
+          assertNodesUTF16Equal(doc.snapshot.nodes, try parseAnswerDocument(text).nodes, "bold line after \(hashes), finished")
+        }
+      }
+    }
+  }
+
+  func testRegressionEmptyRunAfterACompleteSpan() throws {
+    for start in ["**[*[", "x **[**[", "- a **[**["] {
+      var doc = AnswerDocument()
+      var text = ""
+      for scalar in (start + String(repeating: "*", count: 600)).unicodeScalars {
+        text.unicodeScalars.append(scalar)
+        _ = try doc.append(String(scalar))
+        var whole = AnswerDocument()
+        _ = try whole.append(text)
+        assertNodesUTF16Equal(doc.snapshot.nodes, whole.snapshot.nodes, "\(start) at \(text.utf16.count)")
+      }
+    }
   }
 
   func test11TrailingSpacesOnOpenLines() throws {

@@ -237,10 +237,11 @@ type RowCache = Position & {
 type ProseCache = Position & {
     kind: "p" | "quote" | "heading";
     level?: number;
-    /** New text with one of `marks` can give an open line another meaning: a star makes it a heading, a line end makes it a formula.
+    /** New text with one of `marks` can give an open line another meaning: a star makes it a heading, a line end makes it a formula, and a
+     * dot after digits makes it an item.
      * Then the text is read again from the state before the line, or the whole paragraph is when there is none. */
     retry?: {
-        marks: string[];
+        marks: string;
         before?: ProseCache;
         more?: Text;
         /** The paragraph starts with an open bold link that has a star, so its lines can together be a heading when it ends. */
@@ -358,13 +359,12 @@ export type State = {
     openWithheld: number;
     /** Only in a document: the answer of the host about a line of the region that has no newline yet. */
     verdict: Verdict | undefined;
-    /** White space at the end of the open line. No block shows it until more text follows. */
+    /** White space at the end of the open line, and marks that say nothing new there. No block shows it until more text follows. */
     spaces: string;
-    /** What the region shows, while such white space cannot change it. */
+    /** What the region shows, while such text cannot change it. */
     open: (Reading & {
         g: Grammar;
-        /** The open line is a divider of this mark. */
-        mark: string;
+        marks: RegExp | undefined;
     }) | undefined;
 };
 export type Step = Reading & {

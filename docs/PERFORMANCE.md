@@ -108,13 +108,31 @@ Both versions produce identical snapshots after every step in TypeScript and Swi
 | `#` alone on a line + text (4 KB) | 8,402,948 → 142,087 | 28.99 → 4.92 ms | 30.01 → 5.83 ms | 5.9 |
 | Trailing spaces on an open line (4 KB) | 8,404,482 → 8,212 | 5.65 → 0.91 ms | 6.29 → 1.56 ms | 6.2 |
 
-**These still grow with the square of their length, and they are slower than before,** because an update now also checks what a cut could change. [Limits](LIMITS.md#costs-that-still-grow) has the whole list.
+Lines of marks or digits, and marks after a complete link or label, were made linear later. "Before" is commit `0414cbc`. The method is the same: Node 24.24.0, 4 KB, one character at a time in `createAnswerDocument`, n = 30 for each version after 3 warm-up runs, in turns. The load average was 10 to 16. The last column is the largest growth of the characters read or copied for twice the text, from 4 KB to 64 KB, in TypeScript.
 
-| Input (4 KB) | Characters read, before → after | Median, before → after | p95, before → after | Before / after |
-| --- | ---: | ---: | ---: | ---: |
-| `**[x](a*b)** ` + `*` | 8,448,101 → 8,404,914 | 569.85 → 1,379.09 ms | 576.13 → 1,393.24 ms | 0.4 |
-| `**[` + backticks | 8,407,046 → 8,407,047 | 401.15 → 544.89 ms | 407.69 → 552.27 ms | 0.7 |
-| A line of `-` after text | 7,875,077 → 7,874,053 | 47.30 → 70.11 ms | 47.93 → 70.64 ms | 0.7 |
+| Input (4 KB) | Characters read, before → after | Median, before → after | p95, before → after | Before / after | Growth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A line of `-` after text | 7,873,049 → 5,147 | 71.86 → 2.28 ms | 78.42 → 3.33 ms | 31.6 | 1.97 |
+| A line of backticks after text | 7,873,049 → 5,147 | 39.53 → 2.16 ms | 41.83 → 2.70 ms | 18.3 | 1.97 |
+| A line of backticks in a fence | 7,875,118 → 13,358 | 73.66 → 6.10 ms | 76.14 → 6.53 ms | 12.1 | 1.78 |
+| A line of only digits | 8,390,619 → 142,043 | 41.49 → 4.82 ms | 46.93 → 6.35 ms | 8.6 | 1.61 |
+| `**[` + `](` | 8,402,948 → 378,859 | 270.76 → 16.21 ms | 288.30 → 17.82 ms | 16.7 | 1.96 |
+| `*[a](b*` + `)` | 8,419,355 → 142,100 | 163.42 → 6.60 ms | 175.86 → 8.01 ms | 24.8 | 1.63 |
+| `\(` at the start of a cell | 8,403,364 → 136,464 | 101.95 → 8.52 ms | 105.51 → 10.81 ms | 12.0 | 1.49 |
+| `[!NOTE]` + `*[` | 8,419,356 → 247,850 | 512.06 → 21.72 ms | 561.78 → 25.74 ms | 23.6 | 1.94 |
+| A backtick with `[x](y`, again and again | 1,297,005 → 116,589 | 80.57 → 5.63 ms | 99.35 → 7.05 ms | 14.3 | 1.42 |
+| `**[x](a*b)** ` + `*` | 8,400,817 → 381,368 | 1,178.82 → 31.68 ms | 2,113.50 → 49.50 ms | 37.2 | 1.96 |
+| `**[x](a*b)** ` + backticks | 8,443,981 → 381,380 | 970.48 → 19.95 ms | 992.80 → 22.96 ms | 48.6 | 1.96 |
+| `**[x](a*b)** ` + `[a` | 8,400,817 → 379,162 | 273.06 → 16.83 ms | 279.27 → 17.88 ms | 16.2 | 1.96 |
+
+In Swift the same inputs, and stars after `**[`, read 2.0 times as much or less for twice the text. `[]` again and again was cubic in Swift: 3,200 characters took more than 40 seconds, and now less than 1 second.
+
+**These still grow with the square of their length,** because their output does. [Limits](LIMITS.md#costs-that-still-grow) has the whole list.
+
+| Input | JSON of all changes, 2 KB → 4 KB | Characters read at 4 KB | Median at 4 KB |
+| --- | ---: | ---: | ---: |
+| The opening line of a fence, three backticks + `a` | 1,764,721 → 8,370,545 | 7,879,202 | 64.53 ms |
+| `**[` + backticks | 2,269,242 → 8,734,778 | 8,402,948 | 376.60 ms |
 
 Ordinary text against `6095e57`, in pairs with the order changed each time (n = 30 after 6 warm-up runs, 64 KB, pieces of 1, 8 and 64 characters, document and stream). The values are medians, after divided by before. They move by about 0.05 between runs:
 
@@ -125,6 +143,8 @@ Ordinary text against `6095e57`, in pairs with the order changed each time (n = 
 | One paragraph with bold, italic and code, document / stream | 1.00 / 0.96 | 1.06 / 1.03 | 1.08 / 1.04 |
 | Many short blocks, document / stream | 0.97 / 0.95 | 1.10 / 1.08 | 1.17 / 1.05 |
 | One paragraph with many links, document | 1.06 | 1.22 | 1.26 |
+
+The same comparison against `0414cbc`, with six texts of 64 KB: ASCII, CJK, styles, short blocks, links and lines (n = 24 after 4 warm-up runs). In TypeScript the medians are 0.98 to 1.10 times those before, except one value of 0.81. In Swift, one process for each version, the medians of 15 runs are 0.80 to 0.99 times those before, for five of the texts.
 
 ### Write and reuse (`writeAnswerMarkdown` and `reuseAnswerBlocks`)
 
@@ -166,7 +186,7 @@ A test of ten real minutes with 100 streams and 100 documents made 5,223,200 upd
 
 ## Size
 
-Shipped `dist/*.js` concatenated with gzip level 9 (`npm run test:integration`, Node 24.24.0): **45,675 B** (budget: 46,000 B). Bundles by esbuild 0.28.1, minified and with gzip level 9:
+Shipped `dist/*.js` concatenated with gzip level 9 (`npm run test:integration`, Node 24.24.0): **45,706 B** (budget: 46,000 B). Bundles by esbuild 0.28.1, minified and with gzip level 9. They were measured before the last change of the engine, and not again:
 
 | What an app imports | 0.1.0 | Current |
 | --- | ---: | ---: |

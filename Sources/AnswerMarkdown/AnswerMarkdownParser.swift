@@ -869,7 +869,10 @@ struct InlineReader {
   }
 
   /// The earliest label whose `]` or destination can still arrive. One pass, however many brackets there are.
-  private func pendingLink(_ lo: Int, _ hi: Int, protected: [Span] = [], firstOpener: Bool = false) -> (start: Int, end: Int)? {
+  /// `goesOn`: other text than `(` follows, so a `]` at the end starts no destination.
+  private func pendingLink(
+    _ lo: Int, _ hi: Int, protected: [Span] = [], firstOpener: Bool = false, goesOn: Bool = false
+  ) -> (start: Int, end: Int)? {
     var lastClose = hi - 1
     while lastClose >= lo && (units[lastClose] != 41 || units.isEscaped(lastClose, from: lo)) { lastClose -= 1 }
     var start = -1
@@ -883,7 +886,7 @@ struct InlineReader {
         // A checkpoint must keep the first opener, even when its label is another '['.
         if start < 0 || !firstOpener { start = i }
       } else if start >= 0 {
-        if i == hi - 1 { return (start, i) }
+        if i == hi - 1 { return goesOn ? nil : (start, i) }
         if units[i + 1] == 40 && (!extended || i > start + 1) {
           if i > lastClose { return (start, i) }
           if extended {
@@ -966,8 +969,13 @@ struct InlineReader {
   /// a marker looks at the scalar before it, and a pair of backslashes is never cut.
   ///
   /// With `passesOpeners`, an opener without a closer does not end it. Then the answer holds until one of `passed` closes.
-  func decided(_ lo: Int, _ end: Int, afterText: Bool, passesOpeners: Bool = false, limit: Int = .max) -> Decided {
-    var found = Decided(last: lo, end: lo, inside: inside)
+  /// `isAgain`: such an answer did not hold, so this one passes as few openers as it can: no new kind after the first span.
+  func decided(
+    _ lo: Int, _ end: Int, afterText: Bool, passesOpeners: Bool = false, isAgain: Bool = false, limit: Int = .max, tries: Int = 16
+  ) -> Decided {
+    var found = Decided(last: lo, end: lo, skip: skip, inside: inside)
+    // Each try reads the text again. To decide nothing is right for every text.
+    if tries == 0 { return found }
     if !hasMarker(lo, end) {
       found.end = max(lo, units.beforeAddress(lo, end) - 2)
       if found.end > lo && isLowSurrogate(units[found.end]) { found.end -= 1 }
@@ -978,10 +986,11 @@ struct InlineReader {
     // While a destination or a formula is open, a full read sees no mark after its start, so none decides what is before it.
     let visible = beforePendingDestination(lo, end)
     var hi = beforeOpenFormula(lo, visible)
+    func goesOn(_ at: Int) -> Bool { at < end && units[at] != 40 }
     // The next unit can open a formula.
     if math && hi == visible && hi > lo && (units[hi - 1] == 36 || units[hi - 1] == 92) && !units.isEscaped(hi - 1, from: lo) { hi -= 1 }
     var other: Other? = extended && (skip != 0 || hasLinkPair(lo, hi)) ? defaultScan(lo, hi, .undecided) : nil
-    var bracket = min(limit, openLink(lo, hi, passesOpeners: passesOpeners), units.beforeAddress(lo, end))
+    var bracket = min(limit, openLink(lo, hi, passesOpeners: passesOpeners, other), units.beforeAddress(lo, end))
     if let open = other?.open.first(where: { !passesOpeners || Openers(units[$0]).isEmpty }) {
       bracket = min(bracket, open)
       // Later text can still put these into a span of the default scan.
@@ -994,7 +1003,9 @@ struct InlineReader {
       if stopped || at > bracket { return true }
       if why != .dead && at < blocker { blocker = at }
       if passesOpeners && why == .open {
-        passed.insert(Openers(units[at]))
+        let kind = Openers(units[at])
+        if isAgain && found.runs > 0 && !found.passed.union(passed).contains(kind) { return true }
+        passed.insert(kind)
         return false
       }
       return why == .open || why == .openMath || why == .openAddress
@@ -1027,24 +1038,26 @@ struct InlineReader {
       found.end -= (found.end - slashes) & 1
       if found.end > found.last && isLowSurrogate(units[found.end]) { found.end -= 1 }
       // The healing reads the text before an opener as if it ended there, so a label is never cut either.
-      found.end = openBracket(found.last, found.end)
+      found.end = openBracket(found.last, found.end, goesOn: goesOn(found.end))
     } else {
       found.end = found.last
     }
     // A later `]` finds its `[` also inside a closed span.
-    let open: Int = found.end > lo ? openLink(lo, found.end) : found.end
+    let open: Int = found.end > lo ? openLink(lo, found.end, goesOn: goesOn(found.end), other) : found.end
     if open < found.end {
-      if !passesOpeners { return decided(lo, end, afterText: afterText, limit: open) }
+      if !passesOpeners { return decided(lo, end, afterText: afterText, limit: open, tries: tries - 1) }
       found.passed.insert(.bracket)
     }
     // A formula that opens before the end of a span of the default scan can take that end away.
     if let cut = other?.spans.first(where: { $0.lowerBound < found.end && found.end < $0.upperBound }),
       (found.end..<cut.upperBound).contains(where: { units[$0] == 96 || (math && (units[$0] == 36 || units[$0] == 92)) })
     {
-      return decided(lo, end, afterText: afterText, passesOpeners: passesOpeners, limit: cut.lowerBound)
+      return decided(lo, end, afterText: afterText, passesOpeners: passesOpeners, isAgain: isAgain, limit: cut.lowerBound, tries: tries - 1)
     }
     // An open star or backtick of the default scan also decides which links after it stay.
-    if passesOpeners, let other { for at in other.open where at < found.end || units[at] != 91 { found.passed.insert(Openers(units[at])) } }
+    if passesOpeners, let other {
+      for at in other.open where at < found.end || (units[at] != 91 && (!isAgain || hasLinkPair(at, hi))) { found.passed.insert(Openers(units[at])) }
+    }
     found.inside = units.inAddress(found.inside, found.last, found.end)
     found.skip = skip(after: found.end, from: lo, other)
     return found
@@ -1061,22 +1074,29 @@ struct InlineReader {
 
   /// The first `[` that `pendingLink` can still find in a longer text, also inside a closed span, or `hi`.
   /// With `passesOpeners`, only one that has its `]`.
-  private func openBracket(_ lo: Int, _ hi: Int, passesOpeners: Bool = false) -> Int {
+  private func openBracket(_ lo: Int, _ hi: Int, passesOpeners: Bool = false, known: [Span] = [], goesOn: Bool = false) -> Int {
     var start = hi
     if units.find(91, lo, hi) == hi { return hi }
     // The last '[' has no label in `[[]`, and then one in the destination can open a link.
     for isFirst in [true, false] {
-      if let pending = pendingLink(lo, hi, firstOpener: isFirst), !passesOpeners || pending.end < hi { start = min(start, pending.start) }
+      if let pending = pendingLink(lo, hi, protected: known, firstOpener: isFirst, goesOn: goesOn), !passesOpeners || pending.end < hi { start = min(start, pending.start) }
     }
     return start
   }
 
   /// The same, also when only a bracket in code or in a formula closes the label, which `beforePendingDestination` does not read.
-  private func openLink(_ lo: Int, _ hi: Int, passesOpeners: Bool = false) -> Int {
-    let bracket = openBracket(lo, hi, passesOpeners: passesOpeners)
-    guard extended && units.find(91, lo, bracket) < bracket else { return bracket }
-    let protected = protectedSpans(lo, hi)
-    guard !protected.isEmpty, let pending = pendingLink(lo, hi, protected: protected) else { return bracket }
+  private func openLink(_ lo: Int, _ hi: Int, passesOpeners: Bool = false, goesOn: Bool = false, _ other: Other?) -> Int {
+    let protected = extended && units.find(91, lo, hi) < hi ? protectedSpans(lo, hi) : []
+    // Code and formulas that both scans read in the same way are final, so a bracket in them is no part of a link.
+    var known = protected
+    if let other, !protected.isEmpty {
+      let starts = Set(other.spans.map(\.lowerBound))
+      known.removeAll { !starts.contains($0.start) }
+    }
+    let bracket = openBracket(lo, hi, passesOpeners: passesOpeners, known: known, goesOn: goesOn)
+    guard units.find(91, lo, bracket) < bracket, !protected.isEmpty, let pending = pendingLink(lo, hi, protected: protected, goesOn: goesOn),
+      !passesOpeners || pending.end < hi
+    else { return bracket }
     return min(bracket, pending.start)
   }
 
@@ -1145,8 +1165,10 @@ struct InlineReader {
   }
 
   /// The context that `lo..<hi` needs, and the range `low..<high` that can be cut out while keeping inline reads identical.
-  func shorten(_ lo: Int, _ hi: Int) -> (low: Int, high: Int, run: Int)? {
-    if hasLinkPair(lo, hi) { return nil }
+  func shorten(_ lo: Int, _ hi: Int, continues: Bool) -> (low: Int, high: Int, run: Int)? {
+    // A `[` without a label never opens a link.
+    let hasLabel = (lo..<hi).contains(where: { units[$0] == 91 && !($0 + 1 < hi && units[$0 + 1] == 93) })
+    if hasLabel && hasLinkPair(lo, hi) { return nil }
     var openers: [Int: Int] = [:]
     // Only a cut inside one run of a single mark keeps an open address.
     var needsRun = false
@@ -1205,7 +1227,7 @@ struct InlineReader {
     }
     if high <= low {
       if needsRun { return nil }
-      let isSafe: (Int, Int, Int) -> Bool = units.find(91, lo, hi) < hi ? isPlainSeam : isUnlinkedSeam
+      let isSafe: (Int, Int, Int) -> Bool = hasLabel ? isPlainSeam : isUnlinkedSeam
       low = findSeam(lo, hi, start: lowStart, step: 1, low: lo + 1, high: plainEnd, test: isSafe)
       if low < 0 || low - lo > 64 { return nil }
       var limit = plainEnd
@@ -1215,7 +1237,7 @@ struct InlineReader {
       if hasOddBackticks(low, high, from: low) { return nil }
       if hasUnclosedBracket(lo, low) && units.find(93, low, high) < high { return nil }
     }
-    let read = runs(lo, hi, streaming: true, continues: false, recordStarts: true)
+    let read = runs(lo, hi, streaming: true, continues: continues, recordStarts: true)
     let run: Int? = read.starts.last(where: { $0 <= low })
     let nextStart: Int = read.starts.first(where: { $0 > low }) ?? high
     guard let run, nextStart >= high else { return nil }
@@ -1265,7 +1287,14 @@ struct OpenText: Sendable {
   private var ahead: Point?
   private var open: OpenRun?
   /// A short form of a long unclosed tail without complete spans.
-  private var shortForm: Short?
+  private var shortForm: Short? {
+    get { shortForms.first }
+    set {
+      if let newValue { shortForms = [newValue] } else if !shortForms.isEmpty { shortForms = [] }
+    }
+  }
+  /// None or one. It is large and rare, and this text moves with each update, so it stands outside.
+  private var shortForms: [Short] = []
 
   /// Up to this length a read of `tail` is as fast as the bookkeeping.
   static let short = 256
@@ -1307,6 +1336,8 @@ struct OpenText: Sendable {
 
   /// A long rest without a complete span, kept in a short form that later text reads in the same way.
   private struct Short: Sendable {
+    /// Where the rest starts.
+    let start: Point
     var units: [UInt16]
     var at: Int
     var run: Int
@@ -1432,8 +1463,11 @@ struct OpenText: Sendable {
     tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
       if let open, extends(open, units, hi) { return .open }
-      if let shortForm, shortForm.fed <= hi,
-        !(shortForm.stop != 0 && (shortForm.fed..<hi).contains(where: { units[$0] == shortForm.stop }))
+      // A form that does not stay short is no help: the next read can find an open run in its place.
+      if let shortForm, shortForm.fed <= hi, shortForm.units.count < 2 * Self.short,
+        !(shortForm.fed..<hi).contains(where: {
+          (shortForm.stop != 0 && units[$0] == shortForm.stop) || shortForm.start.openers.canClose(with: units[$0])
+        })
       {
         return .short
       }
@@ -1487,7 +1521,7 @@ struct OpenText: Sendable {
         }
       }
       shortForm = nil
-      effectiveStart = .base
+      effectiveStart = self.start()
     }
     let known = open
     let stop: UInt16 = keepsAll ? headingMark : 0
@@ -1524,13 +1558,15 @@ struct OpenText: Sendable {
     open = run
     if case .open = effectiveStart { return change }
     shortForm = nil
+    var isAgain = false
     if case .base = effectiveStart {
+      isAgain = ahead != nil
       ahead = nil
       if !keepsAll { commit(work: &work) }
     }
-    if tail.count > Self.short { moveAhead(work: &work) }
-    if open == nil && ahead == nil && heals && tail.count > Self.short {
-      shortForm = makeShort(stop: stop, work: &work)
+    if tail.count > Self.short { moveAhead(isAgain: isAgain, work: &work) }
+    if open == nil && heals && tail.count > Self.short {
+      shortForm = makeShort(from: ahead ?? base, stop: stop, work: &work)
     }
     return change
   }
@@ -1563,34 +1599,37 @@ struct OpenText: Sendable {
     shortForm = nil
   }
 
-  var hasShortcut: Bool { ahead != nil || open != nil || shortForm != nil }
+  var hasShortcut: Bool { ahead != nil || open != nil || !shortForms.isEmpty }
 
-  private mutating func moveAhead(work: inout ParseWork) {
+  private mutating func moveAhead(isAgain: Bool, work: inout ParseWork) {
     var next = ahead ?? base
     let from = next.at
     tail.withUnsafeBufferPointer { units in
       let hi = units.trimmedEnd(0, units.count)
       if hi <= from { return }
       work.read += hi - from
-      let decided = InlineReader(units: units, math: true, skip: next.skip, inside: next.inside).decided(from, hi, afterText: next.text.units > 0, passesOpeners: true)
+      let decided = InlineReader(units: units, math: true, skip: next.skip, inside: next.inside).decided(from, hi, afterText: next.text.units > 0, passesOpeners: true, isAgain: isAgain)
       next.move(by: decided, in: units)
     }
     if next.at > from { ahead = next }
   }
 
-  private func makeShort(stop: UInt16, work: inout ParseWork) -> Short? {
-    tail.withUnsafeBufferPointer { units in
-      let hi = units.trimmedEnd(0, units.count)
-      guard hi > Self.short, base.skip == 0 else { return nil }
-      let reader = InlineReader(units: units, math: true, inside: base.inside)
+  /// Without a complete span the default scan can have marks of its own, but no link, so `start.skip` changes no run here.
+  private func makeShort(from start: Point, stop: UInt16, work: inout ParseWork) -> Short? {
+    tail.withUnsafeBufferPointer { tail -> Short? in
+      let fed = tail.trimmedEnd(0, tail.count)
+      let hi = fed - start.at
+      guard hi > Self.short else { return nil }
+      let units = AnswerUnits(rebasing: tail[start.at...])
+      let reader = InlineReader(units: units, math: true, inside: start.inside)
       work.read += hi
-      guard let cut = reader.shorten(0, hi) else { return nil }
-      let fullRead = reader.runs(0, hi, streaming: true, continues: false, recordStarts: true)
+      guard let cut = reader.shorten(0, hi, continues: start.hasRuns) else { return nil }
+      let fullRead = reader.runs(0, hi, streaming: true, continues: start.hasRuns, recordStarts: true)
       guard fullRead.canBeShort else { return nil }
       let nextUnits = Array(units[0..<cut.low]) + Array(units[cut.high..<hi])
       work.copied += nextUnits.count
       let read = nextUnits.withUnsafeBufferPointer { buf in
-        InlineReader(units: buf, math: true, inside: base.inside).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+        InlineReader(units: buf, math: true, inside: start.inside).runs(0, buf.count, streaming: true, continues: start.hasRuns, recordStarts: true)
       }
       guard read.canBeShort, fullRead.runs.count == read.runs.count, fullRead.opensWithText == read.opensWithText,
         let at = read.starts.firstIndex(of: cut.run), fullRead.starts.firstIndex(of: cut.run) == at
@@ -1599,8 +1638,8 @@ struct OpenText: Sendable {
       let quiet: Int = (0..<hi).contains(where: { units[$0] == 58 && units.hasPrefix("://", at: $0, hi) }) ? read.quiet : 0
       if at == read.runs.count {
         return Short(
-          units: nextUnits, at: cut.low, run: cut.run, context: [],
-          text: Kept(), joined: false, fed: hi, stop: stop,
+          start: start, units: nextUnits, at: cut.low, run: cut.run, context: [],
+          text: Kept(), joined: false, fed: fed, stop: stop,
           prefixRuns: read.runs, opensWithText: read.opensWithText, runStyle: nil, quiet: quiet)
       }
       guard sameRunStyle(fullRead.runs[at], read.runs[at]) else { return nil }
@@ -1628,15 +1667,15 @@ struct OpenText: Sendable {
       } else {
         shown.add(units, cut.run..<cut.high)
       }
-      let joined = at == 0 && cut.run == 0 && base.text.units > 0 && read.opensWithText
+      let joined = at == 0 && cut.run == 0 && start.text.units > 0 && read.opensWithText
       if joined {
-        shown.units += base.text.units
-        shown.bytes += base.text.bytes
+        shown.units += start.text.units
+        shown.bytes += start.text.bytes
       }
       guard shown.units > 0 else { return nil }
       return Short(
-        units: nextUnits, at: cut.low, run: cut.run, context: context,
-        text: shown, joined: joined, fed: hi, stop: stop,
+        start: start, units: nextUnits, at: cut.low, run: cut.run, context: context,
+        text: shown, joined: joined, fed: fed, stop: stop,
         prefixRuns: Array(read.runs[0..<at]), opensWithText: read.opensWithText, runStyle: read.runs[at], quiet: quiet)
     }
   }
@@ -1651,16 +1690,16 @@ struct OpenText: Sendable {
     }
     work.read += short.units.count
     let read = short.units.withUnsafeBufferPointer { buf in
-      InlineReader(units: buf, math: true, inside: base.inside).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+      InlineReader(units: buf, math: true, inside: short.start.inside).runs(0, buf.count, streaming: true, continues: short.start.hasRuns, recordStarts: true)
     }
     if !read.canBeShort || (short.quiet > 0 && short.quiet != read.quiet) { return nil }
     guard read.opensWithText == short.opensWithText, let at = read.starts.firstIndex(of: short.run) else { return nil }
-    let shift = base.text.units > 0 && !read.opensWithText ? 1 : 0
+    let shift = short.start.text.units > 0 && !read.opensWithText ? 1 : 0
     let change: RunsChange
     var looseUTF16: [UInt16] = []
     if at == read.runs.count {
       guard short.runStyle == nil, sameRunList(read.runs, short.prefixRuns) else { return nil }
-      let keepRun = base.runs + shift + at
+      let keepRun = short.start.runs + shift + at
       change = RunsChange(keep: keepRun, text: Kept(), runs: [], joins: false)
     } else {
       guard let style = short.runStyle, sameRunStyle(read.runs[at], style),
@@ -1677,21 +1716,21 @@ struct OpenText: Sendable {
       let loose = String(runText[idx...])
       if shortenIfLong && short.units.count >= 128 { looseUTF16 = Array(loose.utf16) }
       work.copied += loose.utf16.count
-      let keepRun = base.runs + shift + at
+      let keepRun = short.start.runs + shift + at
       var outRuns: [AnswerRun] = [AnswerRun(text: loose)]
       if at + 1 < read.runs.count { outRuns.append(contentsOf: read.runs[(at + 1)...]) }
       change = RunsChange(keep: keepRun, text: short.text, runs: outRuns, joins: true)
     }
     if shortenIfLong && short.units.count >= 128 {
       let cut = short.units.withUnsafeBufferPointer { buf in
-        InlineReader(units: buf, math: true, inside: base.inside).shorten(0, buf.count)
+        InlineReader(units: buf, math: true, inside: short.start.inside).shorten(0, buf.count, continues: short.start.hasRuns)
       }
       if let cut, cut.run == short.run, cut.high > short.at, cut.low >= short.at {
         let more = Array(short.units[short.at..<cut.low])
         if !more.contains(91) {
           let kept = Array(short.units[0..<cut.low]) + Array(short.units[cut.high...])
           let keptRead = kept.withUnsafeBufferPointer { buf in
-            InlineReader(units: buf, math: true, inside: base.inside).runs(0, buf.count, streaming: true, continues: false, recordStarts: true)
+            InlineReader(units: buf, math: true, inside: short.start.inside).runs(0, buf.count, streaming: true, continues: short.start.hasRuns, recordStarts: true)
           }
           if keptRead.canBeShort && keptRead.runs.count == read.runs.count && keptRead.opensWithText == short.opensWithText,
             let keptAt = keptRead.starts.firstIndex(of: short.run), keptAt == at
@@ -1745,7 +1784,10 @@ struct OpenText: Sendable {
       if units[hi - 1] == (closer == 36 ? 36 : 92) { return nil }
     case .text:
       if isInlineUnit(units[hi - 1]) && !(units[hi - 1] == 91 && units[hi - 2] == 91) { return nil }
-    case .address, .hidden: break
+    case .address(let isLink):
+      // A parenthesis directly after this bracket starts a destination.
+      if isLink && units[hi - 1] == 93 { return nil }
+    case .hidden: break
     }
     var text = Kept(units: last.text.utf16.count, bytes: last.text.utf8.count)
     if change.joins && change.runs.count == 1 {
@@ -1937,6 +1979,8 @@ struct Prose: Sendable {
   /// Non-zero when `#`, `##` or `###` on its own line has joined with following text to form an ATX heading.
   var headingLevel = 0
   var text = OpenText()
+  /// The open line has only digits and is long, so it is text until a dot or a parenthesis comes directly after them.
+  var isNumber = false
   /// `text` has every unit of a paragraph, because together they can still become a heading.
   var isWhole: Bool
   /// Where the source goes on: after the last text of a line, or at the start of the next one.
@@ -2376,7 +2420,8 @@ struct BlockReader {
     case 48...57:
       var i = lo
       while i < hi && isDigit(units[i]) { i += 1 }
-      return i == hi || (i == hi - 1 && (units[i] == 46 || units[i] == 41))
+      // A longer line of digits is text for now. `readProse` looks again when a dot or a parenthesis comes.
+      return (i == hi && hi - lo < OpenLine.short) || (i == hi - 1 && (units[i] == 46 || units[i] == 41))
     default: return false
     }
   }
@@ -2538,6 +2583,10 @@ struct BlockReader {
       let text = units.trimmed(at, feed)
       if !text.isEmpty {
         if (prose.quote || prose.headingLevel > 0) && units.hasLineBreak(at, text.upperBound) { return nil }
+        if prose.isNumber, let next = (at..<text.upperBound).first(where: { !isDigit(units[$0]) }) {
+          if units[next] == 46 || units[next] == 41 { return nil }
+          prose.isNumber = false
+        }
         prose.text.add(units, at..<text.upperBound, work: &work)
         if !prose.quote || prose.firstLine, units.find(124, at, text.upperBound) < text.upperBound { prose.pipe = true }
         prose.at = text.upperBound
@@ -2547,7 +2596,7 @@ struct BlockReader {
         return end + 1
       }
       let whole = units.trimmed(prose.lineStart, feed)
-      if !prose.quote && prose.headingLevel == 0 && boldEnd(units, whole.lowerBound, whole.upperBound, extended: extended) != nil { return nil }
+      if !prose.quote && boldEnd(units, whole.lowerBound, whole.upperBound, extended: extended) != nil { return nil }
       if !prose.quote && document && units.isFormulaLine(whole.lowerBound, whole.upperBound) { return nil }
       if feed == end {
         flushProse(&prose, fresh: fresh, isOpen: false)
@@ -2596,6 +2645,7 @@ struct BlockReader {
       prose.lineStart = line.start
       if !line.complete {
         prose.insideLine = true
+        prose.isNumber = !prose.quote && !undecided && (line.lo..<line.hi).allSatisfy { isDigit(units[$0]) }
         prose.at = before == nil ? line.hi : line.start
         flushProse(&prose, fresh: fresh, isOpen: true, before: before)
         return end + 1

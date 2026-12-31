@@ -253,6 +253,145 @@ const ADVERSARIAL_CASES = [
     modes: ["doc"],
     closer: "@host.example/path",
   },
+  // Lines of marks or digits, and marks after a complete link or label.
+  {
+    id: "29-dashes-after-text",
+    make: (n) => "intro\n" + rep("-", n),
+    modes: ["doc", "stream"],
+    closer: " - x\nend",
+  },
+  {
+    id: "30-stars-after-text",
+    make: (n) => "intro\n" + rep("*", n),
+    modes: ["doc", "stream"],
+    closer: " * x** end",
+  },
+  {
+    id: "31-underscores-after-text",
+    make: (n) => "intro\n" + rep("_", n),
+    modes: ["doc", "stream"],
+    closer: " _\t_ end",
+  },
+  {
+    id: "32-spaced-divider-after-text",
+    make: (n) => "intro\n" + rep("- ", n),
+    modes: ["doc", "stream"],
+    closer: "-x\nend",
+  },
+  {
+    id: "33-backticks-after-text",
+    make: (n) => "intro\n" + rep("`", n),
+    modes: ["doc", "stream"],
+    closer: "js\ncode\n",
+  },
+  {
+    id: "34-tildes-after-text",
+    make: (n) => "intro\n" + rep("~", n),
+    modes: ["doc", "stream"],
+    closer: " a ~ end",
+  },
+  {
+    id: "35-backticks-in-a-fence",
+    make: (n) => "```\ncode\n" + rep("`", n),
+    modes: ["doc", "stream"],
+    closer: " x\nmore",
+  },
+  {
+    id: "36-tildes-in-a-fence",
+    make: (n) => "~~~js\ncode\n" + rep("~", n),
+    modes: ["doc", "stream"],
+    closer: " \nafter",
+  },
+  {
+    id: "37-only-digits",
+    make: (n) => rep("1", n),
+    modes: ["doc", "stream"],
+    closer: ". item\n2. next",
+  },
+  {
+    id: "38-digits-after-text",
+    make: (n) => "intro\n" + rep("1", n),
+    modes: ["doc", "stream"],
+    closer: ") item",
+  },
+  {
+    id: "39-digits-then-text",
+    make: (n) => "intro\n" + rep("1", n),
+    modes: ["doc", "stream"],
+    closer: " a.b) c\nend",
+  },
+  {
+    id: "40-bold-label-repeated-label-end",
+    make: (n) => "**[" + rep("](", n),
+    modes: ["doc", "stream"],
+    closer: "x](y)** end",
+  },
+  {
+    id: "41-italic-link-with-star-repeated-parenthesis",
+    make: (n) => "*[a](b*" + rep(")", n),
+    modes: ["doc", "stream"],
+    closer: "* end*",
+  },
+  {
+    id: "42-formula-start-in-a-cell",
+    make: (n) => "| a | b |\n| --- | --- |\n| " + rep("\\(", n),
+    modes: ["doc", "stream"],
+    closer: "x\\| y\\) | end |\nnext",
+  },
+  {
+    id: "43-callout-repeated-star-and-bracket",
+    make: (n) => "[!NOTE]" + rep("*[", n),
+    modes: ["doc", "stream"],
+    closer: "a](https://example.com)* end",
+  },
+  {
+    id: "44-quote-callout-repeated-star-and-bracket",
+    make: (n) => "> [!NOTE] " + rep("*[", n),
+    modes: ["doc", "stream"],
+    closer: "a]* end\nnext",
+  },
+  {
+    id: "45-bold-label-repeated-star",
+    make: (n) => "**[" + rep("*", n),
+    modes: ["doc", "stream"],
+    closer: "a](b)** end",
+  },
+  {
+    id: "46-bold-link-with-star-then-stars",
+    make: (n) => "**[x](a*b)** " + rep("*", n),
+    modes: ["doc", "stream"],
+    closer: "y** end",
+  },
+  {
+    id: "47-italic-link-with-star-then-stars",
+    make: (n) => "*[x](a*b)* " + rep("*", n),
+    modes: ["doc", "stream"],
+    closer: "y* end",
+  },
+  {
+    id: "48-bold-link-with-star-then-backticks",
+    make: (n) => "**[x](a*b)** " + rep("`", n),
+    modes: ["doc"],
+    closer: "y` *z* `[u](v) end",
+  },
+  {
+    id: "49-bold-link-with-star-then-brackets",
+    make: (n) => "**[x](a*b)** " + rep("[a", n),
+    modes: ["doc"],
+    closer: "](https://example.com) end",
+  },
+  {
+    id: "50-repeated-backtick-and-open-link",
+    make: (n) => rep("`[x](y ", n),
+    modes: ["doc"],
+    closer: "z) ` end",
+  },
+  {
+    id: "51-repeated-empty-label",
+    make: (n) => rep("[]", n),
+    modes: ["doc", "stream"],
+    closer: "(x) [y](z) end",
+  },
 ]
 
 function measurePublicParsed(text, mode, label) {
@@ -693,5 +832,61 @@ test("pending address suffixes and repeated schemes take linear work", (t) => {
       return doc.stats().parsed
     })
     assert.ok(work.slice(1).every((value, i) => value <= MAX_DOUBLING * work[i]), suffix + work)
+  }
+})
+
+// Each start with its repeated marks, and then each way to go on. The marks are long enough for a checkpoint and a short form.
+test("lines of marks, digits and marks after a link equal a full read after each character, with each end", () => {
+  const starts = [
+    ["intro\n", "-"], ["intro\n", "* "], ["- item\n", "_"], ["intro\n", "`"], ["| a |\n|---|\n| b |\n", "~"], ["```\ncode\n", "`"],
+    ["~~~options\nA\n", "~"], ["", "1"], ["intro\n", "7"], ["- item\n", "0"], ["**[", "]("], ["*[a](b*", ")"], ["| a |\n|---|\n| ", "\\("],
+    ["| a |\n|---|\n| x ", "a\\"], ["> [!NOTE]", "*["], ["**[", "*"], ["**[x](a*b)** ", "*"], ["*[x](a*b)* ", "`"], ["- **[x](a*b)** ", "[a"], ["", "`[x](y "],
+    ["x ", "\\"],
+  ]
+  const ends = ["\n\nend", " a\nend", ". a) b", "`c` [d](e) f", "*g* **h**", "](i) *j", "\t- k", "$$l$$ \\) | m", "\\| n\n", "\r\n- o\r\n"]
+  const grammars = [{ streaming: true }, { streaming: true, extendedMarkdown: true }]
+  for (const [start, unit] of starts) {
+    const base = start + rep(unit, 700)
+    for (const end of ends) {
+      const doc = createAnswerDocument()
+      const streams = grammars.map((options) => createAnswerMarkdownStream(options))
+      // The hold rule hides the first 1,024 units of some lines, so a long piece comes first.
+      const full = base + rep(unit, 400) + rep(unit, 30) + end
+      let text = ""
+      const add = (piece) => {
+        text += piece
+        const label = `${JSON.stringify(start + unit)} + ${JSON.stringify(end)} at ${text.length}`
+        doc.append(piece)
+        const whole = createAnswerDocument()
+        whole.append(text)
+        assert.deepEqual(plain(doc.snapshot().nodes), plain(whole.snapshot().nodes), label)
+        streams.forEach((stream, i) => assert.deepEqual(plain(stream.append(piece).blocks), plain(parseAnswerMarkdown(text, grammars[i])), label))
+      }
+      add(base)
+      add(rep(unit, 400))
+      for (const char of full.slice(text.length)) add(char)
+      doc.finish()
+      assert.deepEqual(plain(doc.snapshot().nodes), plain(parseAnswerDocument(full).nodes))
+      // A longer text after the end goes on from the state before it.
+      doc.sync(full + "x")
+      const longer = createAnswerDocument()
+      longer.append(full + "x")
+      assert.deepEqual(plain(doc.snapshot().nodes), plain(longer.snapshot().nodes))
+    }
+  }
+})
+
+test("regression: the empty run after a complete span stays when only stars follow an open label", () => {
+  for (const start of ["**[*[", "x **[**[", "- a **[**["]) {
+    const doc = createAnswerDocument()
+    let text = ""
+    for (const char of start + "*".repeat(600)) {
+      text += char
+      doc.append(char)
+      if (text.length < 60) continue
+      const whole = createAnswerDocument()
+      whole.append(text)
+      assert.deepEqual(plain(doc.snapshot().nodes), plain(whole.snapshot().nodes), `${start} at ${text.length}`)
+    }
   }
 })

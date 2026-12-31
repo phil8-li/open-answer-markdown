@@ -48,6 +48,8 @@ public struct AnswerDocument: Sendable {
   private var fastIsGuarded = false
   /// The last line of the last node, when text without a newline goes on in it.
   private var openLine: OpenLine?
+  /// The open line is a divider, or only the marks that open or close a fence.
+  private var marks: OpenMarks?
   private var rewrites = 0
   /// Nodes before this one have their `settled` flag.
   private var flagged = 0
@@ -57,6 +59,12 @@ public struct AnswerDocument: Sendable {
   private var judgedFence: JudgedFence?
   /// The open end before `finish`, so that a longer text goes on from there.
   private var paused: Paused?
+
+  /// More of `unit` can follow, and also spaces when `isDivider`. Nil: only white space can.
+  private struct OpenMarks: Sendable {
+    var unit: UInt16?
+    var isDivider: Bool
+  }
 
   private struct Paused: Sendable {
     let nodes: [AnswerNode]
@@ -126,7 +134,7 @@ public struct AnswerDocument: Sendable {
     undoFinish(edit: &edit)
     let next = units.withUnsafeBufferPointer { hold.shownEnd($0) }
     if next > shown {
-      if canSkipSpaces(from: shown, to: next) {
+      if canSkip(from: shown, to: next) {
         work.read += next - shown
         shown = next
         return edit.change(to: &snapshot)
@@ -137,15 +145,44 @@ public struct AnswerDocument: Sendable {
     return edit.change(to: &snapshot)
   }
 
-  /// Trailing whitespace on an open line outside a fence cannot change any block until more text follows.
-  private func canSkipSpaces(from start: Int, to end: Int) -> Bool {
-    guard start > 0, !hold.inFence else { return false }
-    if case .fence = safe.context { return false }
+  /// More marks of a divider or of a fence change nothing. Trailing whitespace on an open line outside the body of a fence cannot change
+  /// any block until more text follows.
+  private mutating func canSkip(from start: Int, to end: Int) -> Bool {
+    if let marks, (start..<end).allSatisfy({ units[$0] == marks.unit || (marks.isDivider && units[$0] == 32) }) { return true }
+    if marks == nil {
+      guard start > 0, !hold.inFence else { return false }
+      if case .fence = safe.context { return false }
+    }
     for i in start..<end {
       let u = units[i]
       if !isJSTrimWhitespace(u) || u == 10 || u == 13 || u & 0xFFFE == 0x2028 { return false }
     }
+    // Only spaces can stand between the marks of a divider, and nothing between those of a fence.
+    marks?.unit = nil
     return true
+  }
+
+  private func isMarkOrSpace(_ unit: UInt16) -> Bool {
+    unit == 32 || unit == 45 || unit == 42 || unit == 95 || unit == 96 || unit == 126 || isJSTrimWhitespace(unit)
+  }
+
+  /// Reads the line backwards, so ordinary text stops it at once.
+  private func openMarks(_ units: AnswerUnits, to end: Int) -> OpenMarks? {
+    let hi = units.trimmedEnd(hold.lineStart, end)
+    guard hi - hold.lineStart >= 3 else { return nil }
+    let unit = units[hi - 1]
+    let isDivider = unit == 45 || unit == 42 || unit == 95
+    guard isDivider || unit == 96 || unit == 126 else { return nil }
+    var lo = hi
+    var count = 0
+    while lo > hold.lineStart && (units[lo - 1] == unit || (isDivider && units[lo - 1] == 32)) {
+      if units[lo - 1] == unit { count += 1 }
+      lo -= 1
+    }
+    guard count >= 3, units.trimmed(hold.lineStart, lo).isEmpty else { return nil }
+    if case .fence(let fence) = safe.context, isDivider || fence.mark != unit || count < fence.width || fence.kind == .math { return nil }
+    let isSpaced = (hi..<end).contains { units[$0] != 32 || !isDivider }
+    return OpenMarks(unit: isSpaced ? nil : unit, isDivider: isDivider && !isSpaced)
   }
 
   /// Puts back the open end as it was before `finish`.
@@ -167,6 +204,7 @@ public struct AnswerDocument: Sendable {
 
   /// Parses from the last resume point to `end` and changes the open nodes.
   private mutating func parse(to end: Int, final: Bool, edit: inout Edit) {
+    marks = nil
     if !final && growLine(to: end, edit: &edit) { return }
     // The states leave `self` first. Then their text has one owner and grows in place.
     openLine = nil
@@ -191,6 +229,7 @@ public struct AnswerDocument: Sendable {
     work.read += extraRead
     take(reader)
     shown = end
+    if !final && end > 0 && isMarkOrSpace(units[end - 1]) { marks = units.withUnsafeBufferPointer { openMarks($0, to: end) } }
     apply(reader.drafts, at: base, edit: &edit)
   }
 
@@ -302,6 +341,7 @@ public struct AnswerDocument: Sendable {
     let end = units.withUnsafeBufferPointer { hold.shownEnd($0) }
     snapshot.finished = false
     paused = nil
+    marks = nil
     judged = nil
     judgedFence = nil
     // A boundary holds only while the line that proves it is unchanged and shown.
@@ -443,7 +483,7 @@ private struct Hold: Sendable {
   private var singleHeader = false
   /// Start of the line before, when it can be a table header.
   private var header = -1
-  private var lineStart = 0
+  private(set) var lineStart = 0
   /// No LF between `lineStart` and here.
   private var scanned = 0
 
