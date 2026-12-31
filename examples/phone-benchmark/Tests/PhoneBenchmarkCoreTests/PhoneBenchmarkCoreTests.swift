@@ -144,4 +144,50 @@ final class PhoneBenchmarkCoreTests: XCTestCase {
     XCTAssertTrue(markdown.contains("phys_footprint"))
     XCTAssertTrue(markdown.contains("PASS"))
   }
+
+  func testPhysicalIOSDeviceGateExcludesMacCatalystAndIOSAppOnMac() {
+    XCTAssertTrue(
+      DeviceEnvironment.evaluatePhysicalIOSDevice(
+        isIOSDeviceTarget: true,
+        isMacCatalystApp: false,
+        isiOSAppOnMac: false
+      )
+    )
+    XCTAssertFalse(
+      DeviceEnvironment.evaluatePhysicalIOSDevice(
+        isIOSDeviceTarget: true,
+        isMacCatalystApp: true,
+        isiOSAppOnMac: false
+      )
+    )
+    XCTAssertFalse(
+      DeviceEnvironment.evaluatePhysicalIOSDevice(
+        isIOSDeviceTarget: true,
+        isMacCatalystApp: false,
+        isiOSAppOnMac: true
+      )
+    )
+    XCTAssertFalse(
+      DeviceEnvironment.evaluatePhysicalIOSDevice(
+        isIOSDeviceTarget: false,
+        isMacCatalystApp: false,
+        isiOSAppOnMac: false
+      )
+    )
+    #if os(macOS) || targetEnvironment(simulator) || targetEnvironment(macCatalyst)
+    XCTAssertFalse(DeviceEnvironment.captureHeadless().isPhysicalIOSDevice)
+    #endif
+  }
+
+  func testHeadlessBenchmarkRespectsCancellation() {
+    XCTAssertThrowsError(
+      try PhoneBenchmarkRunner.runHeadless(
+        config: .compact,
+        options: BenchmarkRunOptions(chunkSize: 16),
+        isCancelled: { true }
+      )
+    ) { error in
+      XCTAssertTrue(error is CancellationError)
+    }
+  }
 }

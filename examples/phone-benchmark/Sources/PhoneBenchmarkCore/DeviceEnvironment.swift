@@ -47,9 +47,31 @@ public struct DeviceEnvironment: Codable, Equatable, Sendable {
     let process = ProcessInfo.processInfo
     let version = process.operatingSystemVersion
     let versionString = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+    let isMacCatalyst: Bool
+    let isIOSAppOnMac: Bool
+    #if targetEnvironment(macCatalyst)
+    isMacCatalyst = true
+    #elseif os(iOS) || os(macOS)
+    isMacCatalyst = process.isMacCatalystApp
+    #else
+    isMacCatalyst = false
+    #endif
+
+    #if os(iOS) || os(macOS)
+    if #available(iOS 14.0, macOS 11.0, *) {
+      isIOSAppOnMac = process.isiOSAppOnMac
+    } else {
+      isIOSAppOnMac = false
+    }
+    #else
+    isIOSAppOnMac = false
+    #endif
+
     let osLabel: String
-    #if os(iOS)
-    osLabel = "iOS \(versionString)"
+    #if targetEnvironment(macCatalyst)
+    osLabel = "Mac Catalyst \(versionString)"
+    #elseif os(iOS)
+    osLabel = isIOSAppOnMac ? "iOS on Mac \(versionString)" : "iOS \(versionString)"
     #elseif os(macOS)
     osLabel = "macOS \(versionString)"
     #else
@@ -63,12 +85,18 @@ public struct DeviceEnvironment: Codable, Equatable, Sendable {
     buildMode = "release"
     #endif
 
-    let physicalIOS: Bool
-    #if os(iOS) && !targetEnvironment(simulator)
-    physicalIOS = true
+    let isIOSDeviceTarget: Bool
+    #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+    isIOSDeviceTarget = true
     #else
-    physicalIOS = false
+    isIOSDeviceTarget = false
     #endif
+
+    let physicalIOS = evaluatePhysicalIOSDevice(
+      isIOSDeviceTarget: isIOSDeviceTarget,
+      isMacCatalystApp: isMacCatalyst,
+      isiOSAppOnMac: isIOSAppOnMac
+    )
 
     return DeviceEnvironment(
       deviceModel: hardwareModelIdentifier(),
@@ -80,6 +108,16 @@ public struct DeviceEnvironment: Codable, Equatable, Sendable {
       batteryState: batteryState,
       batteryLevelPercent: batteryLevelPercent
     )
+  }
+
+  /// Returns `true` only on a physical iOS device, excluding simulators, Mac Catalyst,
+  /// and iOS/iPadOS apps running on Apple Silicon Macs.
+  public static func evaluatePhysicalIOSDevice(
+    isIOSDeviceTarget: Bool,
+    isMacCatalystApp: Bool,
+    isiOSAppOnMac: Bool
+  ) -> Bool {
+    isIOSDeviceTarget && !isMacCatalystApp && !isiOSAppOnMac
   }
 
   /// Captures environment including iOS battery state/level on the main actor.
@@ -123,7 +161,7 @@ public struct DeviceEnvironment: Codable, Equatable, Sendable {
 
   private static func hardwareModelIdentifier() -> String {
     #if canImport(Darwin)
-    #if os(iOS)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
     let key = "hw.machine"
     #else
     let key = "hw.model"

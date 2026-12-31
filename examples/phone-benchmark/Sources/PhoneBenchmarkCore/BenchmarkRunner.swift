@@ -177,17 +177,24 @@ public enum PhoneBenchmarkRunner {
   public static func runHeadless(
     config: BenchmarkWorkloadConfig = .standard,
     options: BenchmarkRunOptions = BenchmarkRunOptions(),
-    environment: DeviceEnvironment? = nil
+    environment: DeviceEnvironment? = nil,
+    isCancelled: @Sendable () -> Bool = { false }
   ) throws -> BenchmarkResult {
     let workload = BenchmarkWorkloadGenerator.generate(config)
-    return try runHeadless(workload: workload, options: options, environment: environment)
+    return try runHeadless(
+      workload: workload,
+      options: options,
+      environment: environment,
+      isCancelled: isCancelled
+    )
   }
 
   /// Runs the streaming benchmark on a pre-generated workload.
   public static func runHeadless(
     workload: GeneratedWorkload,
     options: BenchmarkRunOptions = BenchmarkRunOptions(),
-    environment: DeviceEnvironment? = nil
+    environment: DeviceEnvironment? = nil,
+    isCancelled: @Sendable () -> Bool = { false }
   ) throws -> BenchmarkResult {
     let env = environment ?? DeviceEnvironment.captureHeadless()
     let chunks = WorkloadChunker.chunks(of: workload.markdown, chunkSize: options.chunkSize)
@@ -220,6 +227,12 @@ public enum PhoneBenchmarkRunner {
 
       let wallStart = clock.now
       for (index, chunk) in chunks.enumerated() {
+        if isCancelled() {
+          #if canImport(os)
+          signposter.endInterval("BenchmarkStream", runState)
+          #endif
+          throw CancellationError()
+        }
         #if canImport(os)
         let parseState = options.emitDetailedSignposts ? signposter.beginInterval("ParseAppend") : nil
         #endif
@@ -278,6 +291,13 @@ public enum PhoneBenchmarkRunner {
         } else {
           peakBytes = post
         }
+      }
+
+      if isCancelled() {
+        #if canImport(os)
+        signposter.endInterval("BenchmarkStream", runState)
+        #endif
+        throw CancellationError()
       }
 
       verification = try VerificationSummary.verify(

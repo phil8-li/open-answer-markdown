@@ -149,6 +149,9 @@ public final class BenchmarkSessionModel: ObservableObject {
       self.statusMessage = result.verification.passed
         ? "Headless run complete (verified)."
         : "Headless run finished with verification mismatch."
+    } catch is CancellationError {
+      self.isRunning = false
+      self.statusMessage = "Cancelled."
     } catch {
       guard !Task.isCancelled else { return }
       self.lastError = error.localizedDescription
@@ -157,24 +160,48 @@ public final class BenchmarkSessionModel: ObservableObject {
     }
   }
 
+  private final class HeadlessCancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+      lock.lock()
+      cancelled = true
+      lock.unlock()
+    }
+
+    var isCancelled: Bool {
+      lock.lock()
+      let value = cancelled
+      lock.unlock()
+      return value
+    }
+  }
+
   private nonisolated static func runHeadlessOffMain(
     config: BenchmarkWorkloadConfig,
     options: BenchmarkRunOptions,
     environment: DeviceEnvironment
   ) async throws -> BenchmarkResult {
-    try await withCheckedThrowingContinuation { continuation in
-      DispatchQueue.global(qos: .userInitiated).async {
-        do {
-          let result = try PhoneBenchmarkRunner.runHeadless(
-            config: config,
-            options: options,
-            environment: environment
-          )
-          continuation.resume(returning: result)
-        } catch {
-          continuation.resume(throwing: error)
+    let flag = HeadlessCancelFlag()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global(qos: .userInitiated).async {
+          do {
+            let result = try PhoneBenchmarkRunner.runHeadless(
+              config: config,
+              options: options,
+              environment: environment,
+              isCancelled: { flag.isCancelled }
+            )
+            continuation.resume(returning: result)
+          } catch {
+            continuation.resume(throwing: error)
+          }
         }
       }
+    } onCancel: {
+      flag.cancel()
     }
   }
 
