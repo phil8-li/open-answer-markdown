@@ -1,8 +1,8 @@
 # Real-Phone Benchmark (`examples/phone-benchmark`)
 
 > **Status: No real-phone numbers exist yet.**
-> No physical iPhone was connected when this harness was built, and the development machine has only the Apple Command Line Tools installed (no Xcode, no iOS SDK, and no simulator).
-> `PhoneBenchmarkCore` and `PhoneBenchmarkCoreTests` were compiled and tested on macOS with Swift 6, and `PhoneBenchmarkApp` was type-checked for macOS and Mac Catalyst 16 with `-warnings-as-errors`. **The iOS app target has not been compiled for an iOS device, and has not been run on a simulator or a physical iPhone yet.** Do not report desktop runs as phone numbers.
+> No physical iPhone was connected when this harness was built, and the local development machine has only the Apple Command Line Tools installed (no Xcode, no iOS SDK, and no simulator).
+> `PhoneBenchmarkCore` and `PhoneBenchmarkCoreTests` were compiled and tested on macOS with Swift 6, and `PhoneBenchmarkApp` plus `AppTemplate/PhoneBenchmarkHostApp.swift` were compiled for macOS and Mac Catalyst 16 with `-swift-version 6 -O -warnings-as-errors`; `.github/workflows/examples.yml` builds `PhoneBenchmarkCore`, `PhoneBenchmarkApp`, and the host template against the iOS SDK on `macos-15`. **The app has not been run on a simulator or a physical iPhone yet.** Do not report desktop runs as phone numbers.
 
 ## What this package measures
 
@@ -14,10 +14,10 @@ This standalone Swift 6 package depends on the local `AnswerMarkdown` library (`
   - `AnswerDocument.finish` time.
   - Receiver `AnswerSnapshot.apply` count, median, p95, and `finish` apply time.
   - Total wall time.
-  - In **Live SwiftUI Render** mode on iOS: real `CADisplayLink` late-frame counts (`> 1.5x` target frame budget) and worst frame interval.
+  - In **Live SwiftUI Render** mode on iOS: real `CADisplayLink` late-frame counts (`> 1.5x` observed frame budget), worst frame interval, actual observed refresh rate (`measuredRefreshHz`), and hardware maximum (`reportedMaxFPS`). Setting `CADisableMinimumFrameDurationOnPhone` to `YES` in `Info.plist` (included in `AppTemplate/Info.plist`) enables 120 Hz ProMotion callbacks; exporting both `measuredRefreshHz` and `reportedMaxFPS` prevents a 60 Hz display link from being mislabeled as 120 Hz.
 - **Memory (`task_vm_info` / `phys_footprint`):** baseline before stream, peak during stream, post-stream, and after releasing the document and receiver (headless mode).
 - **Environment (privacy-safe):** hardware model identifier (`hw.machine` on iOS, e.g. `iPhone16,2`), OS version, `debug` vs `release` build mode, thermal state before and after (`ProcessInfo.thermalState`), Low Power Mode flag, and iOS battery state/level. Never records device names, user names, or unique identifiers.
-- **Energy:** **never estimated in-process.** The app prints no energy number; capture energy externally using Xcode Instruments **Energy Log** on an unplugged physical iPhone or via 24-hour **MetricKit** (`MXMetricPayload`) summaries.
+- **Energy:** **never estimated in-process.** The app prints no energy number; capture energy externally using the Xcode Instruments **Energy Log** template on an unplugged physical iPhone (or inspect Xcode's **Energy Gauge** during exploratory runs, keeping headline measurements in Release via Instruments **Energy Log** or 24-hour **MetricKit** `MXMetricPayload` summaries).
 - **Verification (outside timers):** asserts exact parity with `parseAnswerDocument(fullText)` and confirms receiver `AnswerSnapshot == document.snapshot`, plus final node/table dimensions.
 
 ## Package layout
@@ -28,7 +28,7 @@ This standalone Swift 6 package depends on the local `AnswerMarkdown` library (`
 | `Sources/PhoneBenchmarkCore/` | Cross-platform synthetic generator, `ContinuousClock` stats, Darwin `phys_footprint` sampler, privacy-safe environment capture, headless runner, JSON/Markdown exporter, and `#if os(iOS)` MetricKit observer |
 | `Sources/PhoneBenchmarkApp/` | Native SwiftUI renderer (`LazyVStack` keyed by `node.key` + `.equatable()`, horizontally scrollable wide table, Dynamic Type, safe areas), `CADisplayLink` frame monitor, `OSSignposter` intervals, and export sheet |
 | `Tests/PhoneBenchmarkCoreTests/` | XCTest suite checking determinism, chunk integrity, latency statistics, `v1`/`v2` and 1-char streaming parity, real memory sampling, and JSON/Markdown export |
-| `AppTemplate/` | Copy-ready `PhoneBenchmarkHostApp.swift` (`@main`) and `Info.plist` (with `UILaunchScreen`) for an Xcode iOS App wrapper |
+| `AppTemplate/` | Copy-ready `PhoneBenchmarkHostApp.swift` (`@main`) and `Info.plist` (with `UILaunchScreen` and `CADisableMinimumFrameDurationOnPhone` for 120 Hz ProMotion) for an Xcode iOS App wrapper |
 
 ## Running on a physical iPhone (macOS + Xcode)
 
@@ -36,7 +36,7 @@ This standalone Swift 6 package depends on the local `AnswerMarkdown` library (`
    - Open Xcode on a Mac with the iOS SDK installed.
    - Choose **File > New > Project > iOS > App** (Interface: SwiftUI, Language: Swift, Minimum Deployment: iOS 16.0).
    - Choose **File > Add Package Dependencies... > Add Local...** and select `examples/phone-benchmark`. Add the `PhoneBenchmarkApp` library product to your app target.
-   - Replace the generated `@main` Swift file with `AppTemplate/PhoneBenchmarkHostApp.swift`, and ensure your target's `Info.plist` includes `UILaunchScreen` (see `AppTemplate/Info.plist`).
+   - Replace the generated `@main` Swift file with `AppTemplate/PhoneBenchmarkHostApp.swift`, and ensure your target's `Info.plist` includes `UILaunchScreen` and `CADisableMinimumFrameDurationOnPhone` (`true`, required for 120 Hz ProMotion `CADisplayLink` callbacks — see `AppTemplate/Info.plist`).
 2. **Switch to a Release build**
    - Open **Product > Scheme > Edit Scheme...**.
    - Set **Run > Info > Build Configuration** to **Release** (and uncheck **Debug executable** when timing).

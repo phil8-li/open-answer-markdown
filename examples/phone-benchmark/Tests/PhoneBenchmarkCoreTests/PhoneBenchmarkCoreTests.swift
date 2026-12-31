@@ -190,4 +190,78 @@ final class PhoneBenchmarkCoreTests: XCTestCase {
       XCTAssertTrue(error is CancellationError)
     }
   }
+
+  func testFrameTimingMetricsReportsMeasuredRefreshRateAlongsideReportedMaxFPS() throws {
+    // 120 Hz ProMotion screen whose CADisplayLink ran at 60 Hz (e.g. capped or Low Power Mode).
+    let sixtyHzBudget = 1000.0 / 60.0
+    let cappedIntervals = Array(repeating: sixtyHzBudget, count: 59) + [30.0]
+    let cappedBudgets = Array(repeating: sixtyHzBudget, count: 60)
+    let capped = try XCTUnwrap(
+      FrameTimingMetrics.summarize(
+        reportedMaxFPS: 120,
+        frameIntervalsMs: cappedIntervals,
+        scheduledBudgetsMs: cappedBudgets
+      )
+    )
+    XCTAssertEqual(capped.reportedMaxFPS, 120)
+    XCTAssertEqual(capped.framesObserved, 60)
+    XCTAssertEqual(capped.lateFrames, 1)
+    XCTAssertEqual(capped.worstFrameMs, 30.0, accuracy: 1e-6)
+    XCTAssertEqual(capped.targetFrameBudgetMs, sixtyHzBudget, accuracy: 1e-6)
+    XCTAssertLessThan(capped.measuredRefreshHz, 61.0)
+    XCTAssertGreaterThan(capped.measuredRefreshHz, 58.0)
+
+    // True 120 Hz ProMotion CADisplayLink (8.333 ms cadence): a 15 ms frame is > 1.5x (12.5 ms) and counts as late.
+    let proMotionBudget = 1000.0 / 120.0
+    let proIntervals = Array(repeating: proMotionBudget, count: 119) + [15.0]
+    let proBudgets = Array(repeating: proMotionBudget, count: 120)
+    let pro = try XCTUnwrap(
+      FrameTimingMetrics.summarize(
+        reportedMaxFPS: 120,
+        frameIntervalsMs: proIntervals,
+        scheduledBudgetsMs: proBudgets
+      )
+    )
+    XCTAssertEqual(pro.reportedMaxFPS, 120)
+    XCTAssertEqual(pro.lateFrames, 1)
+    XCTAssertEqual(pro.targetFrameBudgetMs, proMotionBudget, accuracy: 1e-6)
+    XCTAssertGreaterThan(pro.measuredRefreshHz, 115.0)
+    XCTAssertLessThan(pro.measuredRefreshHz, 121.0)
+
+    // JSON & Markdown export must include both measuredRefreshHz and reportedMaxFPS (never "@ 120 Hz" for a 60 Hz link).
+    let base = try PhoneBenchmarkRunner.runHeadless(
+      config: .compact,
+      options: BenchmarkRunOptions(chunkSize: 64)
+    )
+    let liveTiming = BenchmarkTimingReport(
+      totalWallMs: base.timing.totalWallMs,
+      parseAppend: base.timing.parseAppend,
+      parseFinishMs: base.timing.parseFinishMs,
+      applyChange: base.timing.applyChange,
+      applyFinishMs: base.timing.applyFinishMs,
+      frameMetrics: capped
+    )
+    let liveResult = BenchmarkResult(
+      recordedAtISO8601: base.recordedAtISO8601,
+      mode: .liveSwiftUIRender,
+      chunkSize: base.chunkSize,
+      workloadConfig: base.workloadConfig,
+      workloadUTF16Units: base.workloadUTF16Units,
+      workloadUTF8Bytes: base.workloadUTF8Bytes,
+      environment: base.environment,
+      thermalStateAfter: base.thermalStateAfter,
+      timing: liveTiming,
+      memory: base.memory,
+      verification: base.verification
+    )
+    let json = try BenchmarkResultExporter.encodeJSON(liveResult)
+    XCTAssertTrue(json.contains("\"measuredRefreshHz\""))
+    XCTAssertTrue(json.contains("\"reportedMaxFPS\""))
+    let decoded = try JSONDecoder().decode(BenchmarkResult.self, from: Data(json.utf8))
+    XCTAssertEqual(decoded.timing.frameMetrics, capped)
+
+    let markdown = BenchmarkResultExporter.renderMarkdownSummary(liveResult)
+    XCTAssertTrue(markdown.contains("measured 59.2 Hz, screen max 120 Hz"), markdown)
+    XCTAssertFalse(markdown.contains("@ 120 Hz"))
+  }
 }

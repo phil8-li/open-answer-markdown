@@ -157,6 +157,16 @@ test("front-door: rejects a README with an unshipped symbol or unprobed option",
     const res4 = runCheck(["--source", "--readme", readme4])
     assert.notEqual(res4.status, 0, "expected nonexistent stream.<name> method to fail")
     assert.match(res4.output, /missing-member.*stream\.rewind\(\)/)
+
+    const withBareOptionAndDocMethod = README_TEXT.replace(
+      "It still works.",
+      "It still works. Set the option `keepComments` to keep comments. Call `doc.rewind()`.",
+    )
+    const readme5 = writeTempReadme(dir, "README-bare-option-doc-method.md", withBareOptionAndDocMethod)
+    const res5 = runCheck(["--source", "--readme", readme5])
+    assert.notEqual(res5.status, 0, "expected bare unknown option and doc.rewind() to fail")
+    assert.match(res5.output, /unknown-identifier.*keepComments/)
+    assert.match(res5.output, /missing-member.*doc\.rewind\(\)/)
   })
 })
 

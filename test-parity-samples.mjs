@@ -1,5 +1,5 @@
 // Permanent cross-language parity regression samples and fuzzer invariants.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -7,11 +7,13 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   canonicalSampleKey,
+  classifyDiff,
   evaluateAnswerTS,
   exactEqual,
   generateParityAnswers,
   makeCutPlans,
   parseArgs,
+  runParityFuzz,
   slicePieces,
   stripSnapshot,
   upsertParitySamples,
@@ -376,4 +378,241 @@ test("parity-fuzz generator: deterministic seeds, surrogate-safe cuts, CRLF & gr
   assert.equal(throwEval.selfDiffs[0].id, 7)
   assert.equal(throwEval.selfDiffs[0].step, "parseAnswerDocument:ts-throw")
   assert.equal(throwEval.selfDiffs[0].tsOutput.error, "planted doc throw")
+
+  // CLI defaults: shrinking is bounded (25), stored samples are unlimited (null)
+  const defaultArgs = parseArgs([])
+  assert.equal(defaultArgs.maxShrink, 25)
+  assert.equal(defaultArgs.maxSamples, null)
+  const customArgs = parseArgs(["--max-shrink", "8", "--max-samples", "40"])
+  assert.equal(customArgs.maxShrink, 8)
+  assert.equal(customArgs.maxSamples, 40)
+})
+
+function makeCleanOracleSwiftRunner() {
+  const mdVariants = [
+    ["mdDefault", { streaming: false, extendedMarkdown: false, legacyFences: false }],
+    ["mdStream", { streaming: true, extendedMarkdown: false, legacyFences: false }],
+    ["mdExt", { streaming: false, extendedMarkdown: true, legacyFences: false }],
+    ["mdExtStream", { streaming: true, extendedMarkdown: true, legacyFences: false }],
+    ["mdLegacy", { streaming: false, extendedMarkdown: false, legacyFences: true }],
+  ]
+  return {
+    lastTotalDiffs: 0,
+    runCorpus({ corpus, swiftChangesPath = null }) {
+      const diffs = []
+      const changeLines = []
+      for (const row of corpus) {
+        const id = row.id
+        const md = row.markdown
+        if (row.whole) {
+          let parsedDoc = null
+          if (row.whole.doc) {
+            parsedDoc = parseAnswerDocument(md)
+            const actual = stripSnapshot(parsedDoc)
+            if (!exactEqual(actual, row.whole.doc)) {
+              diffs.push({
+                id,
+                mode: "whole-document",
+                planIndex: null,
+                options: {},
+                step: "parseAnswerDocument",
+                tsOutput: row.whole.doc,
+                swiftOutput: actual,
+              })
+            }
+          }
+          for (const [key, opts] of mdVariants) {
+            if (!row.whole[key]) continue
+            const actual = plain(parseAnswerMarkdown(md, opts))
+            if (!exactEqual(actual, row.whole[key])) {
+              diffs.push({
+                id,
+                mode: "whole-markdown",
+                planIndex: null,
+                options: opts,
+                step: key,
+                tsOutput: row.whole[key],
+                swiftOutput: actual,
+              })
+            }
+          }
+          if (row.whole.writtenNodes !== undefined && row.whole.writtenBlocks !== undefined) {
+            const doc = parsedDoc ?? parseAnswerDocument(md)
+            parsedDoc = doc
+            const actualNodes = writeAnswerMarkdown(doc.nodes)
+            const actualBlocks = writeAnswerMarkdown(answerSnapshotBlocks(doc))
+            if (!exactEqual(actualNodes, row.whole.writtenNodes) || !exactEqual(actualBlocks, row.whole.writtenBlocks)) {
+              diffs.push({
+                id,
+                mode: "write-markdown",
+                planIndex: null,
+                options: {},
+                step: !exactEqual(actualNodes, row.whole.writtenNodes) ? "write-nodes" : "write-blocks",
+                tsOutput: { nodes: row.whole.writtenNodes, blocks: row.whole.writtenBlocks },
+                swiftOutput: { nodes: actualNodes, blocks: actualBlocks },
+              })
+            }
+          }
+          if (row.whole.reuse && row.edit !== null) {
+            const doc = parsedDoc ?? parseAnswerDocument(md)
+            const after = parseAnswerDocument(row.edit)
+            const actualReuse = {
+              snapshot: stripSnapshot(reuseAnswerBlocks(doc, after)),
+              blocks: plain(reuseAnswerBlocks(answerSnapshotBlocks(doc), answerSnapshotBlocks(after))),
+            }
+            if (!exactEqual(actualReuse, row.whole.reuse)) {
+              diffs.push({
+                id,
+                mode: "reuse-blocks",
+                planIndex: null,
+                options: {},
+                step: "reuseAnswerBlocks",
+                tsOutput: row.whole.reuse,
+                swiftOutput: actualReuse,
+              })
+            }
+          }
+        }
+        if (Array.isArray(row.streams)) {
+          for (let planIndex = 0; planIndex < row.streams.length; planIndex++) {
+            const plan = row.streams[planIndex]
+            const pieces = slicePieces(md, plan.cuts)
+            const doc = createAnswerDocument({ changeVersion: 1 })
+            let failed = false
+            for (let i = 0; i < pieces.length; i++) {
+              doc.append(pieces[i])
+              const actual = stripSnapshot(doc.snapshot())
+              if (i < plan.snapshots.length && !exactEqual(actual, plan.snapshots[i])) {
+                failed = true
+                diffs.push({
+                  id,
+                  mode: "stream-cuts",
+                  planIndex,
+                  options: { changeVersion: 1 },
+                  step: `append[${i}]`,
+                  tsOutput: plan.snapshots[i],
+                  swiftOutput: actual,
+                })
+                break
+              }
+            }
+            if (!failed && plan.finished) {
+              doc.finish()
+              const actual = stripSnapshot(doc.snapshot())
+              if (!exactEqual(actual, plan.finished)) {
+                diffs.push({
+                  id,
+                  mode: "stream-cuts",
+                  planIndex,
+                  options: { changeVersion: 1 },
+                  step: "finish",
+                  tsOutput: plan.finished,
+                  swiftOutput: actual,
+                })
+              }
+            }
+          }
+        }
+      }
+      if (swiftChangesPath) {
+        writeFileSync(swiftChangesPath, changeLines.join("\n"))
+      }
+      this.lastTotalDiffs = diffs.length
+      return diffs
+    },
+  }
+}
+
+test("parity-fuzz: captures both a common italic fault and a rare writer fault with exact true divergence total", async () => {
+  const dir = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "oam-parity-two-faults-"))
+  const phrase = "café Αλφα"
+  try {
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ type: "module" }))
+    const fakeDist = path.join(dir, "dist")
+    cpSync(path.join(HERE, "dist"), fakeDist, { recursive: true })
+
+    // Fault 1 (common): mutate every italic run text by appending "!"
+    const enginePath = path.join(fakeDist, "answer-engine.js")
+    const engineBefore = readFileSync(enginePath, "utf8")
+    const engineAfter = engineBefore.replace("run.italic = true;", 'run.italic = true; run.text += "!";')
+    assert.notEqual(engineAfter, engineBefore, "expected to plant italic fault in temp dist/answer-engine.js")
+    writeFileSync(enginePath, engineAfter)
+
+    // Fault 2 (rare): mutate writeAnswerMarkdown output for one rare two-word phrase (hits answer 63 of seed 7)
+    const writerPath = path.join(fakeDist, "write-markdown.js")
+    const writerBefore = readFileSync(writerPath, "utf8")
+    const writerAfter = writerBefore.replace(
+      '.join("\\n\\n");',
+      `.join("\\n\\n").replaceAll(${JSON.stringify(phrase)}, ${JSON.stringify(phrase + "?")});`,
+    )
+    assert.notEqual(writerAfter, writerBefore, "expected to plant rare writer fault in temp dist/write-markdown.js")
+    writeFileSync(writerPath, writerAfter)
+
+    const outSamples = path.join(dir, "parity-samples.json")
+    const oracleRunner = makeCleanOracleSwiftRunner()
+    let capturedRawTotal = 0
+    const countingRunner = {
+      lastTotalDiffs: 0,
+      runCorpus(args) {
+        const res = oracleRunner.runCorpus(args)
+        this.lastTotalDiffs = oracleRunner.lastTotalDiffs
+        // Record the initial full-corpus run total (before shrinking calls with quiet: true).
+        if (!args.quiet) capturedRawTotal = this.lastTotalDiffs
+        return res
+      },
+    }
+
+    const errors = []
+    const origError = console.error
+    const origLog = console.log
+    console.error = (...args) => errors.push(args.join(" "))
+    console.log = () => {}
+    let result
+    try {
+      result = await runParityFuzz({
+        seed: 7,
+        count: 100,
+        cuts: 2,
+        outSamples,
+        tsModule: path.join(fakeDist, "index.js"),
+        maxShrink: 4,
+        swiftRunner: countingRunner,
+      })
+    } finally {
+      console.error = origError
+      console.log = origLog
+    }
+
+    assert.equal(result.ok, false)
+    assert.ok(capturedRawTotal > 100, `expected > 100 raw divergences to prove no 100-cap, got ${capturedRawTotal}`)
+    assert.equal(result.divergences, capturedRawTotal, "reported divergences must match exact true divergence count")
+    assert.equal(result.omitted, 0, "default run must omit zero distinct fault signatures")
+    assert.equal(result.shrunk, 4, "shrinking must honor maxShrink budget")
+    assert.ok(result.unshrunk > 0, "remaining distinct signatures beyond shrink budget must be preserved unshrunk")
+
+    const failLine = errors.find((line) => line.startsWith("parity-fuzz FAIL:"))
+    assert.ok(failLine, "expected parity-fuzz FAIL summary line on stderr")
+    assert.match(
+      failLine,
+      new RegExp(`divergences=${capturedRawTotal}\\b.*shrunk=4\\b.*unshrunk=${result.unshrunk}\\b.*omitted=0\\b`),
+    )
+
+    const stored = JSON.parse(readFileSync(outSamples, "utf8"))
+    assert.ok(stored.length >= 2, "expected multiple stored samples")
+    const hasCommonItalic = stored.some(
+      (s) => s.mode === "whole-document" && JSON.stringify(s.tsOutput).includes("!"),
+    )
+    const rareWriterSamples = stored.filter(
+      (s) => s.mode === "write-markdown" && JSON.stringify(s.tsOutput).includes(`${phrase}?`),
+    )
+    assert.equal(hasCommonItalic, true, "common italic fault must be captured in output parity-samples.json")
+    assert.ok(rareWriterSamples.length >= 1, "rare writer fault must NOT be hidden behind common italic fault")
+
+    // Verify classifyDiff distinguishes the two faults cleanly so the shrinker cannot collapse them together.
+    const commonSig = classifyDiff(stored.find((s) => s.mode === "write-markdown" && !JSON.stringify(s.tsOutput).includes(`${phrase}?`))).signature
+    const rareSig = classifyDiff(rareWriterSamples[0]).signature
+    assert.notEqual(commonSig, rareSig, "common and rare write-markdown faults must have distinct fault signatures")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

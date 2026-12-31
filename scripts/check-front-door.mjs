@@ -198,7 +198,6 @@ export function parseReadme(readmeText) {
   if (itDoesRows.length === 0) throw new Error('README.md "| It does |" table has no rows')
 
   // 5. Bullets of "## The ideas"
-  const ideasSectionMatch = /^## The ideas\s*\n([\s\S]*?)(?=^## |\Z)/m.exec(prose)
   const ideasHeadingIdx = prose.search(/^## The ideas\s*$/m)
   if (ideasHeadingIdx < 0) throw new Error('README.md has no "## The ideas" section')
   const afterIdeas = prose.slice(ideasHeadingIdx).replace(/^## The ideas\s*\n/, "")
@@ -211,7 +210,6 @@ export function parseReadme(readmeText) {
     ideaBullets.push({ title: titled ? titled[1].trim() : raw, raw })
   }
   if (ideaBullets.length === 0) throw new Error('README.md "## The ideas" section has no bullets')
-  void ideasSectionMatch
 
   // 6. JS imports from the package across all `js` code blocks
   const importedNames = new Set()
@@ -230,9 +228,62 @@ export function parseReadme(readmeText) {
   // 7. Inline code spans in prose (Swift & sh blocks already stripped) + JS code blocks
   const inlineCodeSpans = [...prose.matchAll(/`([^`\n]+)`/g)].map((m) => m[1].trim())
   const inlineOptions = []
+  const proseMemberReferences = []
+  const seenProseMembers = new Set()
+  const proseCallIdentifiers = []
+  const seenProseCalls = new Set()
+  const proseBareIdentifiers = new Set()
+
+  const isNonApiInlineSpan = (span) =>
+    /^v?\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?$/.test(span) ||
+    /^@[A-Za-z0-9_-]+(?:\/[A-Za-z0-9._-]+)?$/.test(span) ||
+    /^[A-Za-z0-9_./-]+\.(?:mjs|cjs|js|ts|d\.ts|json|md|swift|sh|yml|yaml|txt|tgz|gz|plist)$/.test(span) ||
+    /^https?:\/\//.test(span) ||
+    /^(?:npm|npx|node|swift|git|cd|xcodebuild|xcrun)\s+/.test(span)
+
   for (const span of inlineCodeSpans) {
-    const m = /^([A-Za-z_]\w*)\s*:\s*([^,\s}]+)$/.exec(span)
-    if (m) inlineOptions.push({ key: m[1], value: m[2], raw: `${m[1]}: ${m[2]}` })
+    const optMatch = /^([A-Za-z_]\w*)\s*:\s*([^,\s}]+)$/.exec(span)
+    if (optMatch) {
+      inlineOptions.push({ key: optMatch[1], value: optMatch[2], raw: `${optMatch[1]}: ${optMatch[2]}` })
+      continue
+    }
+    if (isNonApiInlineSpan(span)) continue
+
+    const chainMatch = /^([A-Za-z_]\w*)((?:\.[A-Za-z_]\w*(?:\([^()]*\))?)+)$/.exec(span)
+    if (chainMatch) {
+      const root = chainMatch[1]
+      const tail = chainMatch[2]
+      let segmentIdx = 0
+      for (const seg of tail.matchAll(/\.([A-Za-z_]\w*)(\([^()]*\))?/g)) {
+        const member = seg[1]
+        const isCall = Boolean(seg[2])
+        // First segment on `answer` or `stream` is checked directly against those runtime instances below.
+        const isDirectKnownTarget = segmentIdx === 0 && (root === "answer" || root === "stream")
+        if (!isDirectKnownTarget) {
+          const refKey = `${span}|${segmentIdx}|${member}|${isCall}`
+          if (!seenProseMembers.has(refKey)) {
+            seenProseMembers.add(refKey)
+            proseMemberReferences.push({ target: root, member, isCall, raw: span })
+          }
+        }
+        segmentIdx++
+      }
+      continue
+    }
+
+    const callMatch = /^([A-Za-z_]\w*)\([^()]*\)$/.exec(span)
+    if (callMatch) {
+      const name = callMatch[1]
+      if (!seenProseCalls.has(span)) {
+        seenProseCalls.add(span)
+        proseCallIdentifiers.push({ name, raw: span })
+      }
+      continue
+    }
+
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(span)) {
+      proseBareIdentifiers.add(span)
+    }
   }
 
   const mentionedIdentifiers = new Set()
@@ -265,21 +316,79 @@ export function parseReadme(readmeText) {
     inlineOptions,
     mentionedIdentifiers: [...mentionedIdentifiers].sort(),
     memberReferences,
+    proseMemberReferences,
+    proseCallIdentifiers,
+    proseBareIdentifiers: [...proseBareIdentifiers].sort(),
   }
 }
 
-function getHeadExportedTypeNames() {
+function getDtsSurface(pkgDir) {
   const types = new Set()
-  const distDir = join(ROOT, "dist")
+  const methods = new Set()
+  const properties = new Set()
+  const literals = new Set()
+  const distDir = join(pkgDir, "dist")
+  if (!existsSync(distDir)) return { types, methods, properties, literals }
   for (const file of readdirSync(distDir)) {
     if (!file.endsWith(".d.ts") || /engine|shape|index/.test(file)) continue
-    const text = readFileSync(join(distDir, file), "utf8")
-    for (const [, name] of text.matchAll(/^export (?:type|interface) (\w+)/gm)) {
+    const raw = readFileSync(join(distDir, file), "utf8")
+    const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
+    for (const [, name] of stripped.matchAll(/^export (?:type|interface) (\w+)/gm)) {
       types.add(name)
     }
+    for (const [, name] of stripped.matchAll(/^\s+(?:readonly\s+)?([A-Za-z_]\w*)\s*\??\s*\(/gm)) {
+      methods.add(name)
+    }
+    for (const [, name] of stripped.matchAll(/^\s+(?:readonly\s+)?([A-Za-z_]\w*)\s*\??\s*:\s*\(/gm)) {
+      methods.add(name)
+    }
+    for (const [, name] of stripped.matchAll(/^\s+(?:readonly\s+)?([A-Za-z_]\w*)\s*\??\s*:/gm)) {
+      properties.add(name)
+    }
+    const withoutImports = stripped
+      .replace(/^import\s+[^\n]+$/gm, "")
+      .replace(/import\([^)]*\)/g, "")
+    for (const [, lit] of withoutImports.matchAll(/"([A-Za-z_][A-Za-z0-9_-]*)"/g)) {
+      literals.add(lit)
+    }
   }
-  return types
+  return { types, methods, properties, literals }
 }
+
+function collectRuntimeMembers(api) {
+  const methods = new Set()
+  const properties = new Set()
+  const inspectObj = (obj) => {
+    if (!obj || (typeof obj !== "object" && typeof obj !== "function")) return
+    for (const key of Object.keys(obj)) {
+      if (key in Object.prototype || key in Function.prototype) continue
+      if (typeof obj[key] === "function") methods.add(key)
+      else properties.add(key)
+    }
+  }
+  try {
+    if (typeof api.createAnswerDocument === "function") {
+      const doc = api.createAnswerDocument()
+      inspectObj(doc)
+      inspectObj(doc.stats?.())
+      const ch = doc.append("# A")
+      inspectObj(ch)
+      const snap = doc.snapshot()
+      inspectObj(snap)
+      inspectObj(snap?.nodes?.[0])
+    }
+    if (typeof api.createAnswerMarkdownStream === "function") {
+      inspectObj(api.createAnswerMarkdownStream())
+    }
+  } catch {
+    // Ignore runtime probe errors here; dedicated probes report broken APIs.
+  }
+  return { methods, properties }
+}
+
+// Short documented allowlist of non-API local variable names that appear in README prose inline code.
+const PROSE_CALLABLE_VAR_ALLOWLIST = new Set(["stream"])
+const PROSE_IDENTIFIER_ALLOWLIST = new Set([])
 
 function getSwiftPublicNames() {
   const names = new Set()
@@ -902,8 +1011,39 @@ async function main() {
     // Step 5: Compare README promises, exports, options, probes, and HEAD shared fixtures against the installed package
     const installedApi = await import(pathToFileURL(join(installedPkgDir, "dist", "index.js")).href)
     const headApi = await import(pathToFileURL(join(ROOT, "dist", "index.js")).href)
-    const headTypes = getHeadExportedTypeNames()
+    const headDts = getDtsSurface(ROOT)
+    const installedDts = getDtsSurface(installedPkgDir)
+    const headTypes = headDts.types
     const swiftNames = getSwiftPublicNames()
+    const headRuntime = collectRuntimeMembers(headApi)
+    const installedRuntime = collectRuntimeMembers(installedApi)
+
+    const headKnownMethods = new Set([...headRuntime.methods, ...headDts.methods])
+    const installedKnownMethods = new Set([...installedRuntime.methods, ...installedDts.methods])
+    const headKnownMembers = new Set([
+      ...headKnownMethods,
+      ...headRuntime.properties,
+      ...headDts.properties,
+    ])
+    const installedKnownMembers = new Set([
+      ...installedKnownMethods,
+      ...installedRuntime.properties,
+      ...installedDts.properties,
+    ])
+    const headKnownIdentifiers = new Set([
+      ...Object.keys(headApi),
+      ...headDts.types,
+      ...headKnownMembers,
+      ...headDts.literals,
+      ...swiftNames,
+    ])
+    const installedKnownIdentifiers = new Set([
+      ...Object.keys(installedApi),
+      ...installedDts.types,
+      ...installedKnownMembers,
+      ...installedDts.literals,
+      ...swiftNames,
+    ])
 
     // Structural failures are defects in the README / probe table on HEAD and are NEVER excused by --allow-pending.
     const structuralFailures = []
@@ -971,6 +1111,40 @@ async function main() {
         } else if (ref.isCall && typeof instance[ref.member] !== "function") {
           parityFailures.push(`member-not-callable (README code): ${ref.raw}`)
         }
+      }
+    }
+
+    // Check any other prose inline-code member references (e.g. `doc.rewind()`, `answer.snapshot().nodes`)
+    for (const ref of parsed.proseMemberReferences) {
+      if (ref.isCall) {
+        if (!installedKnownMethods.has(ref.member)) {
+          const target = headKnownMethods.has(ref.member) ? parityFailures : structuralFailures
+          target.push(`missing-member (README prose): ${ref.raw}`)
+        }
+      } else if (!installedKnownMembers.has(ref.member)) {
+        const target = headKnownMembers.has(ref.member) ? parityFailures : structuralFailures
+        target.push(`missing-member (README prose): ${ref.raw}`)
+      }
+    }
+
+    // Check standalone prose inline-code calls (e.g. `createAnswerDocument()`, `append(delta)`, `rewind()`)
+    for (const call of parsed.proseCallIdentifiers) {
+      if (checkedExports.has(call.name) || PROSE_CALLABLE_VAR_ALLOWLIST.has(call.name)) continue
+      const existsInInstalled =
+        typeof installedApi[call.name] === "function" || installedKnownMethods.has(call.name)
+      if (!existsInInstalled) {
+        const existsInHead = typeof headApi[call.name] === "function" || headKnownMethods.has(call.name)
+        const target = existsInHead ? parityFailures : structuralFailures
+        target.push(`unknown-call (README prose): ${call.raw}`)
+      }
+    }
+
+    // Check bare inline-code identifiers in README prose (e.g. bare option names like `keepComments`)
+    for (const name of parsed.proseBareIdentifiers) {
+      if (checkedExports.has(name) || PROSE_IDENTIFIER_ALLOWLIST.has(name)) continue
+      if (!installedKnownIdentifiers.has(name)) {
+        const target = headKnownIdentifiers.has(name) ? parityFailures : structuralFailures
+        target.push(`unknown-identifier (README prose): ${name}`)
       }
     }
 

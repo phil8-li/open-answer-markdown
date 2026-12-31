@@ -242,8 +242,9 @@ public struct PhoneBenchmarkRootView: View {
         metricRow("phys_footprint (after release)", formatMiB(afterRelease))
       }
       if let frames = result.timing.frameMetrics {
+        let measuredHz = String(format: "%.1f", frames.measuredRefreshHz)
         metricRow(
-          "Late frames (@ \(frames.targetRefreshRateHz) Hz)",
+          "Late frames (\(measuredHz) Hz / max \(frames.reportedMaxFPS) Hz)",
           "\(frames.lateFrames) / \(frames.framesObserved) (worst \(formatMs(frames.worstFrameMs)))"
         )
       }

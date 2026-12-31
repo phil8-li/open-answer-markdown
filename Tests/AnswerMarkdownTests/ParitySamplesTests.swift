@@ -528,13 +528,14 @@ final class ParitySamplesTests: XCTestCase {
     let swiftChangesPath: String? = env["ANSWER_PARITY_SWIFT_CHANGES"]
     let progress = ParityProgressWriter(path: env["ANSWER_PARITY_PROGRESS"])
     let recordOnly: Bool = env["ANSWER_PARITY_RECORD_ONLY"] == "1"
-    let maxDiffs: Int = env["ANSWER_PARITY_MAX_DIFFS"].flatMap(Int.init) ?? 100
+    let maxDiffs: Int? = env["ANSWER_PARITY_MAX_DIFFS"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
 
     let data = try Data(contentsOf: URL(fileURLWithPath: corpusPath))
     let cases = try JSONDecoder().decode([ParityValue].self, from: data)
     let fineProgress: Bool = cases.count <= 32
 
     var diffs: [ParityValue] = []
+    var totalDiffs = 0
     var swiftChangeLines: [String] = []
     var totalWholeChecks = 0
     var totalStreamPlans = 0
@@ -550,7 +551,8 @@ final class ParitySamplesTests: XCTestCase {
       swiftOutput: ParityValue,
       swiftWholeDoc: ParityValue? = nil
     ) {
-      if diffs.count >= maxDiffs { return }
+      totalDiffs += 1
+      if let maxDiffs, diffs.count >= maxDiffs { return }
       var entry: [String: ParityValue] = [
         "id": .number(Double(id)),
         "mode": .string(mode),
@@ -1072,12 +1074,12 @@ final class ParitySamplesTests: XCTestCase {
     }
 
     print(
-      "swift parity corpus: cases=\(cases.count) wholeChecks=\(totalWholeChecks) streamPlans=\(totalStreamPlans) streamSteps=\(totalStreamSteps) diffs=\(diffs.count)"
+      "swift parity corpus: cases=\(cases.count) wholeChecks=\(totalWholeChecks) streamPlans=\(totalStreamPlans) streamSteps=\(totalStreamSteps) diffs=\(totalDiffs) recorded=\(diffs.count)"
     )
 
-    if !diffs.isEmpty && !recordOnly {
+    if totalDiffs > 0 && !recordOnly {
       let preview = diffs.prefix(3).map(\.diagnostic).joined(separator: "\n")
-      XCTFail("Found \(diffs.count) TS/Swift parity divergence(s):\n\(preview)")
+      XCTFail("Found \(totalDiffs) TS/Swift parity divergence(s) (recorded \(diffs.count)):\n\(preview)")
     }
   }
 }

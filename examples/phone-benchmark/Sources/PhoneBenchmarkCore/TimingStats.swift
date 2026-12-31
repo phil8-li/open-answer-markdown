@@ -74,7 +74,11 @@ public struct LatencySummary: Codable, Equatable, Sendable {
 ///
 /// Always `nil` in headless parser-only mode or on platforms without a display-link monitor.
 public struct FrameTimingMetrics: Codable, Equatable, Sendable {
-  public let targetRefreshRateHz: Int
+  /// Maximum refresh rate reported by `UIScreen.main.maximumFramesPerSecond`.
+  public let reportedMaxFPS: Int
+  /// Actual observed `CADisplayLink` refresh rate in Hz (`framesObserved / totalObservedSeconds`).
+  public let measuredRefreshHz: Double
+  /// Effective frame budget in milliseconds derived from observed display-link cadence.
   public let targetFrameBudgetMs: Double
   public let framesObserved: Int
   public let lateFrames: Int
@@ -86,17 +90,73 @@ public struct FrameTimingMetrics: Codable, Equatable, Sendable {
   }
 
   public init(
-    targetRefreshRateHz: Int,
+    reportedMaxFPS: Int,
+    measuredRefreshHz: Double,
     targetFrameBudgetMs: Double,
     framesObserved: Int,
     lateFrames: Int,
     worstFrameMs: Double
   ) {
-    self.targetRefreshRateHz = targetRefreshRateHz
+    self.reportedMaxFPS = reportedMaxFPS
+    self.measuredRefreshHz = measuredRefreshHz
     self.targetFrameBudgetMs = targetFrameBudgetMs
     self.framesObserved = framesObserved
     self.lateFrames = lateFrames
     self.worstFrameMs = worstFrameMs
+  }
+
+  /// Summarizes raw `CADisplayLink` frame intervals and scheduled frame budgets.
+  ///
+  /// Uses the actual observed cadence (`scheduledBudgetsMs`, falling back to `frameIntervalsMs`
+  /// and `reportedMaxFPS`) so a 60 Hz display link on a 120 Hz ProMotion screen is never
+  /// mislabeled as 120 Hz.
+  public static func summarize(
+    reportedMaxFPS: Int,
+    frameIntervalsMs: [Double],
+    scheduledBudgetsMs: [Double]
+  ) -> FrameTimingMetrics? {
+    guard !frameIntervalsMs.isEmpty else { return nil }
+    let safeReportedMax = max(1, reportedMaxFPS)
+    let fallbackBudgetMs = 1000.0 / Double(safeReportedMax)
+
+    let validScheduled = scheduledBudgetsMs.filter { $0 > 0 }
+    let effectiveBudgetMs: Double
+    if !validScheduled.isEmpty {
+      effectiveBudgetMs = LatencySummary(samplesMs: validScheduled).medianMs
+    } else {
+      let validIntervals = frameIntervalsMs.filter { $0 > 0 }
+      effectiveBudgetMs = validIntervals.isEmpty ? fallbackBudgetMs : LatencySummary(samplesMs: validIntervals).medianMs
+    }
+
+    var late = 0
+    var worst: Double = 0
+    var totalMs: Double = 0
+    for (index, deltaMs) in frameIntervalsMs.enumerated() {
+      let clamped = max(0.0, deltaMs)
+      totalMs += clamped
+      if clamped > worst {
+        worst = clamped
+      }
+      let expectedMs: Double
+      if index < scheduledBudgetsMs.count && scheduledBudgetsMs[index] > 0 {
+        expectedMs = scheduledBudgetsMs[index]
+      } else {
+        expectedMs = effectiveBudgetMs
+      }
+      if clamped > expectedMs * 1.5 {
+        late += 1
+      }
+    }
+
+    let measuredHz: Double = totalMs > 0 ? (Double(frameIntervalsMs.count) * 1000.0) / totalMs : 0
+    return FrameTimingMetrics(
+      reportedMaxFPS: safeReportedMax,
+      measuredRefreshHz: measuredHz,
+      targetFrameBudgetMs: effectiveBudgetMs,
+      framesObserved: frameIntervalsMs.count,
+      lateFrames: late,
+      worstFrameMs: worst
+    )
   }
 }
 

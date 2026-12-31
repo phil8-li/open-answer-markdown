@@ -400,8 +400,9 @@ public enum BenchmarkResultExporter {
     lines.append("| Receiver `finish` apply | \(formatMs(result.timing.applyFinishMs)) ms |")
     if let frames = result.timing.frameMetrics {
       let pct = String(format: "%.1f%%", frames.lateFrameRatio * 100.0)
+      let measuredHz = String(format: "%.1f", frames.measuredRefreshHz)
       lines.append(
-        "| Late frames (@ \(frames.targetRefreshRateHz) Hz) | \(frames.lateFrames) / \(frames.framesObserved) (\(pct)), worst \(formatMs(frames.worstFrameMs)) ms |"
+        "| Late frames (measured \(measuredHz) Hz, screen max \(frames.reportedMaxFPS) Hz) | \(frames.lateFrames) / \(frames.framesObserved) (\(pct)), worst \(formatMs(frames.worstFrameMs)) ms |"
       )
     } else {
       lines.append("| Late frames | n/a (headless or non-display-link run) |")

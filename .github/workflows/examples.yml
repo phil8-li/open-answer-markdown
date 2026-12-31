@@ -39,3 +39,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift test
+      - name: Build PhoneBenchmarkCore and PhoneBenchmarkApp for iOS (no signing)
+        run: |
+          xcodebuild -scheme PhoneBenchmarkApp -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Compile all iOS targets and AppTemplate host against iOS 16 SDK (Swift 6, -warnings-as-errors)
+        run: |
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          OUT="$RUNNER_TEMP/ios-check"
+          mkdir -p "$OUT"
+          swiftc -swift-version 6 -O -whole-module-optimization -warnings-as-errors \
+            -target arm64-apple-ios16.0 -sdk "$IOS_SDK" \
+            -parse-as-library -emit-module -c -module-name AnswerMarkdown \
+            ../../Sources/AnswerMarkdown/*.swift \
+            -emit-module-path "$OUT/AnswerMarkdown.swiftmodule" \
+            -o "$OUT/AnswerMarkdown.o"
+          swiftc -swift-version 6 -O -whole-module-optimization -warnings-as-errors \
+            -target arm64-apple-ios16.0 -sdk "$IOS_SDK" \
+            -parse-as-library -emit-module -c -module-name PhoneBenchmarkCore \
+            -I "$OUT" Sources/PhoneBenchmarkCore/*.swift \
+            -emit-module-path "$OUT/PhoneBenchmarkCore.swiftmodule" \
+            -o "$OUT/PhoneBenchmarkCore.o"
+          swiftc -swift-version 6 -O -whole-module-optimization -warnings-as-errors \
+            -target arm64-apple-ios16.0 -sdk "$IOS_SDK" \
+            -parse-as-library -emit-module -c -module-name PhoneBenchmarkApp \
+            -I "$OUT" Sources/PhoneBenchmarkApp/*.swift \
+            -emit-module-path "$OUT/PhoneBenchmarkApp.swiftmodule" \
+            -o "$OUT/PhoneBenchmarkApp.o"
+          swiftc -swift-version 6 -O -whole-module-optimization -warnings-as-errors \
+            -target arm64-apple-ios16.0 -sdk "$IOS_SDK" \
+            -parse-as-library -c -module-name PhoneBenchmarkHostApp \
+            -I "$OUT" AppTemplate/PhoneBenchmarkHostApp.swift \
+            -o "$OUT/PhoneBenchmarkHostApp.o"

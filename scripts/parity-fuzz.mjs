@@ -51,7 +51,8 @@ export function parseArgs(argv = process.argv.slice(2)) {
   let cuts = 3
   let outSamples = DEFAULT_SAMPLES_PATH
   let tsModule = join(ROOT, "dist", "index.js")
-  let maxSamples = 25
+  let maxShrink = 25
+  let maxSamples = null
 
   const parsePositiveInt = (raw, flag) => {
     if (raw === undefined || !/^[1-9]\d*$/.test(raw)) {
@@ -93,11 +94,13 @@ export function parseArgs(argv = process.argv.slice(2)) {
       const raw = argv[++i]
       if (!raw) throw new Error("Missing path after --ts-module")
       tsModule = resolve(process.cwd(), raw)
+    } else if (arg === "--max-shrink") {
+      maxShrink = parsePositiveInt(argv[++i], "--max-shrink")
     } else if (arg === "--max-samples") {
       maxSamples = parsePositiveInt(argv[++i], "--max-samples")
     } else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: node scripts/parity-fuzz.mjs [--seed <int|YYYYMMDD>] [--count <n>] [--cuts <k>] [--out-samples <path>]",
+        "Usage: node scripts/parity-fuzz.mjs [--seed <int|YYYYMMDD>] [--count <n>] [--cuts <k>] [--out-samples <path>] [--max-shrink <n>] [--max-samples <n>]",
       )
       process.exit(0)
     } else {
@@ -105,7 +108,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     }
   }
 
-  return { seed, count, cuts, outSamples, tsModule, maxSamples }
+  return { seed, count, cuts, outSamples, tsModule, maxShrink, maxSamples }
 }
 
 /**
@@ -1215,6 +1218,7 @@ class SwiftParityRunner {
             `Swift parity runner (${mode}) crashed (${exitDesc}) on answer id=${progress.id} (${crashMode} @ ${crashStep})`,
           )
         }
+        this.lastTotalDiffs = 1
         return [
           {
             id: progress.id,
@@ -1236,8 +1240,240 @@ class SwiftParityRunner {
         `Swift parity runner (${mode}) exited ${res.status ?? res.signal} without writing ${outPath}:\n${res.stderr || ""}\n${res.stdout || ""}`,
       )
     }
-    return JSON.parse(readFileSync(outPath, "utf8"))
+    const parsedDiffs = JSON.parse(readFileSync(outPath, "utf8"))
+    const totalMatch = /swift parity corpus:[^\n]*\bdiffs=(\d+)/.exec(res.stdout || "")
+    this.lastTotalDiffs = totalMatch ? Math.max(Number(totalMatch[1]), parsedDiffs.length) : parsedDiffs.length
+    return parsedDiffs
   }
+}
+
+function stableJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
+  const keys = Object.keys(value).sort()
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(",")}}`
+}
+
+function normalizeStepCategory(step) {
+  const raw = typeof step === "string" && step.length > 0 ? step : "unknown"
+  return raw.replace(/^append\[\d+\]/, "append")
+}
+
+function extractStringEditKinds(a, b) {
+  const kinds = new Set()
+  let i = 0
+  let j = 0
+  const maxKinds = 8
+  const window = 32
+  while ((i < a.length || j < b.length) && kinds.size < maxKinds) {
+    while (i < a.length && j < b.length && a.charCodeAt(i) === b.charCodeAt(j)) {
+      i++
+      j++
+    }
+    if (i >= a.length && j >= b.length) break
+
+    let best = null
+    const maxDi = Math.min(window, a.length - i)
+    const maxDj = Math.min(window, b.length - j)
+    for (let sum = 1; sum <= maxDi + maxDj && !best; sum++) {
+      const startDi = Math.max(0, sum - maxDj)
+      const endDi = Math.min(maxDi, sum)
+      for (let di = startDi; di <= endDi; di++) {
+        const dj = sum - di
+        const ai = i + di
+        const bj = j + dj
+        const remA = a.length - ai
+        const remB = b.length - bj
+        if (remA === 0 && remB === 0) {
+          best = { di, dj }
+          break
+        }
+        const syncLen = Math.min(4, remA, remB)
+        if (syncLen > 0 && a.slice(ai, ai + syncLen) === b.slice(bj, bj + syncLen)) {
+          best = { di, dj }
+          break
+        }
+      }
+    }
+
+    if (best) {
+      const ins = a.slice(i, i + best.di)
+      const del = b.slice(j, j + best.dj)
+      if (del.length === 0) {
+        kinds.add(`ins:${ins.slice(0, 16)}`)
+      } else if (ins.length === 0) {
+        kinds.add(`del:${del.slice(0, 16)}`)
+      } else {
+        kinds.add(`rep:${ins.slice(0, 16)}=>${del.slice(0, 16)}`)
+      }
+      i += best.di
+      j += best.dj
+    } else {
+      kinds.add(`diff:${a.slice(i, i + 12)}=>${b.slice(j, j + 12)}`)
+      break
+    }
+  }
+  return [...kinds].sort()
+}
+
+function describeRunMarks(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj) || typeof obj.text !== "string") return ""
+  const flags = []
+  if (obj.bold) flags.push("bold")
+  if (obj.italic) flags.push("italic")
+  if (obj.code) flags.push("code")
+  if (obj.link) flags.push("link")
+  if (typeof obj.href === "string") flags.push("href")
+  if (typeof obj.ref === "string") flags.push("ref")
+  return flags.length > 0 ? `(${flags.join("+")})` : "(plain)"
+}
+
+function collectStructuralMismatches(tsVal, swiftVal, path = "$", out = new Set(), kinds = new Set()) {
+  if (out.size >= 12) return
+  if (exactEqual(tsVal, swiftVal)) return
+  if (
+    tsVal === null ||
+    swiftVal === null ||
+    typeof tsVal !== typeof swiftVal ||
+    Array.isArray(tsVal) !== Array.isArray(swiftVal)
+  ) {
+    const tType = tsVal === null ? "null" : Array.isArray(tsVal) ? "array" : typeof tsVal
+    const sType = swiftVal === null ? "null" : Array.isArray(swiftVal) ? "array" : typeof swiftVal
+    const kind = `type:${path}:${tType}-vs-${sType}`
+    kinds.add(kind)
+    out.add(kind)
+    return
+  }
+
+  if (typeof tsVal === "string") {
+    const editKinds = extractStringEditKinds(tsVal, swiftVal)
+    kinds.add(`str:${path}`)
+    if (editKinds.length === 0) {
+      out.add(`str:${path}`)
+    } else {
+      for (const ek of editKinds) {
+        out.add(`str:${path}:${ek}`)
+        if (out.size >= 12) break
+      }
+    }
+    return
+  }
+
+  if (typeof tsVal !== "object") {
+    const kind = `val:${path}:${String(tsVal)}-vs-${String(swiftVal)}`
+    kinds.add(`val:${path}`)
+    out.add(kind)
+    return
+  }
+
+  if (Array.isArray(tsVal)) {
+    if (tsVal.length !== swiftVal.length) {
+      const kind = `len:${path}:${tsVal.length > swiftVal.length ? "gt" : "lt"}`
+      kinds.add(kind)
+      out.add(kind)
+    }
+    const len = Math.min(tsVal.length, swiftVal.length)
+    for (let i = 0; i < len && out.size < 12; i++) {
+      const a = tsVal[i]
+      const b = swiftVal[i]
+      if (exactEqual(a, b)) continue
+      let elemTag = "[]"
+      if (a && b && typeof a === "object" && !Array.isArray(a) && typeof b === "object" && !Array.isArray(b)) {
+        if (typeof a.type === "string" || typeof b.type === "string") {
+          elemTag = a.type === b.type ? `[${a.type}]` : `[${a.type ?? "?"}=>${b.type ?? "?"}]`
+        } else if (typeof a.text === "string" && typeof b.text === "string") {
+          const ma = describeRunMarks(a)
+          const mb = describeRunMarks(b)
+          elemTag = ma === mb ? `[${ma}]` : `[${ma}=>${mb}]`
+        }
+      }
+      collectStructuralMismatches(a, b, `${path}${elemTag}`, out, kinds)
+    }
+    return
+  }
+
+  if ("crash" in swiftVal || "crash" in tsVal) {
+    const kind = `crash:${path}:${swiftVal.signal ?? swiftVal.status ?? tsVal.signal ?? tsVal.status ?? "unknown"}`
+    kinds.add("crash")
+    out.add(kind)
+    return
+  }
+  if ("error" in swiftVal || "error" in tsVal) {
+    const msg = String(swiftVal.error ?? tsVal.error ?? "").slice(0, 40)
+    const kind = `error:${path}:${msg}`
+    kinds.add("error")
+    out.add(kind)
+    return
+  }
+
+  const tsKeys = Object.keys(tsVal).sort()
+  const swiftKeys = Object.keys(swiftVal).sort()
+  const keySet = new Set([...tsKeys, ...swiftKeys])
+  for (const k of [...keySet].sort()) {
+    if (out.size >= 12) break
+    const hasT = Object.hasOwn(tsVal, k)
+    const hasS = Object.hasOwn(swiftVal, k)
+    if (!hasT || !hasS) {
+      const kind = `key:${path}.${k}:${hasT ? "ts-only" : "swift-only"}`
+      kinds.add(kind)
+      out.add(kind)
+      continue
+    }
+    if (k === "block" && tsVal[k] && swiftVal[k] && typeof tsVal[k] === "object" && typeof swiftVal[k] === "object") {
+      const bt =
+        tsVal[k].type === swiftVal[k].type ? tsVal[k].type : `${tsVal[k].type ?? "?"}=>${swiftVal[k].type ?? "?"}`
+      collectStructuralMismatches(tsVal[k], swiftVal[k], `${path}.block(${bt})`, out, kinds)
+    } else {
+      collectStructuralMismatches(tsVal[k], swiftVal[k], `${path}.${k}`, out, kinds)
+    }
+  }
+}
+
+export function classifyDiff(diff) {
+  const mode = diff.mode ?? "unknown"
+  const optionsKey = stableJson(diff.options ?? {})
+  const stepCategory = normalizeStepCategory(diff.step)
+  const details = new Set()
+  const kinds = new Set()
+  collectStructuralMismatches(diff.tsOutput, diff.swiftOutput, "$", details, kinds)
+  const sortedDetails = [...details].sort()
+  const sortedKinds = [...kinds].sort()
+  const mismatchSummary = sortedDetails.join("|") || "diff"
+  const mismatchKind = sortedKinds.join("|") || "diff"
+  return {
+    mode,
+    optionsKey,
+    stepCategory,
+    mismatchKind,
+    mismatchSummary,
+    kindSet: kinds,
+    detailSet: details,
+    signature: `${mode}|${optionsKey}|${stepCategory}|${mismatchSummary}`,
+  }
+}
+
+function prepareAnswerForDiff(baseAnswer, diff) {
+  const mode = diff.mode
+  const planIdx = diff.planIndex ?? 0
+  return {
+    id: 0,
+    markdown: baseAnswer.markdown,
+    edit: mode === "reuse-blocks" || mode === "stream-cuts" ? baseAnswer.edit : null,
+    reopenEdit: mode === "stream-cuts" ? baseAnswer.reopenEdit : null,
+    plans:
+      mode === "stream-cuts"
+        ? [baseAnswer.plans[planIdx] ?? { name: "single", cuts: [Array.from(baseAnswer.markdown).length] }]
+        : [],
+  }
+}
+
+function answerComplexityScore(answer) {
+  return (
+    answer.markdown.length +
+    (answer.edit ? answer.edit.length : 0) +
+    (answer.reopenEdit ? answer.reopenEdit.length : 0) +
+    (answer.plans[0]?.cuts.length ?? 0) * 0.01
+  )
 }
 
 /**
@@ -1258,20 +1494,12 @@ function rescaleCuts(oldCuts, oldLen, newLen) {
  * Batched delta-debugger that shrinks a diverging case (markdown, cuts, edit, reopenEdit)
  * in a handful of Swift calls.
  */
-function shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, diff) {
+function shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, diff, shrinkOpts = {}) {
   const mode = diff.mode
-  const planIdx = diff.planIndex ?? 0
-  let current = {
-    id: 0,
-    markdown: baseAnswer.markdown,
-    edit: mode === "reuse-blocks" || mode === "stream-cuts" ? baseAnswer.edit : null,
-    reopenEdit: mode === "stream-cuts" ? baseAnswer.reopenEdit : null,
-    plans:
-      mode === "stream-cuts"
-        ? [baseAnswer.plans[planIdx] ?? { name: "single", cuts: [Array.from(baseAnswer.markdown).length] }]
-        : [],
-  }
+  let current = prepareAnswerForDiff(baseAnswer, diff)
   let bestDiff = diff
+  let targetCls = shrinkOpts.targetCls ?? classifyDiff(diff)
+  const forbiddenSignatures = shrinkOpts.forbiddenSignatures ?? new Set()
   const isTsThrowOnly = typeof diff.step === "string" && diff.step.endsWith(":ts-throw")
 
   const checkCandidates = (candidates) => {
@@ -1314,19 +1542,26 @@ function shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, diff) {
     }
     for (const [, sd] of selfDiffMap) allDiffs.push(sd)
 
-    // Pick the shortest candidate that still reproduces a divergence in the same mode
+    // Pick the shortest candidate that preserves the same fault signature/category
+    // (preventing one fault from silently collapsing into a different fault during shrinking).
     let winner = null
     for (const d of allDiffs) {
       if (d.mode !== mode) continue
       const cand = indexed[d.id]
       if (!cand) continue
-      const score =
-        cand.markdown.length +
-        (cand.edit ? cand.edit.length : 0) +
-        (cand.reopenEdit ? cand.reopenEdit.length : 0) +
-        (cand.plans[0]?.cuts.length ?? 0) * 0.01
+      const candCls = classifyDiff(d)
+      if (candCls.optionsKey !== targetCls.optionsKey) continue
+      if (candCls.stepCategory !== targetCls.stepCategory) continue
+      const matchesExact = candCls.signature === targetCls.signature
+      const matchesSubset =
+        !forbiddenSignatures.has(candCls.signature) &&
+        candCls.detailSet.size > 0 &&
+        [...candCls.detailSet].every((tag) => targetCls.detailSet.has(tag)) &&
+        [...candCls.kindSet].every((tag) => targetCls.kindSet.has(tag))
+      if (!matchesExact && !matchesSubset) continue
+      const score = answerComplexityScore(cand)
       if (!winner || score < winner.score) {
-        winner = { cand, diff: d, score }
+        winner = { cand, diff: d, cls: candCls, score }
       }
     }
     return winner
@@ -1440,9 +1675,10 @@ function shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, diff) {
     if (!winner) break
     current = winner.cand
     bestDiff = winner.diff
+    targetCls = winner.cls
   }
 
-  return { answer: current, diff: bestDiff }
+  return { answer: current, diff: bestDiff, cls: targetCls }
 }
 
 export function canonicalSampleKey(sample) {
@@ -1547,7 +1783,9 @@ export async function runParityFuzz(opts = {}) {
     cuts = 3,
     outSamples = DEFAULT_SAMPLES_PATH,
     tsModule = join(ROOT, "dist", "index.js"),
-    maxSamples = 25,
+    maxShrink = 25,
+    maxSamples = null,
+    swiftRunner: customSwiftRunner = null,
   } = opts
 
   const startedAt = Date.now()
@@ -1575,7 +1813,7 @@ export async function runParityFuzz(opts = {}) {
     const swiftChangesPath = join(workTmp, "swift-changes.ndjson")
     writeFileSync(corpusPath, JSON.stringify(corpus))
 
-    const swiftRunner = new SwiftParityRunner(workTmp)
+    const swiftRunner = customSwiftRunner ?? new SwiftParityRunner(workTmp)
     const swiftDiffs = swiftRunner.runCorpus({
       corpusPath,
       corpus,
@@ -1583,9 +1821,12 @@ export async function runParityFuzz(opts = {}) {
       swiftChangesPath,
       recordOnly: true,
     })
+    const swiftTotalDiffs = Math.max(swiftRunner.lastTotalDiffs ?? swiftDiffs.length, swiftDiffs.length)
+    const swiftOmitted = Math.max(0, swiftTotalDiffs - swiftDiffs.length)
 
     const replayResult = replaySwiftChangesInTS(api, corpus, swiftChangesPath)
     const allDiffs = [...tsSelfDiffs, ...swiftDiffs, ...replayResult.diffs]
+    const totalDivergences = tsSelfDiffs.length + swiftTotalDiffs + replayResult.diffs.length
 
     const totalCutPlans = answers.reduce((acc, a) => acc + a.plans.length, 0)
     const totalAppendSteps = answers.reduce(
@@ -1593,7 +1834,7 @@ export async function runParityFuzz(opts = {}) {
       0,
     )
 
-    if (allDiffs.length === 0) {
+    if (totalDivergences === 0) {
       const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(2)
       console.log(
         `parity-fuzz PASS: seed=${seed} answers=${count} cutPlans=${totalCutPlans} appendSteps=${totalAppendSteps} swiftToTsV1=${replayResult.replayedV1} swiftToTsV2=${replayResult.replayedV2} divergences=0 (${elapsedSec}s)`,
@@ -1607,36 +1848,137 @@ export async function runParityFuzz(opts = {}) {
         swiftToTsV1: replayResult.replayedV1,
         swiftToTsV2: replayResult.replayedV2,
         divergences: 0,
+        signatures: 0,
         samplesAdded: 0,
+        shrunk: 0,
+        unshrunk: 0,
+        omitted: 0,
       }
     }
 
-    // Deduplicate raw diffs by (id, mode, planIndex, step) and minimize up to maxSamples
+    // Examine ALL raw divergences without slicing, deduplicate exact (id, mode, planIndex, step),
+    // then classify and group by fault signature so rare faults are never hidden behind a common fault.
     const uniqueRaw = []
     const rawSeen = new Set()
+    const answerDiffModes = new Map()
     for (const d of allDiffs) {
       const k = `${d.id}|${d.mode}|${d.planIndex ?? ""}|${d.step}`
       if (rawSeen.has(k)) continue
       rawSeen.add(k)
       uniqueRaw.push(d)
-      if (uniqueRaw.length >= maxSamples) break
+      let modeSet = answerDiffModes.get(d.id)
+      if (!modeSet) {
+        modeSet = new Set()
+        answerDiffModes.set(d.id, modeSet)
+      }
+      modeSet.add(d.mode)
     }
 
-    const minimizedSamples = []
+    const groupMap = new Map()
     for (const d of uniqueRaw) {
       const baseAnswer = answers[d.id]
       if (!baseAnswer) continue
-      const shrunk = shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, d)
-      const record = buildSampleRecord(api, seed, shrunk.answer, shrunk.diff)
-      minimizedSamples.push(record)
+      const cls = classifyDiff(d)
+      const cascadedFromDoc =
+        (d.mode === "write-markdown" || d.mode === "reuse-blocks") &&
+        (answerDiffModes.get(d.id)?.has("whole-document") ?? false)
+      const groupKey = `${cls.signature}|cascaded=${cascadedFromDoc ? 1 : 0}`
+      const prepared = prepareAnswerForDiff(baseAnswer, d)
+      const score = answerComplexityScore(prepared)
+      let group = groupMap.get(groupKey)
+      if (!group) {
+        group = {
+          groupKey,
+          mode: d.mode,
+          cascadedFromDoc,
+          cls,
+          count: 0,
+          rep: d,
+          repAnswer: baseAnswer,
+          repPrepared: prepared,
+          repScore: score,
+        }
+        groupMap.set(groupKey, group)
+      }
+      group.count++
+      if (score < group.repScore) {
+        group.rep = d
+        group.repAnswer = baseAnswer
+        group.repPrepared = prepared
+        group.repScore = score
+        group.cls = cls
+      }
     }
 
-    const { total, added } = upsertParitySamples(outSamples, minimizedSamples)
+    // Order signature groups round-robin across modes, prioritizing non-cascaded and rarest faults first
+    // so rare faults always get shrinking budget ahead of common faults.
+    const byMode = new Map()
+    for (const group of groupMap.values()) {
+      let list = byMode.get(group.mode)
+      if (!list) {
+        list = []
+        byMode.set(group.mode, list)
+      }
+      list.push(group)
+    }
+    const modeNames = [...byMode.keys()].sort()
+    for (const m of modeNames) {
+      byMode.get(m).sort((a, b) => {
+        if (a.cascadedFromDoc !== b.cascadedFromDoc) return a.cascadedFromDoc ? 1 : -1
+        if (a.count !== b.count) return a.count - b.count
+        if (a.repScore !== b.repScore) return a.repScore - b.repScore
+        return a.groupKey.localeCompare(b.groupKey)
+      })
+    }
+    const orderedGroups = []
+    for (let idx = 0; ; idx++) {
+      let addedInRound = false
+      for (const m of modeNames) {
+        const list = byMode.get(m)
+        if (idx < list.length) {
+          orderedGroups.push(list[idx])
+          addedInRound = true
+        }
+      }
+      if (!addedInRound) break
+    }
+
+    const knownSignatures = new Set(orderedGroups.map((g) => g.cls.signature))
+    const capturedSamples = []
+    let shrunkCount = 0
+    let unshrunkCount = 0
+    let omittedGroups = 0
+
+    for (const group of orderedGroups) {
+      if (maxSamples !== null && capturedSamples.length >= maxSamples) {
+        omittedGroups++
+        continue
+      }
+      if (shrunkCount < maxShrink) {
+        const forbidden = new Set()
+        for (const sig of knownSignatures) {
+          if (sig !== group.cls.signature) forbidden.add(sig)
+        }
+        const shrunk = shrinkDivergence(api, swiftRunner, workTmp, group.repAnswer, group.rep, {
+          targetCls: group.cls,
+          forbiddenSignatures: forbidden,
+        })
+        knownSignatures.add(shrunk.cls.signature)
+        capturedSamples.push(buildSampleRecord(api, seed, shrunk.answer, shrunk.diff))
+        shrunkCount++
+      } else {
+        capturedSamples.push(buildSampleRecord(api, seed, group.repPrepared, group.rep))
+        unshrunkCount++
+      }
+    }
+
+    const omitted = omittedGroups + swiftOmitted
+    const { total, added } = upsertParitySamples(outSamples, capturedSamples)
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(2)
     console.error(
-      `parity-fuzz FAIL: seed=${seed} answers=${count} divergences=${allDiffs.length} recorded=${added} totalSamples=${total} out=${outSamples} (${elapsedSec}s)`,
+      `parity-fuzz FAIL: seed=${seed} answers=${count} divergences=${totalDivergences} signatures=${orderedGroups.length} recorded=${added} shrunk=${shrunkCount} unshrunk=${unshrunkCount} omitted=${omitted} totalSamples=${total} out=${outSamples} (${elapsedSec}s)`,
     )
-    for (const s of minimizedSamples.slice(0, 5)) {
+    for (const s of capturedSamples.slice(0, 5)) {
       console.error(
         `  - ${s.name}: mode=${s.mode} step=${s.step} len=${s.markdown.length} cuts=${s.cuts.length} needsHumanReview=${s.needsHumanReview}`,
       )
@@ -1650,8 +1992,13 @@ export async function runParityFuzz(opts = {}) {
       appendSteps: totalAppendSteps,
       swiftToTsV1: replayResult.replayedV1,
       swiftToTsV2: replayResult.replayedV2,
-      divergences: allDiffs.length,
+      divergences: totalDivergences,
+      signatures: orderedGroups.length,
       samplesAdded: added,
+      shrunk: shrunkCount,
+      unshrunk: unshrunkCount,
+      omitted,
+      totalSamples: total,
       outSamples,
     }
   } finally {
