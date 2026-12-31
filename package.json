@@ -29,6 +29,7 @@
     "test:smoke": "node scripts/run-suite.mjs smoke",
     "test:regression": "node scripts/run-suite.mjs regression",
     "test:integration": "node scripts/run-suite.mjs integration",
+    "test:front-door": "node scripts/check-front-door.mjs",
     "test:performance": "node scripts/run-suite.mjs performance",
     "test:stress": "node scripts/run-suite.mjs stress",
     "test:soak": "node scripts/run-suite.mjs soak",

@@ -11,6 +11,7 @@ Run them from the root of the repository. TypeScript needs Node.js 22 or newer, 
 | `npm run test:smoke` | Types, build and the 167 tests that 0.1.0 had |
 | `npm run test:regression` | The same as `npm test`. Builds and runs all test files. |
 | `npm run test:integration` | Packs the archive, installs it offline in empty folders, compiles and runs two strict TypeScript programs (0.1.0 and 0.2.0 including v2 changes, writer and reuse), runs the verbatim `README.md` quick start and checks its output, checks sizes and `dist/`, and exchanges answers, patches and snapshots with the 0.1.0 build |
+| `npm run test:front-door` | Installs the package from the `README.md` install address into an empty folder, runs the verbatim `README.md` quick start, and checks every README promise and shared syntax/cut/write case against it (`--source` checks packed HEAD; `--from-git` checks the pinned commit offline from git history; `--allow-pending` reports `PENDING PIN` on non-`main` branches while still requiring the quick start to pass). Checks behavioral promises rather than byte-for-byte `dist/` identity. |
 | `npm run test:compatibility` | The integration check, then `swift test` with both generated corpora. Without a working `swift test` it prints `skipped` and the reason. |
 | `npm run test:performance` | The three [benchmarks](PERFORMANCE.md) |
 | `npm run test:stress` | 100,000 generated answers, whole and in pieces |
@@ -37,6 +38,8 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 
 `--seed` makes other answers. `ANSWER_DOCUMENT_ROUNDS` sets the number of random documents in the Swift tests, 150 by default. `ANSWER_ADDRESS_ROUNDS` sets the number of Swift address streaming cases, 100 by default. `ANSWER_ROUND_TRIPS` sets the number of random documents that are written and read again: 10,000 by default in Node, 2,000 in Swift.
 
+For randomized cross-language fuzzing (whole documents, random surrogate-safe cuts, `sync` edits, bidirectional v1/v2 change replay, writer and reuse), run `node scripts/parity-fuzz.mjs --seed <seed> --count <n> --cuts <k>`. Any divergence is shrunk and saved to `Tests/AnswerMarkdownTests/parity-samples.json`, which both `test-parity-samples.mjs` and `ParitySamplesTests.swift` run permanently.
+
 ## Which file tests what
 
 | File | Subject |
@@ -52,6 +55,8 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `test-content.mjs` | The content readers |
 | `test-codec-reuse.mjs` | Blocks to Markdown and back, and old blocks in the place of equal new ones |
 | `test-corpus.mjs` | Generated answers, and the scripts that make them |
+| `test-front-door.mjs` | The front-door installer and README parity check, offline with positive and negative controls |
+| `test-parity-samples.mjs` | Shared cross-language parity regression samples and fuzzer invariants |
 | `test-package.mjs` | A sender and a receiver together, by the public names |
 | `test-docs.mjs` | The samples, names, codes, links and commands of the documentation |
 | `Tests/AnswerMarkdownTests/*Tests.swift` | The same subjects in Swift |
@@ -70,6 +75,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `roundtrip-cases.json` | 28 | Text to blocks, to text, to the same blocks |
 | `write-cases.json` | 60 | Text to blocks, and the exact text that both languages write |
 | `reuse-cases.json` | 13 | Two texts, and which nodes and keys of the first stay |
+| `parity-samples.json` | 0 | Captured minimal TypeScript vs Swift parity regressions |
 
 ## Budgets
 

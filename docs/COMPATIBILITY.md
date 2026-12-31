@@ -11,12 +11,12 @@ Version 0.2.0. "Tested" means that the tests ran there on a development machine 
 | Bundlers | esbuild 0.28.1 tested. It leaves out the parser when an app imports only the receiver. |
 | Chrome 160, Chromium 153 | Tested: the demos of the project page in Chrome, and DOM updates in Chromium |
 | Safari, Firefox | Not tested |
-| Swift 6.4 on macOS | All 111 tests pass on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. |
+| Swift 6.4 on macOS | 119 root tests pass (1 corpus test skipped without `ANSWER_PARITY_CORPUS`) on the development machine with a small replacement for XCTest, because that machine cannot start `swift test`. `examples/phone-benchmark` adds 8 standalone Swift tests. |
 | Swift 6.1 on macOS 15 | Tested: the workflow ran the real `swift test` with commit `e55dddd` (59 tests at that commit, with both generated corpora). Newer tests run in CI after push. |
 | Swift 6.0 | The lowest version that `Package.swift` allows. Not tested on its own. |
 | iOS 16 | Type-checked for Mac Catalyst 16. Not compiled for a device, and not run on a simulator or a device. |
 | Swift on Linux | Not tested |
-| Phones: speed, memory, energy | Not measured |
+| Phones: speed, memory, energy | Not measured yet (no physical phone connected). Ready-to-run Swift 6 / SwiftUI harness: [`examples/phone-benchmark/`](../examples/phone-benchmark/README.md). |
 
 ## TypeScript and Swift
 

@@ -146,7 +146,7 @@ test("commands, counts and limits in the documentation are those of the reposito
   const { scripts, version } = JSON.parse(read("package.json"))
   for (const file of pages) {
     const page = read(file)
-    for (const [, name] of page.matchAll(/npm run ([\w:]+)/g)) assert.ok(scripts[name], `${file}: npm run ${name}`)
+    for (const [, name] of page.matchAll(/npm run ([\w:-]+)/g)) assert.ok(scripts[name], `${file}: npm run ${name}`)
     for (const [, path] of page.matchAll(/node (?:--[\w-]+ )?((?:scripts\/|site\/)?[\w-]+\.mjs)/g)) {
       assert.ok(path === "quickstart.mjs" || existsSync(join(root, path)), `${file}: node ${path}`)
     }

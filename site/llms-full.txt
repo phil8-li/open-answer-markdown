@@ -7,7 +7,7 @@
 - **Package:** `@phil8-li/open-answer-markdown` v0.2.0 (MIT)
 - **Author:** Phil Li (Haoyang Li) — https://www.haoyangli.com
 - **Source repository (MIT):** https://github.com/phil8-li/open-answer-markdown
-- **Last updated:** 2026-12-30
+- **Last updated:** 2026-12-31
 
 ---
 
@@ -55,7 +55,7 @@ Treat every block as untrusted data. Check URL schemes and authorize document ac
 ## Compatibility and limitations
 
 - **Version & maturity:** `v0.2.0` (active 0.x release; block schema v1 and 0.1.0 APIs stay supported, and both languages cross-apply `v: 1` and `v: 2` changes).
-- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (111/111 local Swift 6.4 tests; 59/59 Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
+- **What was tested (see docs/COMPATIBILITY.md):** Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 and 6.4 on macOS (119/119 local Swift 6.4 tests; 59/59 Swift 6.1 in CI at commit `e55dddd`). Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) are not yet tested.
 - **Boundaries:** Markdown subset (not full CommonMark); does not render HTML, draw charts, store/transmit answers, authorize links/references, or execute tools.
 
 ## What does a full reparse cost?
@@ -64,7 +64,7 @@ On a development machine (Apple M5 Pro, Node 24.24, load from other work), 64 ne
 
 ## Test coverage
 
-v0.2.0 · 139 shared fixtures, 669 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
+v0.2.0 · 139 shared fixtures, 731 Node tests, 1000 generated cases and 0 runtime dependencies. See [verification steps](https://github.com/phil8-li/open-answer-markdown/blob/main/docs/TESTING.md).
 
 ## Get started from source
 
@@ -176,7 +176,7 @@ npm run test:integration
 node example.mjs && node example-document.mjs
 ```
 
-The tests build the package first. Expect 669 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
+The tests build the package first. Expect 731 Node tests, including the 139 shared cases and 1000 generated ones. One test reports skipped unless you give it a build of version 0.1.0. For Swift, run `swift test`. If a machine cannot run it, report the Swift tests as skipped.
 
 Read [the rules for coding agents](https://github.com/phil8-li/open-answer-markdown/blob/main/AGENTS.md) before an edit.
 
@@ -280,7 +280,7 @@ Yes. A server can parse with createAnswerDocument() (or changeVersion: 2 to send
 
 ### Which Node.js, Swift, and browser environments are verified?
 
-Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 (CI) and 6.4 (111 local tests) on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
+Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 (CI) and 6.4 (119 local tests) on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
 
 ### What are the document size limits and error codes?
 

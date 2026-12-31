@@ -117,6 +117,7 @@ For Swift, run `swift test`. [Contributing](CONTRIBUTING.md)
 | --- | --- |
 | [Examples](docs/EXAMPLES.md) | Programs that you can copy |
 | [Streaming response](examples/streaming-response/README.md) | Reference app with resumable stream, keyed DOM and Swift parity |
+| [Phone benchmark](examples/phone-benchmark/README.md) | Ready-to-run Swift 6 / SwiftUI iOS benchmark harness (no real-phone numbers yet) |
 | [API](docs/API.md) | Every public name in both languages |
 | [Syntax](docs/SYNTAX.md) | The Markdown that it reads, and the fences for data |
 | [Limits](docs/LIMITS.md) | Error codes, sizes, costs and the duties of your app |

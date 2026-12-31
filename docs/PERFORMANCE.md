@@ -204,3 +204,7 @@ Shipped `dist/*.js` concatenated with gzip level 9 (`npm run test:integration`, 
 - The bundle of the old API is twice as large, because one engine now serves both APIs.
 - `append` of a document takes 0.7 to 3.3 times as long as `append` of the 0.1.0 stream, 1 to 11 microseconds. It also makes the keys, the frozen nodes and the change.
 - An answer of many small blocks needs more memory in a document, and more JSON, as the tables show.
+
+## Phones
+
+No real-phone numbers exist yet because no physical phone was connected when these measurements were recorded. To measure time, `phys_footprint` memory, late frames, and Instruments Energy Log on a physical iPhone (Release build) with a synthetic long answer and wide table, run [`examples/phone-benchmark/`](../examples/phone-benchmark/README.md).
