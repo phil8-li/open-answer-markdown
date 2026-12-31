@@ -2,7 +2,7 @@
 //   node site/set-install-pin.mjs <40-character commit id>
 //   node site/set-install-pin.mjs --check [readme-path]      both addresses name the same commit
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -28,7 +28,16 @@ export function installPin(readmePath = README) {
   return parseInstallPins(readFileSync(readmePath, 'utf8')).pin
 }
 
-if (fileURLToPath(import.meta.url) === resolve(process.argv[1] || '')) {
+function isEntrypoint(metaUrl) {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(metaUrl))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(metaUrl)
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
   const [argument, targetPath] = process.argv.slice(2)
   if (/^[0-9a-f]{40}$/.test(argument ?? '')) {
     installPin()

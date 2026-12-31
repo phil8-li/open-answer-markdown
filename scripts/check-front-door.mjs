@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -235,9 +236,20 @@ export function parseReadme(readmeText) {
   }
 
   const mentionedIdentifiers = new Set()
+  const memberReferences = []
+  const seenMemberRefs = new Set()
   for (const text of [...inlineCodeSpans, ...jsCodeChunks]) {
     for (const m of text.matchAll(/\b[A-Za-z_][A-Za-z0-9_]*\b/g)) {
       mentionedIdentifiers.add(m[0])
+    }
+    for (const m of text.matchAll(/\b(answer|stream)\.([A-Za-z_][A-Za-z0-9_]*)(\s*\()?/g)) {
+      const target = m[1]
+      const member = m[2]
+      const isCall = Boolean(m[3])
+      const key = `${target}.${member}${isCall ? "()" : ""}`
+      if (seenMemberRefs.has(key)) continue
+      seenMemberRefs.add(key)
+      memberReferences.push({ target, member, isCall, raw: key })
     }
   }
 
@@ -252,6 +264,7 @@ export function parseReadme(readmeText) {
     importedNames: [...importedNames].sort(),
     inlineOptions,
     mentionedIdentifiers: [...mentionedIdentifiers].sort(),
+    memberReferences,
   }
 }
 
@@ -881,7 +894,8 @@ async function main() {
       console.error(parsed.expectedOutput)
       console.error("--- actual (quickstart.mjs) ---")
       console.error(quickstartRes.stdout)
-      process.exit(1)
+      process.exitCode = 1
+      return
     }
     console.log("front-door: quickstart.mjs ran in isolated folder and matched README output verbatim")
 
@@ -933,6 +947,30 @@ async function main() {
       const instTarget = installedPkg.exports?.[subpath]
       if (!instTarget || !existsSync(join(installedPkgDir, instTarget))) {
         parityFailures.push(`missing-subpath-export: ${subpath}`)
+      }
+    }
+
+    // Check `answer.<name>` and `stream.<name>` member references against real instances
+    if (parsed.memberReferences.length > 0) {
+      const realAnswer =
+        typeof installedApi.createAnswerDocument === "function" ? installedApi.createAnswerDocument() : null
+      const realStream =
+        typeof installedApi.createAnswerMarkdownStream === "function"
+          ? installedApi.createAnswerMarkdownStream()
+          : null
+      for (const ref of parsed.memberReferences) {
+        const instance = ref.target === "answer" ? realAnswer : realStream
+        const hasMember =
+          instance !== null &&
+          !(ref.member in Object.prototype) &&
+          !(ref.member in Function.prototype) &&
+          ref.member in instance &&
+          instance[ref.member] !== undefined
+        if (!hasMember) {
+          parityFailures.push(`missing-member (README code): ${ref.raw}`)
+        } else if (ref.isCall && typeof instance[ref.member] !== "function") {
+          parityFailures.push(`member-not-callable (README code): ${ref.raw}`)
+        }
       }
     }
 
@@ -997,7 +1035,8 @@ async function main() {
         console.error(`front-door: plus ${parityFailures.length} parity failure(s):`)
         for (const item of parityFailures) console.error(`  - ${item}`)
       }
-      process.exit(1)
+      process.exitCode = 1
+      return
     }
 
     if (parityFailures.length > 0) {
@@ -1012,11 +1051,13 @@ async function main() {
             `write=${counts.writeFailed}/${counts.writeTotal})`,
         )
         for (const item of parityFailures) console.log(`  - ${item}`)
-        process.exit(0)
+        process.exitCode = 0
+        return
       }
       console.error(`front-door: FAIL (${parityFailures.length} parity failure(s)):`)
       for (const item of parityFailures) console.error(`  - ${item}`)
-      process.exit(1)
+      process.exitCode = 1
+      return
     }
 
     console.log("front-door: PASS")
@@ -1025,7 +1066,16 @@ async function main() {
   }
 }
 
-if (fileURLToPath(import.meta.url) === resolve(process.argv[1] || "")) {
+function isEntrypoint(metaUrl) {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(metaUrl))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(metaUrl)
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
   main().catch((err) => {
     console.error(`front-door: FAIL — ${err?.message ?? err}`)
     process.exit(1)
