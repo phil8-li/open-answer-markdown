@@ -1471,8 +1471,14 @@ function decideInline(source: string, g: Grammar, runs: AnswerRun[], streaming: 
     while (n && spans[n - 1].end > spanLimit) n--
     const last = n ? spans[n - 1].end : 0
     let end = Math.max(last, n < spans.length ? Math.min(textLimit, spans[n].start - 2) : textLimit)
-    // Include the first retained unit in the probe, then keep the unit before a possible scheme.
-    end = Math.max(last, beforeAddress(source.slice(0, end + 1), g) - 1)
+    // Retain only context that suppresses a scheme. Taking an extra slash
+    // from an adjacent scheme would hide it from the checkpoint.
+    const scheme = beforeAddress(source.slice(0, end + 1), g)
+    if (scheme <= end) {
+      end = scheme
+      if (end > last && /\w/.test(source[end - 1])) end--
+      else if (end >= last + 2 && source.endsWith("](", end)) end -= 2
+    }
     while (end > last && source.charCodeAt(end - 1) === 92) end--
     const inside = blocked.filter((span) => span.start < end && end < span.end).at(-1)
     const cut = inside ?? decided.others?.find((span) => span.start < end && end < span.end)

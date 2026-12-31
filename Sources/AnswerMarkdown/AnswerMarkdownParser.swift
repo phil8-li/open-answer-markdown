@@ -1018,8 +1018,9 @@ struct InlineReader {
     })
     if blocker != found.last {
       found.end = max(found.last, blocker - 2)
-      // Retain the preceding unit even when a scheme starts exactly at the cut.
-      found.end = max(found.last, units.beforeAddress(found.last, found.end + 1) - 1)
+      // Taking an extra slash from an adjacent scheme would hide it from the checkpoint.
+      let scheme = units.beforeAddress(found.last, found.end + 1)
+      if scheme <= found.end { found.end = units.schemeContext(scheme, from: found.last) }
       // Two backslashes are final. A third one can escape the unit after it, so it stays.
       var slashes = found.end
       while slashes > found.last && units[slashes - 1] == 92 { slashes -= 1 }
@@ -2951,8 +2952,14 @@ extension UnsafeBufferPointer where Element == UInt16 {
   }
 
   func scheme(_ i: Int, from lo: Int, _ hi: Int) -> Bool {
-    afterScheme(i, hi) != nil && (i == lo || (!isWordByte(self[i - 1]) && self[i - 1] != 95 &&
-      !(i > lo + 1 && self[i - 2] == 93 && self[i - 1] == 40)))
+    afterScheme(i, hi) != nil && schemeContext(i, from: lo) == i
+  }
+
+  /// Keep exactly the preceding text that would suppress this scheme on a fresh read.
+  func schemeContext(_ i: Int, from lo: Int) -> Int {
+    if i > lo && (isWordByte(self[i - 1]) || self[i - 1] == 95) { return i - 1 }
+    if i >= lo + 2 && self[i - 2] == 93 && self[i - 1] == 40 { return i - 2 }
+    return i
   }
 
   /// The first unit after `http://` or `https://` at `start`.

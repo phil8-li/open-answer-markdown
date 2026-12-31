@@ -5,6 +5,8 @@ import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readAnswerNodes } from "./dist/answer-document.js"
+import { shownLength } from "./scripts/hold-oracle.mjs"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
@@ -396,6 +398,7 @@ test("bare addresses at inline checkpoints agree with full reads and writer roun
         a + "[txt](#)" + b, a + "[txt](a b)" + b,
         a + pick(["\t", "\r", " ", "。", "，", ",", "@", "/", "\\", "\x85"]) + b,
         a + String.fromCharCode(pick([173, 8203, 8207, 8238, 8288, 8292, 8294, 8297, 65279])) + "@b.example/z",
+        "](" + a + " " + b, "](" + a + "**x** " + b,
         a + "**x**" + b, explicit + "[z " + a, mark + a + mark + ":8080/p",
         a + pick(["*", "`", "]", "。", ")", "”"]).repeat(1 + Math.floor(random() * 10)), a,
       ]) + pick(["", ".", ")", ".’", " text", "!", " @x", ""])
@@ -415,9 +418,27 @@ test("bare addresses at inline checkpoints agree with full reads and writer roun
         }
         at += run.text.length
       }
+      const modes = [false, true].map(extendedMarkdown => ({ streaming: true, extendedMarkdown }))
+      const expected = new Map()
       function check(parts) {
         const doc = createAnswerDocument()
-        for (const part of parts) doc.append(part)
+        const streams = modes.map(options => createAnswerMarkdownStream(options))
+        let end = 0
+        for (const part of parts) {
+          end += part.length
+          if (!expected.has(end)) {
+            const text = source.slice(0, end)
+            const full = readAnswerNodes(text.slice(0, shownLength(text)), false)
+            expected.set(end, { ...full, blocks: modes.map(options => parseAnswerMarkdown(text, options)) })
+          }
+          const full = expected.get(end)
+          const where = label + " at " + end + " after " + (end - part.length)
+          doc.append(part)
+          const snapshot = doc.snapshot()
+          assert.deepEqual(snapshot.nodes, full.nodes, where)
+          assert.equal(snapshot.withheld, full.withheld, where)
+          streams.forEach((stream, i) => assert.deepEqual(stream.append(part).blocks, full.blocks[i], where + " stream " + i))
+        }
         doc.finish()
         assert.deepEqual(doc.snapshot().nodes, nodes, label)
       }

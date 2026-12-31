@@ -937,6 +937,28 @@ final class DocumentTests: XCTestCase {
     XCTAssertEqual(first.snapshot.nodes.count, 2)
   }
 
+  func testAddressStreamingPrefixes() throws {
+    let count = ProcessInfo.processInfo.environment["ANSWER_ADDRESS_ROUNDS"].flatMap(Int.init) ?? 100
+    var random = Random(state: 20261230)
+    let parts = [
+      "https://", "http://", "HTTPS://", "https://https://42.", "https://a.example", "http://b.example/p",
+      "h", "ttps://", "://", "42.", ":8080", "/文", "@", "_", "](", " ", " ", "\r", "\u{85}", "。",
+      "**bold**", "`code`", "$$x*y$$", "[label](u)", "[label](ref:c)", "[https://](u)", "*https://a.example*",
+    ]
+    for round in 0..<max(0, count) {
+      let text = "p " + (0..<10).map { _ in random.pick(parts) }.joined()
+      var live = AnswerDocument()
+      var prefix = ""
+      for scalar in text.unicodeScalars {
+        prefix.unicodeScalars.append(scalar)
+        _ = try live.append(String(scalar))
+        assertSame(tree(live.snapshot), tree(try document(prefix).snapshot), "round \(round): \(prefix.debugDescription)")
+      }
+      _ = live.finish()
+      XCTAssertEqual(exact(live.snapshot), exact(try parseAnswerDocument(text)), "round \(round): \(text.debugDescription)")
+    }
+  }
+
   func testInterleavedDocumentsShareNothing() throws {
     var random = Random(state: 23)
     let texts = (0..<100).map { _ in Array(randomText(&random, 30).unicodeScalars) }

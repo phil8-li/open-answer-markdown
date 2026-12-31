@@ -1278,7 +1278,14 @@ function decideInline(source, g, runs, streaming, passes = false) {
             n--;
         const last = n ? spans[n - 1].end : 0;
         let end = Math.max(last, n < spans.length ? Math.min(textLimit, spans[n].start - 2) : textLimit);
-        end = Math.max(last, beforeAddress(source.slice(0, end + 1), g) - 1);
+        const scheme = beforeAddress(source.slice(0, end + 1), g);
+        if (scheme <= end) {
+            end = scheme;
+            if (end > last && /\w/.test(source[end - 1]))
+                end--;
+            else if (end >= last + 2 && source.endsWith("](", end))
+                end -= 2;
+        }
         while (end > last && source.charCodeAt(end - 1) === 92)
             end--;
         const inside = blocked.filter((span) => span.start < end && end < span.end).at(-1);

@@ -65,7 +65,7 @@ The engine keeps the finished blocks, the place where the open part starts, and 
 
 `settledCount` of the 0.1.0 stream still reports only the boundaries that 0.1.0 had.
 
-Some text decides late. A line that starts with `$$` can become a formula when it ends, as a line that starts with `**` can become a heading: the state before the line stays beside the text until then. A bare address goes on until a character ends it, so the final text ends before it, and also before a scheme that is only half there. The retained text includes the character before a possible scheme so a word cannot turn into a link at the cut. Each inline checkpoint remembers whether the current visible run already contained a scheme. The scanner skips later schemes until the next boundary while still reading styles and explicit links.
+Some text decides late. A line that starts with `$$` can become a formula when it ends, as a line that starts with `**` can become a heading: the state before the line stays beside the text until then. A bare address goes on until a character ends it, so the final text ends before it, and also before a scheme that is only half there. The retained text includes a preceding ASCII word character or both characters of a literal `](`, so the cut cannot turn text into a link. Each inline checkpoint remembers whether the current visible run already contained a scheme. The scanner skips later schemes until the next boundary while still reading styles and explicit links.
 
 ## The hold rule
 
