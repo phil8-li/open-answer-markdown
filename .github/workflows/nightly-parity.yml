@@ -1,0 +1,62 @@
+name: Nightly Parity
+
+on:
+  schedule:
+    # Fresh UTC date seed every night.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Integer or YYYYMMDD seed (defaults to today's UTC YYYYMMDD)"
+        required: false
+        default: ""
+      count:
+        description: "Number of random Markdown answers to evaluate (whole and cut)"
+        required: false
+        default: "1000"
+      cuts:
+        description: "Number of random chunk plans per answer"
+        required: false
+        default: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: swift --version
+      - name: Run cross-language TypeScript vs Swift parity fuzzer
+        id: fuzz
+        run: |
+          SEED="${{ inputs.seed }}"
+          if [ -z "$SEED" ]; then
+            SEED="$(date -u +%Y%m%d)"
+          fi
+          COUNT="${{ inputs.count || '1000' }}"
+          CUTS="${{ inputs.cuts || '3' }}"
+          echo "seed=$SEED" | tee "$RUNNER_TEMP/parity-seed.txt"
+          echo "count=$COUNT" >> "$RUNNER_TEMP/parity-seed.txt"
+          echo "cuts=$CUTS" >> "$RUNNER_TEMP/parity-seed.txt"
+          node scripts/parity-fuzz.mjs \
+            --seed "$SEED" \
+            --count "$COUNT" \
+            --cuts "$CUTS" \
+            --out-samples Tests/AnswerMarkdownTests/parity-samples.json
+      - name: Upload captured parity diff samples on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-diff-samples-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            Tests/AnswerMarkdownTests/parity-samples.json
+            ${{ runner.temp }}/parity-seed.txt
