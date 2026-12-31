@@ -143,13 +143,13 @@ type Decisions = {
 }
 
 // FEFF is whitespace in JavaScript, but like the other formatting marks it invalidates a run.
-const BREAK_ADDRESS = /[\p{White_Space}\p{Cc}，。；：！？、（）「」]/u
-const MARK = /[*`[\\<^{|\xad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/
+const BREAK_ADDRESS = /[\p{Z}\p{Cc}，。；：！？、（）「」]/u
+const MARK = /[*`[\\<^{|\xad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/
 
 // Carry the decision through visible text, including labels but never their destinations.
-function inAddress(active: boolean, text: string) {
+function inAddress(active: boolean | undefined, text: string) {
   const tail = text.split(BREAK_ADDRESS).at(-1)!
-  return (active && tail === text) || SCHEME.test(tail)
+  return SCHEME.test(tail) || (active && tail === text)
 }
 
 const SCHEME = /(?<!\w|\]\()https?:\/\//i
@@ -209,24 +209,24 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
     while (text[end - 1] === ".") end--
     while (stop < text.length && !BREAK_ADDRESS.test(text[stop])) {
       if (stop === close) {
-        stop = Math.min(stop + width, text.length)
+        stop += width
         continue
       }
       const ch = text[stop++]
-      if (/[.,;:!?'"’”>\]}]/.test(ch) || (ch === ")" && ++extra > 0)) continue
+      if (/[.,;:!?'"’”>\]}]/.test(ch) || (ch === ")" && extra++ >= 0)) continue
       if (!path || (close >= 0 && stop > close) || MARK.test(ch) || (g.document && close < 0 && text.startsWith("$$", stop - 1))) return
       if (ch === "(") extra--
       end = stop
     }
     if ((!path && /[（「]/.test(text[stop])) || close >= stop || (path && /["’”>\]}]/.test(text.slice(HOST.lastIndex, end)))) return
-    address = stop === text.length
+    address = stop >= text.length
     return !final && address ? -1 : end
   }
   let quiet = 0
   let address = false
   // After the first scheme, skip address matching until the next visible boundary.
   // Keep reading inline syntax so explicit links and styles still have their usual meaning.
-  let inside = !!g.inside
+  let inside = g.inside
   let healFrom = -1
   const missing = new Set<string>()
   for (let i = Math.max(0, last); i < text.length; i++) {
@@ -245,11 +245,11 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
     let skip = 0
     if (isH) {
       inside = true
-      const found = quiet ? undefined : addressAt(i)
+      const found = !quiet && addressAt(i)
       if (!found) continue
-      open = found < 0
-      skip = text.length
       end = found
+      open = end < 0
+      skip = text.length
       width = 0
     } else if (ch === 96) {
       end = nextDelimiter(text, "`", i + 1)
@@ -333,8 +333,8 @@ function scanInline(text: string, g: Grammar, runs?: AnswerRun[], options: {
       continue
     }
     // Look past closing stars before turning a styled host into a link.
-    const styledAddress = ch === 42 && g.extended && !inside ? addressAt(i + width, end, width) : undefined
-    if (styledAddress === -1 && decided) {
+    const styledAddress = ch === 42 && g.extended && !inside && addressAt(i + width, end, width)
+    if (decided && styledAddress === -1) {
       decided.open = i
       break
     }
@@ -1477,7 +1477,7 @@ function decideInline(source: string, g: Grammar, runs: AnswerRun[], streaming: 
     if (scheme <= end) {
       end = scheme
       if (end > last && /\w/.test(source[end - 1])) end--
-      else if (end >= last + 2 && source.endsWith("](", end)) end -= 2
+      else if (end > last + 1 && source.endsWith("](", end)) end -= 2
     }
     while (end > last && source.charCodeAt(end - 1) === 92) end--
     const inside = blocked.filter((span) => span.start < end && end < span.end).at(-1)
@@ -1651,9 +1651,9 @@ function growInline(state: Inline, add: string, streaming: boolean | undefined, 
   const { count, last, end, closers, guard, skip: past } = decideInline(source, g, matched, streaming)
   const rest = newText(source.slice(end))
   update.copied += source.length + source.length - last
-  let active = !!inside
+  let active = inside
   if (g.extended) {
-    for (let i = 0; i < count; i++) active = inAddress(active, matched[i].text)
+    for (const { text } of matched.slice(0, count)) active = inAddress(active, text)
     active = inAddress(active, source.slice(last, end))
   }
   if (!count) {

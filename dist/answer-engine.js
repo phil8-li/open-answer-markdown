@@ -94,11 +94,11 @@ function oddBackticks(text, start = 0) {
 }
 const formulas = new WeakSet();
 const isPlain = (run) => !run.bold && !run.italic && !run.code && !run.link && !run.ref && !formulas.has(run);
-const BREAK_ADDRESS = /[\p{White_Space}\p{Cc}，。；：！？、（）「」]/u;
-const MARK = /[*`[\\<^{|\xad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
+const BREAK_ADDRESS = /[\p{Z}\p{Cc}，。；：！？、（）「」]/u;
+const MARK = /[*`[\\<^{|\xad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
 function inAddress(active, text) {
     const tail = text.split(BREAK_ADDRESS).at(-1);
-    return (active && tail === text) || SCHEME.test(tail);
+    return SCHEME.test(tail) || (active && tail === text);
 }
 const SCHEME = /(?<!\w|\]\()https?:\/\//i;
 const HOST = /https?:\/\/[a-z\d][a-z\d.-]*(?::\d+)?/iy;
@@ -146,11 +146,11 @@ function scanInline(text, g, runs, options = {}) {
             end--;
         while (stop < text.length && !BREAK_ADDRESS.test(text[stop])) {
             if (stop === close) {
-                stop = Math.min(stop + width, text.length);
+                stop += width;
                 continue;
             }
             const ch = text[stop++];
-            if (/[.,;:!?'"’”>\]}]/.test(ch) || (ch === ")" && ++extra > 0))
+            if (/[.,;:!?'"’”>\]}]/.test(ch) || (ch === ")" && extra++ >= 0))
                 continue;
             if (!path || (close >= 0 && stop > close) || MARK.test(ch) || (g.document && close < 0 && text.startsWith("$$", stop - 1)))
                 return;
@@ -160,12 +160,12 @@ function scanInline(text, g, runs, options = {}) {
         }
         if ((!path && /[（「]/.test(text[stop])) || close >= stop || (path && /["’”>\]}]/.test(text.slice(HOST.lastIndex, end))))
             return;
-        address = stop === text.length;
+        address = stop >= text.length;
         return !final && address ? -1 : end;
     }
     let quiet = 0;
     let address = false;
-    let inside = !!g.inside;
+    let inside = g.inside;
     let healFrom = -1;
     const missing = new Set();
     for (let i = Math.max(0, last); i < text.length; i++) {
@@ -186,12 +186,12 @@ function scanInline(text, g, runs, options = {}) {
         let skip = 0;
         if (isH) {
             inside = true;
-            const found = quiet ? undefined : addressAt(i);
+            const found = !quiet && addressAt(i);
             if (!found)
                 continue;
-            open = found < 0;
-            skip = text.length;
             end = found;
+            open = end < 0;
+            skip = text.length;
             width = 0;
         }
         else if (ch === 96) {
@@ -290,8 +290,8 @@ function scanInline(text, g, runs, options = {}) {
             i += skip;
             continue;
         }
-        const styledAddress = ch === 42 && g.extended && !inside ? addressAt(i + width, end, width) : undefined;
-        if (styledAddress === -1 && decided) {
+        const styledAddress = ch === 42 && g.extended && !inside && addressAt(i + width, end, width);
+        if (decided && styledAddress === -1) {
             decided.open = i;
             break;
         }
@@ -1283,7 +1283,7 @@ function decideInline(source, g, runs, streaming, passes = false) {
             end = scheme;
             if (end > last && /\w/.test(source[end - 1]))
                 end--;
-            else if (end >= last + 2 && source.endsWith("](", end))
+            else if (end > last + 1 && source.endsWith("](", end))
                 end -= 2;
         }
         while (end > last && source.charCodeAt(end - 1) === 92)
@@ -1451,10 +1451,10 @@ function growInline(state, add, streaming, update) {
     const { count, last, end, closers, guard, skip: past } = decideInline(source, g, matched, streaming);
     const rest = newText(source.slice(end));
     update.copied += source.length + source.length - last;
-    let active = !!inside;
+    let active = inside;
     if (g.extended) {
-        for (let i = 0; i < count; i++)
-            active = inAddress(active, matched[i].text);
+        for (const { text } of matched.slice(0, count))
+            active = inAddress(active, text);
         active = inAddress(active, source.slice(last, end));
     }
     if (!count) {

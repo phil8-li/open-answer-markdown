@@ -20,7 +20,7 @@ const reference = (ref: string) => `ref:${ref}${escapedDelimiter(ref, ref.length
 /** Check the complete inline text. After a literal opening bracket a new explicit link
  * could take the bracket and everything after it as its label. Keep those addresses bare. */
 function inline(runs: Runs): string {
-  let bare = "", mixed = "", explicit = "", label = false, escaped = false
+  let bare = "", mixed = "", explicit = "", label, escaped
   for (const run of runs) {
     const { text, code, link, href, ref } = run
     const marks = "*".repeat((run.bold ? 2 : 0) + (run.italic ? 1 : 0))
@@ -40,7 +40,7 @@ function inline(runs: Runs): string {
       mixed += part
       explicit += part
       escaped = escapedDelimiter(part, part.length)
-      for (const mark of part.matchAll(/\\.|([\[\]])/g)) if (mark[1]) label = mark[1] === "["
+      for (const mark of part.matchAll(/\\.|([\[\]])/g)) if (mark[1]) label = mark[0] === "["
     }
   }
   return bare === explicit || sameInline(bare, runs) ? bare : sameInline(mixed, runs) ? mixed : explicit

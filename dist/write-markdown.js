@@ -5,7 +5,7 @@ const DIVIDER = /^([-*_])(?: *\1){2,}$/;
 const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$|~{3,}[^~]*$)/g;
 const reference = (ref) => `ref:${ref}${escapedDelimiter(ref, ref.length) ? " " : ""}`;
 function inline(runs) {
-    let bare = "", mixed = "", explicit = "", label = false, escaped = false;
+    let bare = "", mixed = "", explicit = "", label, escaped;
     for (const run of runs) {
         const { text, code, link, href, ref } = run;
         const marks = "*".repeat((run.bold ? 2 : 0) + (run.italic ? 1 : 0));
@@ -28,7 +28,7 @@ function inline(runs) {
             escaped = escapedDelimiter(part, part.length);
             for (const mark of part.matchAll(/\\.|([\[\]])/g))
                 if (mark[1])
-                    label = mark[1] === "[";
+                    label = mark[0] === "[";
         }
     }
     return bare === explicit || sameInline(bare, runs) ? bare : sameInline(mixed, runs) ? mixed : explicit;
