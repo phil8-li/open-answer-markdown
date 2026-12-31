@@ -62,7 +62,7 @@ Yes. A server can parse with createAnswerDocument() (or changeVersion: 2 to send
 
 ### Which Node.js, Swift, and browser environments are verified?
 
-Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 (CI) and 6.4 (119 local tests) on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
+Node.js 22, 24, and 26, TypeScript 5.9, esbuild, Chrome 160 / Chromium 153, and Swift 6.1 (CI) and 6.4 (120 local tests) on macOS are tested. Safari, Firefox, Swift on Linux, and physical iPhone hardware (speed, memory, energy) have not yet been tested.
 
 ### What are the document size limits and error codes?
 

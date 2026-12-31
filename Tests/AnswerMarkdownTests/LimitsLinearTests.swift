@@ -649,6 +649,56 @@ final class LimitsLinearOracleTests: XCTestCase {
     }
   }
 
+  /// The last line is read once to tell if it has marks alone. That is part of `work.read`, so a scan of the whole line fails here.
+  func testLinesThatEndInMarksAreReadOnce() throws {
+    let cases = [
+      AdversarialCase(
+        id: "spaces-text-stars",
+        make: { String(repeating: " ", count: $0 / 2) + "x" + String(repeating: "*", count: $0 / 2) }, closer: "", hasFormula: false),
+      AdversarialCase(
+        id: "text-spaces-backticks",
+        make: { "intro\nx" + String(repeating: " ", count: $0 / 2) + String(repeating: "`", count: $0 / 2) }, closer: "", hasFormula: false),
+      AdversarialCase(
+        id: "stars-in-a-fence", make: { "```\ncode\n" + String(repeating: "*", count: $0) }, closer: "", hasFormula: false),
+      AdversarialCase(
+        id: "backticks-in-a-fence-of-tildes", make: { "~~~\ncode\n" + String(repeating: "`", count: $0) }, closer: "", hasFormula: false),
+    ]
+    for entry in cases { try verifyAdversarialLinear(entry) }
+
+    // Each text is the full text so far: a line of marks that starts, goes on, ends, is written again, and goes on after `finish`.
+    // The hold rule hides a shorter line of marks, so some lines are longer than 1,024 units.
+    let stars = String(repeating: "*", count: 1100)
+    let ticks = String(repeating: "`", count: 1100)
+    let dashes = String(repeating: "-", count: 1100)
+    let edits = [
+      [dashes, "x" + dashes, "x" + dashes + "-", "x" + dashes + "--", "x" + dashes + "-- -"],
+      [stars, "x" + stars, "x" + stars + "*", "x" + stars + "**", "x" + stars + "** a"],
+      ["x" + stars, stars + "*", stars + "**", stars + "** ", stars + "** *", stars + "** *\t", stars + "** *\t*"],
+      [ticks, "``" + stars, "``" + stars + "*", "``" + stars + "**", ticks + ticks, ticks + ticks + "`", ticks + ticks + "` a"],
+      ["a\n" + stars, "a\nb\n" + stars, "a\nb\n" + stars + "*", "a\nb\n" + stars + "*c"],
+      ["--", "---", "--- -", "--- -\t", "--- -\t-"], ["  ``", "  ```", "  ```\n", "  ```\n```", "  ```\n``` ", "  ```\n``` `"],
+      ["`````\na\n````", "`````\na\n`````", "`````\na\n````` ", "`````\na\n````` b"],
+      ["***", "*x*", "*x* ", "*x* *", "***", "*** *", "**** *"], ["a\n---", "a\n--x", "a\n--x-", "a\n----", "a\n---- "],
+      ["~~~\n---", "---\n---", "---\n~~~", "---\n~~~~", "---\n~~~~\n~~~", "---\n~~~~\n~~~~", "---\n~~~~\n~~~~~ "],
+    ]
+    for texts in edits {
+      for finishes in [false, true] {
+        var doc = AnswerDocument()
+        for text in texts {
+          _ = try doc.sync(text)
+          var whole = AnswerDocument()
+          _ = try whole.append(text)
+          // A rewrite changes keys, so only the blocks are the same.
+          assertBlocksUTF16Equal(doc.snapshot.blocks, whole.snapshot.blocks, "\(texts) at \(text)")
+          if finishes {
+            _ = doc.finish()
+            assertBlocksUTF16Equal(doc.snapshot.blocks, try parseAnswerDocument(text).blocks, "\(texts) at \(text), finished")
+          }
+        }
+      }
+    }
+  }
+
   func testRegressionBoldLineAfterBareHeadingMarks() throws {
     for hashes in ["#", "##", "###"] {
       for line in ["**)**", "**bold**", "**[x](a*b)**", "**bold**:"] {

@@ -1287,13 +1287,8 @@ struct OpenText: Sendable {
   private var ahead: Point?
   private var open: OpenRun?
   /// A short form of a long unclosed tail without complete spans.
-  private var shortForm: Short? {
-    get { shortForms.first }
-    set {
-      if let newValue { shortForms = [newValue] } else if !shortForms.isEmpty { shortForms = [] }
-    }
-  }
   /// None or one. It is large and rare, and this text moves with each update, so it stands outside.
+  /// `grow` moves it out, changes it and puts it back. Then its units have one owner and grow in place.
   private var shortForms: [Short] = []
 
   /// Up to this length a read of `tail` is as fast as the bookkeeping.
@@ -1398,7 +1393,7 @@ struct OpenText: Sendable {
   /// Takes back what was added after `count`. No `grow` was in between.
   mutating func remove(after count: Int) {
     tail.removeSubrange(count...)
-    if let shortForm, shortForm.fed > count { self.shortForm = nil }
+    if !shortForms.isEmpty && shortForms[0].fed > count { dropShort() }
   }
 
   /// Drops an ATX heading marker (`# `, `## `, `### `) once the paragraph has become a heading.
@@ -1464,12 +1459,11 @@ struct OpenText: Sendable {
       let hi = units.trimmedEnd(0, units.count)
       if let open, extends(open, units, hi) { return .open }
       // A form that does not stay short is no help: the next read can find an open run in its place.
-      if let shortForm, shortForm.fed <= hi, shortForm.units.count < 2 * Self.short,
-        !(shortForm.fed..<hi).contains(where: {
-          (shortForm.stop != 0 && units[$0] == shortForm.stop) || shortForm.start.openers.canClose(with: units[$0])
-        })
-      {
-        return .short
+      if !shortForms.isEmpty, shortForms[0].fed <= hi, shortForms[0].units.count < 2 * Self.short {
+        let (stop, openers) = (shortForms[0].stop, shortForms[0].start.openers)
+        if !(shortForms[0].fed..<hi).contains(where: { (stop != 0 && units[$0] == stop) || openers.canClose(with: units[$0]) }) {
+          return .short
+        }
       }
       if let ahead, !(ahead.at..<max(ahead.at, hi)).contains(where: {
         ahead.openers.canClose(with: units[$0]) && !units.isEscaped($0, from: ahead.at)
@@ -1487,8 +1481,7 @@ struct OpenText: Sendable {
         if case .hidden = open.kind {} else { work.copied += max(0, hi - open.end) }
         return extended(open, units)
       }
-      if case .short = start, let shortForm, heals {
-        var copy = shortForm
+      if case .short = start, var copy = shortForms.first, heals {
         if let change = viewShort(&copy, units, hi, work: &work, shortenIfLong: false) { return change }
       }
       var point = base
@@ -1509,18 +1502,18 @@ struct OpenText: Sendable {
   mutating func grow(from start: Start, heals: Bool, keepsAll: Bool = false, work: inout ParseWork) -> RunsChange {
     var effectiveStart = start
     if case .short = effectiveStart {
-      if heals, var active = shortForm {
+      if heals, var active = shortForms.popLast() {
         let result = tail.withUnsafeBufferPointer { units -> RunsChange? in
           let hi = units.trimmedEnd(0, units.count)
           return viewShort(&active, units, hi, work: &work, shortenIfLong: true)
         }
         if let result {
-          shortForm = active
+          shortForms.append(active)
           open = nil
           return result
         }
       }
-      shortForm = nil
+      dropShort()
       effectiveStart = self.start()
     }
     let known = open
@@ -1557,7 +1550,7 @@ struct OpenText: Sendable {
     }
     open = run
     if case .open = effectiveStart { return change }
-    shortForm = nil
+    dropShort()
     var isAgain = false
     if case .base = effectiveStart {
       isAgain = ahead != nil
@@ -1566,7 +1559,7 @@ struct OpenText: Sendable {
     }
     if tail.count > Self.short { moveAhead(isAgain: isAgain, work: &work) }
     if open == nil && heals && tail.count > Self.short {
-      shortForm = makeShort(from: ahead ?? base, stop: stop, work: &work)
+      if let made = makeShort(from: ahead ?? base, stop: stop, work: &work) { shortForms.append(made) }
     }
     return change
   }
@@ -1584,7 +1577,7 @@ struct OpenText: Sendable {
     next.at = 0
     base = next
     ahead = nil
-    shortForm = nil
+    dropShort()
     if end > 0 {
       tail.removeFirst(end)
       work.copied += tail.count
@@ -1596,7 +1589,11 @@ struct OpenText: Sendable {
   mutating func reset() {
     ahead = nil
     open = nil
-    shortForm = nil
+    dropShort()
+  }
+
+  private mutating func dropShort() {
+    if !shortForms.isEmpty { shortForms.removeLast() }
   }
 
   var hasShortcut: Bool { ahead != nil || open != nil || !shortForms.isEmpty }

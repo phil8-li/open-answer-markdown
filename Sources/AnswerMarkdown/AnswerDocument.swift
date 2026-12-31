@@ -50,6 +50,7 @@ public struct AnswerDocument: Sendable {
   private var openLine: OpenLine?
   /// The open line is a divider, or only the marks that open or close a fence.
   private var marks: OpenMarks?
+  private var markScan = MarkScan()
   private var rewrites = 0
   /// Nodes before this one have their `settled` flag.
   private var flagged = 0
@@ -166,23 +167,17 @@ public struct AnswerDocument: Sendable {
     unit == 32 || unit == 45 || unit == 42 || unit == 95 || unit == 96 || unit == 126 || isJSTrimWhitespace(unit)
   }
 
-  /// Reads the line backwards, so ordinary text stops it at once.
-  private func openMarks(_ units: AnswerUnits, to end: Int) -> OpenMarks? {
-    let hi = units.trimmedEnd(hold.lineStart, end)
-    guard hi - hold.lineStart >= 3 else { return nil }
-    let unit = units[hi - 1]
-    let isDivider = unit == 45 || unit == 42 || unit == 95
-    guard isDivider || unit == 96 || unit == 126 else { return nil }
-    var lo = hi
-    var count = 0
-    while lo > hold.lineStart && (units[lo - 1] == unit || (isDivider && units[lo - 1] == 32)) {
-      if units[lo - 1] == unit { count += 1 }
-      lo -= 1
+  /// What the last line up to `end` is, when it has marks alone.
+  private mutating func openMarks(to end: Int) -> OpenMarks? {
+    // The end can be before the last line, or before text that `finish` showed.
+    if markScan.line != hold.lineStart || markScan.at > end { markScan = MarkScan(line: hold.lineStart, at: hold.lineStart) }
+    work.read += markScan.read(units, to: end)
+    guard !markScan.isText, markScan.count >= 3 else { return nil }
+    let (unit, isDivider) = (markScan.unit, markScan.isDivider)
+    if case .fence(let fence) = safe.context, isDivider || fence.mark != unit || markScan.count < fence.width || fence.kind == .math {
+      return nil
     }
-    guard count >= 3, units.trimmed(hold.lineStart, lo).isEmpty else { return nil }
-    if case .fence(let fence) = safe.context, isDivider || fence.mark != unit || count < fence.width || fence.kind == .math { return nil }
-    let isSpaced = (hi..<end).contains { units[$0] != 32 || !isDivider }
-    return OpenMarks(unit: isSpaced ? nil : unit, isDivider: isDivider && !isSpaced)
+    return OpenMarks(unit: markScan.isClosed ? nil : unit, isDivider: isDivider && !markScan.isClosed)
   }
 
   /// Puts back the open end as it was before `finish`.
@@ -229,7 +224,7 @@ public struct AnswerDocument: Sendable {
     work.read += extraRead
     take(reader)
     shown = end
-    if !final && end > 0 && isMarkOrSpace(units[end - 1]) { marks = units.withUnsafeBufferPointer { openMarks($0, to: end) } }
+    if !final && end > 0 && isMarkOrSpace(units[end - 1]) { marks = openMarks(to: end) }
     apply(reader.drafts, at: base, edit: &edit)
   }
 
@@ -342,6 +337,7 @@ public struct AnswerDocument: Sendable {
     snapshot.finished = false
     paused = nil
     marks = nil
+    markScan = MarkScan()
     judged = nil
     judgedFence = nil
     // A boundary holds only while the line that proves it is unchanged and shown.
@@ -461,6 +457,47 @@ extension UnsafeBufferPointer where Element == UInt16 {
       if self[i] == 124 || (self[i] == 13 && !(i + 1 < end && self[i + 1] == 10)) || self[i] & 0xFFFE == 0x2028 { return true }
     }
     return false
+  }
+}
+
+// MARK: - Lines of marks
+
+/// Tells if a line has only the marks of a divider or of a fence, and white space. Reads each unit of the line once,
+/// and nothing after the first unit that makes it text.
+private struct MarkScan: Sendable {
+  /// Start of the line. -1: none.
+  var line = -1
+  /// The units before here are read.
+  var at = 0
+  /// The mark, or 0 before the first one.
+  private(set) var unit: UInt16 = 0
+  private(set) var count = 0
+  /// White space ended the marks: another mark makes the line text.
+  private(set) var isClosed = false
+  private(set) var isText = false
+
+  init(line: Int = -1, at: Int = 0) { (self.line, self.at) = (line, at) }
+
+  var isDivider: Bool { unit == 45 || unit == 42 || unit == 95 }
+
+  /// Returns the number of units that it read.
+  mutating func read(_ units: [UInt16], to end: Int) -> Int {
+    let start = at
+    while at < end && !isText {
+      let next = units[at]
+      at += 1
+      if count > 0 && next == unit && !isClosed {
+        count += 1
+      } else if isJSTrimWhitespace(next) {
+        // Only spaces can stand between the marks of a divider, and nothing between those of a fence.
+        if count > 0 && !(isDivider && next == 32) { isClosed = true }
+      } else if count == 0 && (next == 45 || next == 42 || next == 95 || next == 96 || next == 126) {
+        (unit, count) = (next, 1)
+      } else {
+        isText = true
+      }
+    }
+    return at - start
   }
 }
 
