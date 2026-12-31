@@ -36,13 +36,17 @@ jobs:
       - run: swift --version
       - name: Run cross-language TypeScript vs Swift parity fuzzer
         id: fuzz
+        env:
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_COUNT: ${{ inputs.count }}
+          INPUT_CUTS: ${{ inputs.cuts }}
         run: |
-          SEED="${{ inputs.seed }}"
+          SEED="$INPUT_SEED"
           if [ -z "$SEED" ]; then
             SEED="$(date -u +%Y%m%d)"
           fi
-          COUNT="${{ inputs.count || '1000' }}"
-          CUTS="${{ inputs.cuts || '3' }}"
+          COUNT="${INPUT_COUNT:-1000}"
+          CUTS="${INPUT_CUTS:-3}"
           echo "seed=$SEED" | tee "$RUNNER_TEMP/parity-seed.txt"
           echo "count=$COUNT" >> "$RUNNER_TEMP/parity-seed.txt"
           echo "cuts=$CUTS" >> "$RUNNER_TEMP/parity-seed.txt"
@@ -52,7 +56,7 @@ jobs:
             --cuts "$CUTS" \
             --out-samples Tests/AnswerMarkdownTests/parity-samples.json
       - name: Upload captured parity diff samples on failure
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: parity-diff-samples-${{ github.run_id }}

@@ -7,6 +7,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   canonicalSampleKey,
+  evaluateAnswerTS,
   exactEqual,
   generateParityAnswers,
   makeCutPlans,
@@ -48,154 +49,240 @@ function hasLoneSurrogate(str) {
   return false
 }
 
+const VALID_MODES = new Set([
+  "whole-document",
+  "whole-markdown",
+  "write-markdown",
+  "reuse-blocks",
+  "stream-cuts",
+])
+
+function baseStepName(step) {
+  const raw = typeof step === "string" && step.length > 0 ? step : "finish"
+  const colon = raw.indexOf(":")
+  return colon === -1 ? raw : raw.slice(0, colon)
+}
+
+function verifyParitySample(sample, idx) {
+  const name = sample.name ?? `sample-${idx}`
+  assert.equal(typeof sample.name, "string", `${name}: name must be a string`)
+  assert.equal(typeof sample.seed, "number", `${name}: seed must be a number`)
+  assert.ok(VALID_MODES.has(sample.mode), `${name}: unknown mode ${sample.mode}`)
+  assert.equal(typeof sample.markdown, "string", `${name}: markdown must be a string`)
+  assert.ok(Array.isArray(sample.cuts), `${name}: cuts must be an array`)
+  assert.ok(Array.isArray(sample.pieces), `${name}: pieces must be an array`)
+  assert.equal(typeof sample.step, "string", `${name}: step must be a string`)
+  assert.ok("tsOutput" in sample, `${name}: missing tsOutput`)
+  assert.ok("swiftOutput" in sample, `${name}: missing swiftOutput`)
+
+  if (sample.needsHumanReview || sample.expected === null || sample.expected === undefined) {
+    // Execute once so parser crashes surface, then fail on the unresolved cross-language divergence.
+    parseAnswerDocument(sample.markdown)
+    assert.fail(
+      `Unresolved TS/Swift parity divergence '${name}' (${sample.mode} @ ${sample.step}): fix engine and set 'expected' to lock regression.`,
+    )
+  }
+
+  const expected = sample.expected
+  const opts = sample.options ?? {}
+
+  if (sample.mode === "whole-document") {
+    const actual = stripSnapshot(parseAnswerDocument(sample.markdown))
+    assert.ok(exactEqual(actual, expected), `${name}: whole-document mismatch`)
+  } else if (sample.mode === "whole-markdown") {
+    const actual = plain(
+      parseAnswerMarkdown(sample.markdown, {
+        streaming: Boolean(opts.streaming),
+        extendedMarkdown: Boolean(opts.extendedMarkdown),
+        legacyFences: Boolean(opts.legacyFences),
+      }),
+    )
+    assert.ok(exactEqual(actual, expected), `${name}: whole-markdown mismatch`)
+  } else if (sample.mode === "write-markdown") {
+    const doc = parseAnswerDocument(sample.markdown)
+    const actual = {
+      nodes: writeAnswerMarkdown(doc.nodes),
+      blocks: writeAnswerMarkdown(answerSnapshotBlocks(doc)),
+    }
+    assert.ok(exactEqual(actual, expected), `${name}: write-markdown mismatch`)
+  } else if (sample.mode === "reuse-blocks") {
+    assert.equal(typeof sample.edit, "string", `${name}: reuse-blocks requires edit`)
+    const before = parseAnswerDocument(sample.markdown)
+    const after = parseAnswerDocument(sample.edit)
+    const reusedSnap = reuseAnswerBlocks(before, after)
+    const reusedBlocks = reuseAnswerBlocks(answerSnapshotBlocks(before), answerSnapshotBlocks(after))
+    const actual = {
+      snapshot: stripSnapshot(reusedSnap),
+      blocks: plain(reusedBlocks),
+    }
+    assert.ok(exactEqual(actual, expected), `${name}: reuse-blocks mismatch`)
+  } else if (sample.mode === "stream-cuts") {
+    const pieces =
+      sample.pieces.length > 0 ? sample.pieces : slicePieces(sample.markdown, sample.cuts)
+    const rawStepTarget = sample.step || "finish"
+    const stepTarget = baseStepName(rawStepTarget)
+
+    const docV1 = createAnswerDocument({ changeVersion: 1 })
+    const docV2 = createAnswerDocument({ changeVersion: 2 })
+    let recvV1 = emptyAnswerSnapshot
+    let recvV2 = emptyAnswerSnapshot
+    let prefix = ""
+    let captured = null
+
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i]
+      prefix += piece
+      const c1 = docV1.append(piece)
+      const c2 = docV2.append(piece)
+      recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(c1)))
+      recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(c2)))
+      const s1 = stripSnapshot(docV1.snapshot())
+      const s2 = stripSnapshot(docV2.snapshot())
+      const whole = createAnswerDocument()
+      whole.append(prefix)
+      const w = stripSnapshot(whole.snapshot())
+      assert.ok(exactEqual(s1, s2), `${name}: v1 != v2 at append[${i}]`)
+      assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at append[${i}]`)
+      assert.ok(exactEqual(stripSnapshot(recvV2), s2), `${name}: recvV2 != docV2 at append[${i}]`)
+      assert.ok(exactEqual(s1, w), `${name}: incremental != whole at append[${i}]`)
+      if (stepTarget === `append[${i}]`) captured = s1
+    }
+
+    if (sample.edit !== null && sample.edit !== undefined) {
+      const c1 = docV1.sync(sample.edit)
+      const c2 = docV2.sync(sample.edit)
+      recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(c1)))
+      recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(c2)))
+      const s1 = stripSnapshot(docV1.snapshot())
+      assert.ok(exactEqual(s1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at sync`)
+      assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at sync`)
+      assert.ok(exactEqual(stripSnapshot(recvV2), s1), `${name}: recvV2 != docV2 at sync`)
+      if (stepTarget === "sync") captured = s1
+    }
+
+    {
+      const c1 = docV1.finish()
+      const c2 = docV2.finish()
+      recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(c1)))
+      recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(c2)))
+      const s1 = stripSnapshot(docV1.snapshot())
+      assert.ok(exactEqual(s1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at finish`)
+      assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at finish`)
+      assert.ok(exactEqual(stripSnapshot(recvV2), s1), `${name}: recvV2 != docV2 at finish`)
+      if (stepTarget === "finish") captured = s1
+    }
+
+    if (sample.reopenEdit !== null && sample.reopenEdit !== undefined) {
+      const sc1 = docV1.sync(sample.reopenEdit)
+      const sc2 = docV2.sync(sample.reopenEdit)
+      recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(sc1)))
+      recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(sc2)))
+      const s1 = stripSnapshot(docV1.snapshot())
+      assert.ok(exactEqual(s1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at reopen`)
+      assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at reopen`)
+      assert.ok(exactEqual(stripSnapshot(recvV2), s1), `${name}: recvV2 != docV2 at reopen`)
+      if (stepTarget === "reopen") captured = s1
+
+      const fc1 = docV1.finish()
+      const fc2 = docV2.finish()
+      recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(fc1)))
+      recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(fc2)))
+      const fs1 = stripSnapshot(docV1.snapshot())
+      assert.ok(exactEqual(fs1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at reopenFinish`)
+      assert.ok(exactEqual(stripSnapshot(recvV1), fs1), `${name}: recvV1 != docV1 at reopenFinish`)
+      assert.ok(exactEqual(stripSnapshot(recvV2), fs1), `${name}: recvV2 != docV2 at reopenFinish`)
+      if (stepTarget === "reopenFinish") captured = fs1
+    }
+
+    const targetActual = captured ?? stripSnapshot(docV1.snapshot())
+    assert.ok(exactEqual(targetActual, expected), `${name}: stream-cuts (${rawStepTarget}) mismatch`)
+  }
+}
+
 test("parity-samples.json: every recorded cross-language sample passes in TypeScript", () => {
   const samplesPath = process.env.ANSWER_PARITY_SAMPLES || DEFAULT_SAMPLES_PATH
   const samples = JSON.parse(readFileSync(samplesPath, "utf8"))
   assert.ok(Array.isArray(samples), "parity-samples.json must be a JSON array")
 
-  const VALID_MODES = new Set([
-    "whole-document",
-    "whole-markdown",
-    "write-markdown",
-    "reuse-blocks",
-    "stream-cuts",
-  ])
-
   for (let idx = 0; idx < samples.length; idx++) {
-    const sample = samples[idx]
-    const name = sample.name ?? `sample-${idx}`
-    assert.equal(typeof sample.name, "string", `${name}: name must be a string`)
-    assert.equal(typeof sample.seed, "number", `${name}: seed must be a number`)
-    assert.ok(VALID_MODES.has(sample.mode), `${name}: unknown mode ${sample.mode}`)
-    assert.equal(typeof sample.markdown, "string", `${name}: markdown must be a string`)
-    assert.ok(Array.isArray(sample.cuts), `${name}: cuts must be an array`)
-    assert.ok(Array.isArray(sample.pieces), `${name}: pieces must be an array`)
-    assert.equal(typeof sample.step, "string", `${name}: step must be a string`)
-    assert.ok("tsOutput" in sample, `${name}: missing tsOutput`)
-    assert.ok("swiftOutput" in sample, `${name}: missing swiftOutput`)
-
-    if (sample.needsHumanReview || sample.expected === null || sample.expected === undefined) {
-      // Execute once so parser crashes surface, then fail on the unresolved cross-language divergence.
-      parseAnswerDocument(sample.markdown)
-      assert.fail(
-        `Unresolved TS/Swift parity divergence '${name}' (${sample.mode} @ ${sample.step}): fix engine and set 'expected' to lock regression.`,
-      )
-    }
-
-    const expected = sample.expected
-    const opts = sample.options ?? {}
-
-    if (sample.mode === "whole-document") {
-      const actual = stripSnapshot(parseAnswerDocument(sample.markdown))
-      assert.ok(exactEqual(actual, expected), `${name}: whole-document mismatch`)
-    } else if (sample.mode === "whole-markdown") {
-      const actual = plain(
-        parseAnswerMarkdown(sample.markdown, {
-          streaming: Boolean(opts.streaming),
-          extendedMarkdown: Boolean(opts.extendedMarkdown),
-          legacyFences: Boolean(opts.legacyFences),
-        }),
-      )
-      assert.ok(exactEqual(actual, expected), `${name}: whole-markdown mismatch`)
-    } else if (sample.mode === "write-markdown") {
-      const doc = parseAnswerDocument(sample.markdown)
-      const actual = {
-        nodes: writeAnswerMarkdown(doc.nodes),
-        blocks: writeAnswerMarkdown(answerSnapshotBlocks(doc)),
-      }
-      assert.ok(exactEqual(actual, expected), `${name}: write-markdown mismatch`)
-    } else if (sample.mode === "reuse-blocks") {
-      assert.equal(typeof sample.edit, "string", `${name}: reuse-blocks requires edit`)
-      const before = parseAnswerDocument(sample.markdown)
-      const after = parseAnswerDocument(sample.edit)
-      const reusedSnap = reuseAnswerBlocks(before, after)
-      const reusedBlocks = reuseAnswerBlocks(answerSnapshotBlocks(before), answerSnapshotBlocks(after))
-      const actual = {
-        snapshot: stripSnapshot(reusedSnap),
-        blocks: plain(reusedBlocks),
-      }
-      assert.ok(exactEqual(actual, expected), `${name}: reuse-blocks mismatch`)
-    } else if (sample.mode === "stream-cuts") {
-      const pieces =
-        sample.pieces.length > 0 ? sample.pieces : slicePieces(sample.markdown, sample.cuts)
-      const stepTarget = sample.step || "finish"
-
-      const docV1 = createAnswerDocument({ changeVersion: 1 })
-      const docV2 = createAnswerDocument({ changeVersion: 2 })
-      let recvV1 = emptyAnswerSnapshot
-      let recvV2 = emptyAnswerSnapshot
-      let prefix = ""
-      let captured = null
-
-      for (let i = 0; i < pieces.length; i++) {
-        const piece = pieces[i]
-        prefix += piece
-        const c1 = docV1.append(piece)
-        const c2 = docV2.append(piece)
-        recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(c1)))
-        recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(c2)))
-        const s1 = stripSnapshot(docV1.snapshot())
-        const s2 = stripSnapshot(docV2.snapshot())
-        const whole = createAnswerDocument()
-        whole.append(prefix)
-        const w = stripSnapshot(whole.snapshot())
-        assert.ok(exactEqual(s1, s2), `${name}: v1 != v2 at append[${i}]`)
-        assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at append[${i}]`)
-        assert.ok(exactEqual(stripSnapshot(recvV2), s2), `${name}: recvV2 != docV2 at append[${i}]`)
-        assert.ok(exactEqual(s1, w), `${name}: incremental != whole at append[${i}]`)
-        if (stepTarget === `append[${i}]`) captured = s1
-      }
-
-      if (sample.edit !== null && sample.edit !== undefined) {
-        const c1 = docV1.sync(sample.edit)
-        const c2 = docV2.sync(sample.edit)
-        recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(c1)))
-        recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(c2)))
-        const s1 = stripSnapshot(docV1.snapshot())
-        assert.ok(exactEqual(s1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at sync`)
-        assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at sync`)
-        assert.ok(exactEqual(stripSnapshot(recvV2), s1), `${name}: recvV2 != docV2 at sync`)
-        if (stepTarget === "sync") captured = s1
-      }
-
-      {
-        const c1 = docV1.finish()
-        const c2 = docV2.finish()
-        recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(c1)))
-        recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(c2)))
-        const s1 = stripSnapshot(docV1.snapshot())
-        assert.ok(exactEqual(s1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at finish`)
-        assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at finish`)
-        assert.ok(exactEqual(stripSnapshot(recvV2), s1), `${name}: recvV2 != docV2 at finish`)
-        if (stepTarget === "finish") captured = s1
-      }
-
-      if (sample.reopenEdit !== null && sample.reopenEdit !== undefined) {
-        const sc1 = docV1.sync(sample.reopenEdit)
-        const sc2 = docV2.sync(sample.reopenEdit)
-        recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(sc1)))
-        recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(sc2)))
-        const s1 = stripSnapshot(docV1.snapshot())
-        assert.ok(exactEqual(s1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at reopen`)
-        assert.ok(exactEqual(stripSnapshot(recvV1), s1), `${name}: recvV1 != docV1 at reopen`)
-        assert.ok(exactEqual(stripSnapshot(recvV2), s1), `${name}: recvV2 != docV2 at reopen`)
-        if (stepTarget === "reopen") captured = s1
-
-        const fc1 = docV1.finish()
-        const fc2 = docV2.finish()
-        recvV1 = applyAnswerChange(recvV1, JSON.parse(JSON.stringify(fc1)))
-        recvV2 = applyAnswerChange(recvV2, JSON.parse(JSON.stringify(fc2)))
-        const fs1 = stripSnapshot(docV1.snapshot())
-        assert.ok(exactEqual(fs1, stripSnapshot(docV2.snapshot())), `${name}: v1 != v2 at reopenFinish`)
-        assert.ok(exactEqual(stripSnapshot(recvV1), fs1), `${name}: recvV1 != docV1 at reopenFinish`)
-        assert.ok(exactEqual(stripSnapshot(recvV2), fs1), `${name}: recvV2 != docV2 at reopenFinish`)
-        if (stepTarget === "reopenFinish") captured = fs1
-      }
-
-      const targetActual = captured ?? stripSnapshot(docV1.snapshot())
-      assert.ok(exactEqual(targetActual, expected), `${name}: stream-cuts (${stepTarget}) mismatch`)
-    }
+    verifyParitySample(samples[idx], idx)
   }
+})
+
+test("parity-samples.json: suffixed append steps match their prefix snapshot", () => {
+  const suffixedSample = {
+    name: "parity-suffixed-append-step",
+    seed: 32,
+    mode: "stream-cuts",
+    options: { changeVersion: 2 },
+    markdown: "| a | b |\n| --- | --- |\n| word word word ",
+    cuts: [1, 2, 3, 12, 18, 25, 26, 28, 41],
+    pieces: ["|", " ", "a", " | b |\n| ", "--- | ", "--- |\n|", " ", "wo", "rd word word "],
+    edit: null,
+    reopenEdit: null,
+    step: "append[7]:swift-v2-replay",
+    tsOutput: {
+      withheld: 0,
+      finished: false,
+      nodes: [
+        {
+          key: "0",
+          settled: false,
+          block: {
+            type: "table",
+            header: [[{ text: "a" }], [{ text: "b" }]],
+            rows: [[[{ text: "wo" }]]],
+          },
+        },
+      ],
+    },
+    swiftOutput: {
+      withheld: 0,
+      finished: false,
+      nodes: [
+        {
+          key: "0",
+          settled: false,
+          block: {
+            type: "table",
+            header: [[{ text: "a" }], [{ text: "b" }]],
+            rows: [[[{ text: "wo!" }]]],
+          },
+        },
+      ],
+    },
+    expected: {
+      withheld: 0,
+      finished: false,
+      nodes: [
+        {
+          key: "0",
+          settled: false,
+          block: {
+            type: "table",
+            header: [[{ text: "a" }], [{ text: "b" }]],
+            rows: [[[{ text: "wo" }]]],
+          },
+        },
+      ],
+    },
+    needsHumanReview: false,
+  }
+  verifyParitySample(suffixedSample, 0)
+
+  // Negative control: wrong expected snapshot must still fail even with a suffixed step.
+  assert.throws(
+    () =>
+      verifyParitySample(
+        {
+          ...suffixedSample,
+          name: "parity-suffixed-append-step-bad",
+          expected: { ...suffixedSample.expected, finished: true },
+        },
+        1,
+      ),
+    /stream-cuts \(append\[7\]:swift-v2-replay\) mismatch/,
+  )
 })
 
 test("parity-fuzz generator: deterministic seeds, surrogate-safe cuts, CRLF & grapheme splits, and sample dedup", () => {
@@ -272,4 +359,21 @@ test("parity-fuzz generator: deterministic seeds, surrogate-safe cuts, CRLF & gr
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+
+  // Planted TS throws are captured as selfDiffs instead of aborting the run
+  const throwingApi = {
+    ...api,
+    parseAnswerDocument: () => {
+      throw new Error("planted doc throw")
+    },
+  }
+  const throwEval = evaluateAnswerTS(
+    throwingApi,
+    { id: 7, markdown: "# boom", edit: null, reopenEdit: null, plans: [{ name: "one", cuts: [6] }] },
+    { modeFilter: "whole-document", selfCheck: true },
+  )
+  assert.equal(throwEval.selfDiffs.length, 1)
+  assert.equal(throwEval.selfDiffs[0].id, 7)
+  assert.equal(throwEval.selfDiffs[0].step, "parseAnswerDocument:ts-throw")
+  assert.equal(throwEval.selfDiffs[0].tsOutput.error, "planted doc throw")
 })

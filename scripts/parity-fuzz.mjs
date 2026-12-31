@@ -1,6 +1,16 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, extname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -554,6 +564,18 @@ export function slicePieces(markdown, cuts) {
   return pieces
 }
 
+function sanitizeCrashStderr(stderr) {
+  const raw = (stderr || "").trim()
+  if (!raw) return ""
+  const beforeDump = raw.split(/\r?\nStack dump:/)[0].trim()
+  const firstLines = beforeDump.split(/\r?\n/).slice(0, 3).join("\n")
+  return firstLines.replace(/(?:\/[A-Za-z0-9._ -]+)+(?=\/[A-Za-z0-9._-]+\.swift)/g, "<path>").slice(0, 300)
+}
+
+function formatErrorMessage(err) {
+  return err instanceof Error ? err.message : String(err)
+}
+
 /**
  * Evaluates one answer in TypeScript across whole modes and streaming cut plans.
  * Optionally restricts evaluation to a single mode during shrinking.
@@ -572,33 +594,92 @@ export function evaluateAnswerTS(api, answer, { modeFilter = null, selfCheck = t
     wantWhole("write-markdown") ||
     wantWhole("reuse-blocks")
   ) {
-    docSnap = api.parseAnswerDocument(markdown)
+    try {
+      docSnap = api.parseAnswerDocument(markdown)
+      if (wantWhole("whole-document")) {
+        whole.doc = stripSnapshot(docSnap)
+      }
+    } catch (err) {
+      selfDiffs.push({
+        id,
+        mode: wantWhole("whole-document")
+          ? "whole-document"
+          : wantWhole("write-markdown")
+            ? "write-markdown"
+            : "reuse-blocks",
+        planIndex: null,
+        options: {},
+        step: "parseAnswerDocument:ts-throw",
+        tsOutput: { error: formatErrorMessage(err) },
+        swiftOutput: null,
+      })
+    }
   }
 
-  if (wantWhole("whole-document")) {
-    whole.doc = stripSnapshot(docSnap)
-  }
   if (wantWhole("whole-markdown")) {
-    whole.mdDefault = plain(api.parseAnswerMarkdown(markdown, { streaming: false }))
-    whole.mdStream = plain(api.parseAnswerMarkdown(markdown, { streaming: true }))
-    whole.mdExt = plain(api.parseAnswerMarkdown(markdown, { streaming: false, extendedMarkdown: true }))
-    whole.mdExtStream = plain(api.parseAnswerMarkdown(markdown, { streaming: true, extendedMarkdown: true }))
-    whole.mdLegacy = plain(api.parseAnswerMarkdown(markdown, { streaming: false, legacyFences: true }))
+    const mdVariants = [
+      ["mdDefault", { streaming: false, extendedMarkdown: false, legacyFences: false }],
+      ["mdStream", { streaming: true, extendedMarkdown: false, legacyFences: false }],
+      ["mdExt", { streaming: false, extendedMarkdown: true, legacyFences: false }],
+      ["mdExtStream", { streaming: true, extendedMarkdown: true, legacyFences: false }],
+      ["mdLegacy", { streaming: false, extendedMarkdown: false, legacyFences: true }],
+    ]
+    for (const [key, variantOpts] of mdVariants) {
+      try {
+        whole[key] = plain(api.parseAnswerMarkdown(markdown, variantOpts))
+      } catch (err) {
+        selfDiffs.push({
+          id,
+          mode: "whole-markdown",
+          planIndex: null,
+          options: variantOpts,
+          step: `${key}:ts-throw`,
+          tsOutput: { error: formatErrorMessage(err) },
+          swiftOutput: null,
+        })
+      }
+    }
   }
-  if (wantWhole("write-markdown")) {
-    whole.writtenNodes = api.writeAnswerMarkdown(docSnap.nodes)
-    whole.writtenBlocks = api.writeAnswerMarkdown(api.answerSnapshotBlocks(docSnap))
+
+  if (wantWhole("write-markdown") && docSnap !== null) {
+    try {
+      whole.writtenNodes = api.writeAnswerMarkdown(docSnap.nodes)
+      whole.writtenBlocks = api.writeAnswerMarkdown(api.answerSnapshotBlocks(docSnap))
+    } catch (err) {
+      selfDiffs.push({
+        id,
+        mode: "write-markdown",
+        planIndex: null,
+        options: {},
+        step: "writeAnswerMarkdown:ts-throw",
+        tsOutput: { error: formatErrorMessage(err) },
+        swiftOutput: null,
+      })
+    }
   }
-  if (wantWhole("reuse-blocks") && edit !== null && edit !== undefined) {
-    const editedDoc = api.parseAnswerDocument(edit)
-    const reusedSnap = api.reuseAnswerBlocks(docSnap, editedDoc)
-    const reusedBlocks = api.reuseAnswerBlocks(
-      api.answerSnapshotBlocks(docSnap),
-      api.answerSnapshotBlocks(editedDoc),
-    )
-    whole.reuse = {
-      snapshot: stripSnapshot(reusedSnap),
-      blocks: plain(reusedBlocks),
+
+  if (wantWhole("reuse-blocks") && docSnap !== null && edit !== null && edit !== undefined) {
+    try {
+      const editedDoc = api.parseAnswerDocument(edit)
+      const reusedSnap = api.reuseAnswerBlocks(docSnap, editedDoc)
+      const reusedBlocks = api.reuseAnswerBlocks(
+        api.answerSnapshotBlocks(docSnap),
+        api.answerSnapshotBlocks(editedDoc),
+      )
+      whole.reuse = {
+        snapshot: stripSnapshot(reusedSnap),
+        blocks: plain(reusedBlocks),
+      }
+    } catch (err) {
+      selfDiffs.push({
+        id,
+        mode: "reuse-blocks",
+        planIndex: null,
+        options: {},
+        step: "reuseAnswerBlocks:ts-throw",
+        tsOutput: { error: formatErrorMessage(err) },
+        swiftOutput: null,
+      })
     }
   }
 
@@ -606,126 +687,144 @@ export function evaluateAnswerTS(api, answer, { modeFilter = null, selfCheck = t
   if (!modeFilter || modeFilter === "stream-cuts") {
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
       const plan = plans[planIndex]
-      const docV1 = api.createAnswerDocument({ changeVersion: 1 })
-      const docV2 = api.createAnswerDocument({ changeVersion: 2 })
-      let recvV1 = api.emptyAnswerSnapshot
-      let recvV2 = api.emptyAnswerSnapshot
+      let currentStep = "init"
+      try {
+        const docV1 = api.createAnswerDocument({ changeVersion: 1 })
+        const docV2 = api.createAnswerDocument({ changeVersion: 2 })
+        let recvV1 = api.emptyAnswerSnapshot
+        let recvV2 = api.emptyAnswerSnapshot
 
-      const snapshots = []
-      const changesV1 = []
-      const changesV2 = []
+        const snapshots = []
+        const changesV1 = []
+        const changesV2 = []
 
-      const stepCheck = (stepName, c1, c2, expectedWholeText = null, finalWhole = false) => {
-        const j1 = JSON.stringify(c1)
-        const j2 = JSON.stringify(c2)
-        changesV1.push(j1)
-        changesV2.push(j2)
-        const s1 = stripSnapshot(docV1.snapshot())
-        if (selfCheck) {
-          const s2 = stripSnapshot(docV2.snapshot())
-          recvV1 = api.applyAnswerChange(recvV1, JSON.parse(j1))
-          recvV2 = api.applyAnswerChange(recvV2, JSON.parse(j2))
-          const r1 = stripSnapshot(recvV1)
-          const r2 = stripSnapshot(recvV2)
-          if (!exactEqual(s1, s2)) {
-            selfDiffs.push({
-              id,
-              mode: "stream-cuts",
-              planIndex,
-              options: { changeVersion: 2 },
-              step: `${stepName}:ts-v1-vs-v2`,
-              tsOutput: s1,
-              swiftOutput: s2,
-            })
-          } else if (!exactEqual(r1, s1)) {
-            selfDiffs.push({
-              id,
-              mode: "stream-cuts",
-              planIndex,
-              options: { changeVersion: 1 },
-              step: `${stepName}:ts-v1-self-replay`,
-              tsOutput: s1,
-              swiftOutput: r1,
-            })
-          } else if (!exactEqual(r2, s2)) {
-            selfDiffs.push({
-              id,
-              mode: "stream-cuts",
-              planIndex,
-              options: { changeVersion: 2 },
-              step: `${stepName}:ts-v2-self-replay`,
-              tsOutput: s2,
-              swiftOutput: r2,
-            })
-          } else if (expectedWholeText !== null) {
-            let wholeSnap
-            if (finalWhole) {
-              wholeSnap = stripSnapshot(api.parseAnswerDocument(expectedWholeText))
-            } else {
-              const tmp = api.createAnswerDocument()
-              tmp.append(expectedWholeText)
-              wholeSnap = stripSnapshot(tmp.snapshot())
-            }
-            if (!exactEqual(s1, wholeSnap)) {
+        const stepCheck = (stepName, c1, c2, expectedWholeText = null, finalWhole = false) => {
+          const j1 = JSON.stringify(c1)
+          const j2 = JSON.stringify(c2)
+          changesV1.push(j1)
+          changesV2.push(j2)
+          const s1 = stripSnapshot(docV1.snapshot())
+          if (selfCheck) {
+            const s2 = stripSnapshot(docV2.snapshot())
+            recvV1 = api.applyAnswerChange(recvV1, JSON.parse(j1))
+            recvV2 = api.applyAnswerChange(recvV2, JSON.parse(j2))
+            const r1 = stripSnapshot(recvV1)
+            const r2 = stripSnapshot(recvV2)
+            if (!exactEqual(s1, s2)) {
+              selfDiffs.push({
+                id,
+                mode: "stream-cuts",
+                planIndex,
+                options: { changeVersion: 2 },
+                step: `${stepName}:ts-v1-vs-v2`,
+                tsOutput: s1,
+                swiftOutput: s2,
+              })
+            } else if (!exactEqual(r1, s1)) {
               selfDiffs.push({
                 id,
                 mode: "stream-cuts",
                 planIndex,
                 options: { changeVersion: 1 },
-                step: `${stepName}:ts-incremental-vs-whole`,
+                step: `${stepName}:ts-v1-self-replay`,
                 tsOutput: s1,
-                swiftOutput: wholeSnap,
-                tsWholeDoc: wholeSnap,
+                swiftOutput: r1,
               })
+            } else if (!exactEqual(r2, s2)) {
+              selfDiffs.push({
+                id,
+                mode: "stream-cuts",
+                planIndex,
+                options: { changeVersion: 2 },
+                step: `${stepName}:ts-v2-self-replay`,
+                tsOutput: s2,
+                swiftOutput: r2,
+              })
+            } else if (expectedWholeText !== null) {
+              let wholeSnap
+              if (finalWhole) {
+                wholeSnap = stripSnapshot(api.parseAnswerDocument(expectedWholeText))
+              } else {
+                const tmp = api.createAnswerDocument()
+                tmp.append(expectedWholeText)
+                wholeSnap = stripSnapshot(tmp.snapshot())
+              }
+              if (!exactEqual(s1, wholeSnap)) {
+                selfDiffs.push({
+                  id,
+                  mode: "stream-cuts",
+                  planIndex,
+                  options: { changeVersion: 1 },
+                  step: `${stepName}:ts-incremental-vs-whole`,
+                  tsOutput: s1,
+                  swiftOutput: wholeSnap,
+                  tsWholeDoc: wholeSnap,
+                })
+              }
             }
           }
+          return s1
         }
-        return s1
+
+        let prev = 0
+        for (let c = 0; c < plan.cuts.length; c++) {
+          currentStep = `append[${c}]`
+          const cut = plan.cuts[c]
+          const delta = scalars.slice(prev, cut).join("")
+          const prefix = scalars.slice(0, cut).join("")
+          prev = cut
+          const c1 = docV1.append(delta)
+          const c2 = docV2.append(delta)
+          snapshots.push(stepCheck(currentStep, c1, c2, prefix, false))
+        }
+
+        let edited = null
+        if (edit !== null && edit !== undefined) {
+          currentStep = "sync"
+          const c1 = docV1.sync(edit)
+          const c2 = docV2.sync(edit)
+          edited = stepCheck("sync", c1, c2)
+        }
+
+        currentStep = "finish"
+        const fin1 = docV1.finish()
+        const fin2 = docV2.finish()
+        const finished = stepCheck("finish", fin1, fin2, edit === null ? markdown : null, true)
+
+        let reopened = null
+        let reopenedFinal = null
+        if (reopenEdit !== null && reopenEdit !== undefined) {
+          currentStep = "reopen"
+          const rc1 = docV1.sync(reopenEdit)
+          const rc2 = docV2.sync(reopenEdit)
+          reopened = stepCheck("reopen", rc1, rc2)
+          currentStep = "reopenFinish"
+          const rf1 = docV1.finish()
+          const rf2 = docV2.finish()
+          reopenedFinal = stepCheck("reopenFinish", rf1, rf2)
+        }
+
+        streams.push({
+          cuts: plan.cuts,
+          snapshots,
+          edited,
+          finished,
+          reopened,
+          reopenedFinal,
+          changesV1,
+          changesV2,
+        })
+      } catch (err) {
+        selfDiffs.push({
+          id,
+          mode: "stream-cuts",
+          planIndex,
+          options: {},
+          step: `${currentStep}:ts-throw`,
+          tsOutput: { error: formatErrorMessage(err) },
+          swiftOutput: null,
+        })
       }
-
-      let prev = 0
-      for (let c = 0; c < plan.cuts.length; c++) {
-        const cut = plan.cuts[c]
-        const delta = scalars.slice(prev, cut).join("")
-        const prefix = scalars.slice(0, cut).join("")
-        prev = cut
-        const c1 = docV1.append(delta)
-        const c2 = docV2.append(delta)
-        snapshots.push(stepCheck(`append[${c}]`, c1, c2, prefix, false))
-      }
-
-      let edited = null
-      if (edit !== null && edit !== undefined) {
-        const c1 = docV1.sync(edit)
-        const c2 = docV2.sync(edit)
-        edited = stepCheck("sync", c1, c2)
-      }
-
-      const fin1 = docV1.finish()
-      const fin2 = docV2.finish()
-      const finished = stepCheck("finish", fin1, fin2, edit === null ? markdown : null, true)
-
-      let reopened = null
-      let reopenedFinal = null
-      if (reopenEdit !== null && reopenEdit !== undefined) {
-        const rc1 = docV1.sync(reopenEdit)
-        const rc2 = docV2.sync(reopenEdit)
-        reopened = stepCheck("reopen", rc1, rc2)
-        const rf1 = docV1.finish()
-        const rf2 = docV2.finish()
-        reopenedFinal = stepCheck("reopenFinish", rf1, rf2)
-      }
-
-      streams.push({
-        cuts: plan.cuts,
-        snapshots,
-        edited,
-        finished,
-        reopened,
-        reopenedFinal,
-        changesV1,
-        changesV2,
-      })
     }
   }
 
@@ -994,13 +1093,43 @@ class SwiftParityRunner {
     this.built = true
   }
 
-  runCorpus({ corpusPath, outPath, swiftChangesPath = null, recordOnly = true, quiet = false }) {
+  extractTsOutputForProgress(corpus, progress) {
+    if (!Array.isArray(corpus) || typeof progress?.id !== "number") return null
+    const entry = corpus.find((c) => c.id === progress.id)
+    if (!entry) return null
+    const mode = progress.mode
+    if (mode === "whole-document") return entry.whole?.doc ?? null
+    if (mode === "whole-markdown") return entry.whole?.[progress.step] ?? null
+    if (mode === "write-markdown") {
+      return entry.whole
+        ? { nodes: entry.whole.writtenNodes ?? null, blocks: entry.whole.writtenBlocks ?? null }
+        : null
+    }
+    if (mode === "reuse-blocks") return entry.whole?.reuse ?? null
+    if (mode === "stream-cuts") {
+      const stream = entry.streams?.[progress.planIndex ?? 0]
+      if (!stream) return null
+      const m = /^append\[(\d+)\]$/.exec(progress.step || "")
+      if (m) return stream.snapshots?.[Number(m[1])] ?? null
+      if (progress.step === "sync") return stream.edited ?? null
+      if (progress.step === "finish") return stream.finished ?? null
+      if (progress.step === "reopen") return stream.reopened ?? null
+      if (progress.step === "reopenFinish") return stream.reopenedFinal ?? null
+      return stream.finished ?? null
+    }
+    return null
+  }
+
+  runCorpus({ corpusPath, corpus = null, outPath, swiftChangesPath = null, recordOnly = true, quiet = false }) {
     const mode = this.detectMode()
+    const progressPath = join(this.workTmp, "swift-progress.json")
+    if (existsSync(progressPath)) rmSync(progressPath, { force: true })
     const env = {
       ...process.env,
       TMPDIR: this.workTmp,
       ANSWER_PARITY_CORPUS: corpusPath,
       ANSWER_PARITY_OUT: outPath,
+      ANSWER_PARITY_PROGRESS: progressPath,
       ANSWER_PARITY_RECORD_ONLY: recordOnly ? "1" : "0",
     }
     if (swiftChangesPath) {
@@ -1040,7 +1169,7 @@ class SwiftParityRunner {
       if (this.built) args.push("--skip-build")
       args.push("--filter", "ParitySamplesTests/testParityCorpus")
       res = spawnSync("swift", args, { cwd: ROOT, env, encoding: "utf8" })
-      if (res.status === 0 || existsSync(outPath)) this.built = true
+      if (res.status === 0 || existsSync(outPath) || existsSync(progressPath)) this.built = true
     } else {
       this.ensureBuiltDylibFallback()
       res = spawnSync(
@@ -1065,6 +1194,44 @@ class SwiftParityRunner {
 
     if (!quiet && res.stdout) process.stdout.write(res.stdout)
     if (!existsSync(outPath)) {
+      let progress = null
+      if (existsSync(progressPath)) {
+        try {
+          const raw = readFileSync(progressPath, "utf8").trim()
+          if (raw) progress = JSON.parse(raw)
+        } catch {
+          progress = null
+        }
+      }
+      if (progress && typeof progress.id === "number") {
+        const crashMode =
+          typeof progress.mode === "string" && progress.mode.length > 0 ? progress.mode : "whole-document"
+        const crashStep =
+          typeof progress.step === "string" && progress.step.length > 0 ? progress.step : "crash"
+        const planIndex = typeof progress.planIndex === "number" ? progress.planIndex : null
+        const exitDesc = res.signal ?? res.status ?? "unknown"
+        if (!quiet) {
+          console.error(
+            `Swift parity runner (${mode}) crashed (${exitDesc}) on answer id=${progress.id} (${crashMode} @ ${crashStep})`,
+          )
+        }
+        return [
+          {
+            id: progress.id,
+            mode: crashMode,
+            planIndex,
+            options: progress.options && typeof progress.options === "object" ? progress.options : {},
+            step: `${crashStep}:swift-crash`,
+            tsOutput: this.extractTsOutputForProgress(corpus, progress),
+            swiftOutput: {
+              crash: true,
+              status: res.status ?? null,
+              signal: res.signal ?? null,
+              stderr: sanitizeCrashStderr(res.stderr),
+            },
+          },
+        ]
+      }
       throw new Error(
         `Swift parity runner (${mode}) exited ${res.status ?? res.signal} without writing ${outPath}:\n${res.stderr || ""}\n${res.stdout || ""}`,
       )
@@ -1105,6 +1272,7 @@ function shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, diff) {
         : [],
   }
   let bestDiff = diff
+  const isTsThrowOnly = typeof diff.step === "string" && diff.step.endsWith(":ts-throw")
 
   const checkCandidates = (candidates) => {
     if (candidates.length === 0) return null
@@ -1119,25 +1287,30 @@ function shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, diff) {
       corpus.push(corpusCase)
       if (selfDiffs.length > 0) selfDiffMap.set(cand.id, selfDiffs[0])
     }
-    const corpusPath = join(workTmp, "shrink-corpus.json")
-    const outPath = join(workTmp, "shrink-out.json")
-    const swiftChangesPath = mode === "stream-cuts" ? join(workTmp, "shrink-swift-changes.ndjson") : null
-    writeFileSync(corpusPath, JSON.stringify(corpus))
-    if (existsSync(outPath)) rmSync(outPath, { force: true })
-    if (swiftChangesPath && existsSync(swiftChangesPath)) rmSync(swiftChangesPath, { force: true })
 
-    const swiftDiffs = swiftRunner.runCorpus({
-      corpusPath,
-      outPath,
-      swiftChangesPath,
-      recordOnly: true,
-      quiet: true,
-    })
+    const allDiffs = []
+    if (!isTsThrowOnly) {
+      const corpusPath = join(workTmp, "shrink-corpus.json")
+      const outPath = join(workTmp, "shrink-out.json")
+      const swiftChangesPath = mode === "stream-cuts" ? join(workTmp, "shrink-swift-changes.ndjson") : null
+      writeFileSync(corpusPath, JSON.stringify(corpus))
+      if (existsSync(outPath)) rmSync(outPath, { force: true })
+      if (swiftChangesPath && existsSync(swiftChangesPath)) rmSync(swiftChangesPath, { force: true })
 
-    const allDiffs = [...swiftDiffs]
-    if (swiftChangesPath) {
-      const replay = replaySwiftChangesInTS(api, corpus, swiftChangesPath)
-      allDiffs.push(...replay.diffs)
+      const swiftDiffs = swiftRunner.runCorpus({
+        corpusPath,
+        corpus,
+        outPath,
+        swiftChangesPath,
+        recordOnly: true,
+        quiet: true,
+      })
+
+      allDiffs.push(...swiftDiffs)
+      if (swiftChangesPath) {
+        const replay = replaySwiftChangesInTS(api, corpus, swiftChangesPath)
+        allDiffs.push(...replay.diffs)
+      }
     }
     for (const [, sd] of selfDiffMap) allDiffs.push(sd)
 
@@ -1259,10 +1432,11 @@ function shrinkDivergence(api, swiftRunner, workTmp, baseAnswer, diff) {
       const key = JSON.stringify([cand.markdown, cand.edit, cand.reopenEdit, cand.plans[0]?.cuts ?? []])
       if (seen.has(key)) continue
       seen.add(key)
-      filtered.push(cand)
+      filtered.push({ cand, score })
     }
+    filtered.sort((a, b) => a.score - b.score)
 
-    const winner = checkCandidates(filtered.slice(0, 24))
+    const winner = checkCandidates(filtered.slice(0, 24).map((x) => x.cand))
     if (!winner) break
     current = winner.cand
     bestDiff = winner.diff
@@ -1291,16 +1465,23 @@ export function buildSampleRecord(api, seed, answer, diff) {
   let expected = null
   let needsHumanReview = true
   if (diff.mode === "stream-cuts" && diff.swiftWholeDoc) {
-    const appendMatch = /^append\[(\d+)\]/.exec(diff.step)
+    const rawStep = typeof diff.step === "string" ? diff.step : ""
+    const colon = rawStep.indexOf(":")
+    const baseStep = colon === -1 ? rawStep : rawStep.slice(0, colon)
+    const appendMatch = /^append\[(\d+)\]$/.exec(baseStep)
     let tsWhole = null
-    if (appendMatch) {
-      const idx = Number(appendMatch[1])
-      const prefix = pieces.slice(0, idx + 1).join("")
-      const tmp = api.createAnswerDocument()
-      tmp.append(prefix)
-      tsWhole = stripSnapshot(tmp.snapshot())
-    } else if (diff.step.startsWith("finish") && answer.edit === null) {
-      tsWhole = stripSnapshot(api.parseAnswerDocument(answer.markdown))
+    try {
+      if (appendMatch) {
+        const idx = Number(appendMatch[1])
+        const prefix = pieces.slice(0, idx + 1).join("")
+        const tmp = api.createAnswerDocument()
+        tmp.append(prefix)
+        tsWhole = stripSnapshot(tmp.snapshot())
+      } else if (baseStep === "finish" && answer.edit === null) {
+        tsWhole = stripSnapshot(api.parseAnswerDocument(answer.markdown))
+      }
+    } catch {
+      tsWhole = null
     }
     if (tsWhole && exactEqual(tsWhole, diff.swiftWholeDoc)) {
       expected = tsWhole
@@ -1397,6 +1578,7 @@ export async function runParityFuzz(opts = {}) {
     const swiftRunner = new SwiftParityRunner(workTmp)
     const swiftDiffs = swiftRunner.runCorpus({
       corpusPath,
+      corpus,
       outPath,
       swiftChangesPath,
       recordOnly: true,
@@ -1477,7 +1659,16 @@ export async function runParityFuzz(opts = {}) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isEntrypoint(metaUrl) {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(metaUrl))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(metaUrl)
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
   try {
     const opts = parseArgs(process.argv.slice(2))
     const result = await runParityFuzz(opts)

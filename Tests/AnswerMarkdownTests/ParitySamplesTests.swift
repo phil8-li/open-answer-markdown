@@ -190,6 +190,62 @@ private func scalarSlice(_ scalars: [Unicode.Scalar], _ start: Int, _ end: Int) 
   String(String.UnicodeScalarView(scalars[start..<end]))
 }
 
+private func baseStepName(_ rawStep: String) -> String {
+  if rawStep.isEmpty { return "finish" }
+  if let colon = rawStep.firstIndex(of: ":") {
+    let prefix = String(rawStep[..<colon])
+    return prefix.isEmpty ? "finish" : prefix
+  }
+  return rawStep
+}
+
+private final class ParityProgressWriter {
+  private let handle: FileHandle?
+
+  init(path: String?) {
+    guard let path, !path.isEmpty else {
+      self.handle = nil
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    FileManager.default.createFile(atPath: path, contents: nil, attributes: nil)
+    self.handle = try? FileHandle(forWritingTo: url)
+  }
+
+  deinit {
+    try? handle?.close()
+  }
+
+  func record(
+    id: Int,
+    mode: String,
+    step: String,
+    planIndex: Int? = nil,
+    options: ParityValue? = nil
+  ) {
+    guard let handle else { return }
+    var obj: [String: ParityValue] = [
+      "id": .number(Double(id)),
+      "mode": .string(mode),
+      "step": .string(step),
+    ]
+    if let planIndex {
+      obj["planIndex"] = .number(Double(planIndex))
+    }
+    if let options {
+      obj["options"] = options
+    }
+    guard let data = try? JSONEncoder().encode(ParityValue.object(obj)) else { return }
+    do {
+      try handle.seek(toOffset: 0)
+      try handle.write(contentsOf: data)
+      try handle.truncate(atOffset: UInt64(data.count))
+    } catch {
+      // Best-effort crash breadcrumb; never fail a passing corpus run because of progress I/O.
+    }
+  }
+}
+
 final class ParitySamplesTests: XCTestCase {
   // MARK: - 1. Permanent Shared Regression Samples (parity-samples.json)
 
@@ -207,188 +263,258 @@ final class ParitySamplesTests: XCTestCase {
     return try JSONDecoder().decode([ParityValue].self, from: data)
   }
 
+  private func verifySample(_ sample: ParityValue, index idx: Int) throws {
+    let name: String = sample["name"]?.text ?? "sample-\(idx)"
+    let mode = try XCTUnwrap(sample["mode"]?.text, "\(name): missing mode")
+    let markdown = try XCTUnwrap(sample["markdown"]?.text, "\(name): missing markdown")
+    let needsReview: Bool = sample["needsHumanReview"]?.flag ?? false
+    let expectedValue = sample["expected"]
+    let hasExpected = expectedValue != nil && !(expectedValue?.isNull ?? true)
+
+    if needsReview || !hasExpected {
+      // Still execute the input so crashes surface immediately, then fail because divergence is unresolved.
+      _ = try? parseAnswerDocument(markdown)
+      let stepDesc: String = sample["step"]?.text ?? mode
+      XCTFail(
+        "Unresolved TS/Swift parity divergence '\(name)' (\(mode) @ \(stepDesc)): fix engine and set 'expected' to lock regression."
+      )
+      return
+    }
+    let expected = try XCTUnwrap(expectedValue)
+    let opts = sample["options"]
+
+    switch mode {
+    case "whole-document":
+      let actual = paritySnapshotValue(try parseAnswerDocument(markdown))
+      XCTAssertTrue(
+        ParityValue.exactEqual(actual, expected),
+        "\(name) whole-document mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
+      )
+
+    case "whole-markdown":
+      let streaming: Bool = opts?["streaming"]?.flag ?? false
+      let extended: Bool = opts?["extendedMarkdown"]?.flag ?? false
+      let legacy: Bool = opts?["legacyFences"]?.flag ?? false
+      let actual = parityBlocksValue(
+        parseAnswerMarkdown(
+          markdown,
+          options: AnswerMarkdownOptions(streaming: streaming, legacyFences: legacy, extendedMarkdown: extended)
+        )
+      )
+      XCTAssertTrue(
+        ParityValue.exactEqual(actual, expected),
+        "\(name) whole-markdown mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
+      )
+
+    case "write-markdown":
+      let doc = try parseAnswerDocument(markdown)
+      let actual: ParityValue = .object([
+        "nodes": .string(writeAnswerMarkdown(doc.nodes)),
+        "blocks": .string(writeAnswerMarkdown(doc.nodes.map(\.block))),
+      ])
+      XCTAssertTrue(
+        ParityValue.exactEqual(actual, expected),
+        "\(name) write-markdown mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
+      )
+
+    case "reuse-blocks":
+      let nextText = try XCTUnwrap(sample["edit"]?.text, "\(name): reuse-blocks sample requires edit")
+      let before = try parseAnswerDocument(markdown)
+      let after = try parseAnswerDocument(nextText)
+      let reusedSnap = reuseAnswerBlocks(before, after)
+      let reusedBlocks = reuseAnswerBlocks(before.nodes.map(\.block), after.nodes.map(\.block))
+      let actual: ParityValue = .object([
+        "snapshot": paritySnapshotValue(reusedSnap),
+        "blocks": parityBlocksValue(reusedBlocks),
+      ])
+      XCTAssertTrue(
+        ParityValue.exactEqual(actual, expected),
+        "\(name) reuse-blocks mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
+      )
+
+    case "stream-cuts":
+      let scalars = Array(markdown.unicodeScalars)
+      let pieces: [String]
+      if let rawPieces = sample["pieces"]?.array {
+        pieces = rawPieces.compactMap(\.text)
+      } else if let rawCuts = sample["cuts"]?.array {
+        let cuts = rawCuts.compactMap(\.int)
+        var out: [String] = []
+        var prev = 0
+        for cut in cuts {
+          out.append(scalarSlice(scalars, prev, cut))
+          prev = cut
+        }
+        pieces = out
+      } else {
+        pieces = [markdown]
+      }
+
+      let edit: String? = sample["edit"]?.text
+      let reopenEdit: String? = sample["reopenEdit"]?.text
+      let rawStepTarget: String = sample["step"]?.text ?? "finish"
+      let stepTarget: String = baseStepName(rawStepTarget)
+
+      var docV1 = AnswerDocument(options: AnswerDocumentOptions(changeVersion: .v1))
+      var docV2 = AnswerDocument(options: AnswerDocumentOptions(changeVersion: .v2))
+      var recvV1 = AnswerSnapshot()
+      var recvV2 = AnswerSnapshot()
+      var prefix = ""
+      var capturedStep: ParityValue?
+
+      for (stepIdx, piece) in pieces.enumerated() {
+        prefix += piece
+        let c1 = try docV1.append(piece)
+        let c2 = try docV2.append(piece)
+        try recvV1.apply(try AnswerChange(json: try c1.json()))
+        try recvV2.apply(try AnswerChange(json: try c2.json()))
+
+        let s1 = paritySnapshotValue(docV1.snapshot)
+        let s2 = paritySnapshotValue(docV2.snapshot)
+        let r1 = paritySnapshotValue(recvV1)
+        let r2 = paritySnapshotValue(recvV2)
+        var wholeDoc = AnswerDocument()
+        _ = try wholeDoc.append(prefix)
+        let w = paritySnapshotValue(wholeDoc.snapshot)
+
+        XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at append[\(stepIdx)]")
+        XCTAssertTrue(ParityValue.exactEqual(r1, s1), "\(name): recvV1 != docV1 at append[\(stepIdx)]")
+        XCTAssertTrue(ParityValue.exactEqual(r2, s2), "\(name): recvV2 != docV2 at append[\(stepIdx)]")
+        XCTAssertTrue(ParityValue.exactEqual(s1, w), "\(name): incremental != whole at append[\(stepIdx)]")
+        if stepTarget == "append[\(stepIdx)]" { capturedStep = s1 }
+      }
+
+      if let edit {
+        let c1 = try docV1.sync(edit)
+        let c2 = try docV2.sync(edit)
+        try recvV1.apply(try AnswerChange(json: try c1.json()))
+        try recvV2.apply(try AnswerChange(json: try c2.json()))
+        let s1 = paritySnapshotValue(docV1.snapshot)
+        let s2 = paritySnapshotValue(docV2.snapshot)
+        XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at sync")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), s1), "\(name): recvV1 != docV1 at sync")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), s2), "\(name): recvV2 != docV2 at sync")
+        if stepTarget == "sync" { capturedStep = s1 }
+      }
+
+      do {
+        let c1 = docV1.finish()
+        let c2 = docV2.finish()
+        try recvV1.apply(try AnswerChange(json: try c1.json()))
+        try recvV2.apply(try AnswerChange(json: try c2.json()))
+        let s1 = paritySnapshotValue(docV1.snapshot)
+        let s2 = paritySnapshotValue(docV2.snapshot)
+        XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at finish")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), s1), "\(name): recvV1 != docV1 at finish")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), s2), "\(name): recvV2 != docV2 at finish")
+        if stepTarget == "finish" { capturedStep = s1 }
+      }
+
+      if let reopenEdit {
+        let sc1 = try docV1.sync(reopenEdit)
+        let sc2 = try docV2.sync(reopenEdit)
+        try recvV1.apply(try AnswerChange(json: try sc1.json()))
+        try recvV2.apply(try AnswerChange(json: try sc2.json()))
+        let s1 = paritySnapshotValue(docV1.snapshot)
+        let s2 = paritySnapshotValue(docV2.snapshot)
+        XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at reopen")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), s1), "\(name): recvV1 != docV1 at reopen")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), s2), "\(name): recvV2 != docV2 at reopen")
+        if stepTarget == "reopen" { capturedStep = s1 }
+
+        let fc1 = docV1.finish()
+        let fc2 = docV2.finish()
+        try recvV1.apply(try AnswerChange(json: try fc1.json()))
+        try recvV2.apply(try AnswerChange(json: try fc2.json()))
+        let fs1 = paritySnapshotValue(docV1.snapshot)
+        let fs2 = paritySnapshotValue(docV2.snapshot)
+        XCTAssertTrue(ParityValue.exactEqual(fs1, fs2), "\(name): v1 != v2 at reopenFinish")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), fs1), "\(name): recvV1 != docV1 at reopenFinish")
+        XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), fs2), "\(name): recvV2 != docV2 at reopenFinish")
+        if stepTarget == "reopenFinish" { capturedStep = fs1 }
+      }
+
+      let targetActual: ParityValue = capturedStep ?? paritySnapshotValue(docV1.snapshot)
+      XCTAssertTrue(
+        ParityValue.exactEqual(targetActual, expected),
+        "\(name) stream-cuts (\(rawStepTarget)) mismatch:\nactual:   \(targetActual.diagnostic)\nexpected: \(expected.diagnostic)"
+      )
+
+    default:
+      XCTFail("\(name): unknown parity sample mode '\(mode)'")
+    }
+  }
+
   func testSharedParitySamples() throws {
     let samples = try loadSharedSamples()
     for (idx, sample) in samples.enumerated() {
-      let name: String = sample["name"]?.text ?? "sample-\(idx)"
-      let mode = try XCTUnwrap(sample["mode"]?.text, "\(name): missing mode")
-      let markdown = try XCTUnwrap(sample["markdown"]?.text, "\(name): missing markdown")
-      let needsReview: Bool = sample["needsHumanReview"]?.flag ?? false
-      let expectedValue = sample["expected"]
-      let hasExpected = expectedValue != nil && !(expectedValue?.isNull ?? true)
-
-      if needsReview || !hasExpected {
-        // Still execute the input so crashes surface immediately, then fail because divergence is unresolved.
-        _ = try? parseAnswerDocument(markdown)
-        let stepDesc: String = sample["step"]?.text ?? mode
-        XCTFail(
-          "Unresolved TS/Swift parity divergence '\(name)' (\(mode) @ \(stepDesc)): fix engine and set 'expected' to lock regression."
-        )
-        continue
-      }
-      let expected = try XCTUnwrap(expectedValue)
-      let opts = sample["options"]
-
-      switch mode {
-      case "whole-document":
-        let actual = paritySnapshotValue(try parseAnswerDocument(markdown))
-        XCTAssertTrue(
-          ParityValue.exactEqual(actual, expected),
-          "\(name) whole-document mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
-        )
-
-      case "whole-markdown":
-        let streaming: Bool = opts?["streaming"]?.flag ?? false
-        let extended: Bool = opts?["extendedMarkdown"]?.flag ?? false
-        let legacy: Bool = opts?["legacyFences"]?.flag ?? false
-        let actual = parityBlocksValue(
-          parseAnswerMarkdown(
-            markdown,
-            options: AnswerMarkdownOptions(streaming: streaming, legacyFences: legacy, extendedMarkdown: extended)
-          )
-        )
-        XCTAssertTrue(
-          ParityValue.exactEqual(actual, expected),
-          "\(name) whole-markdown mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
-        )
-
-      case "write-markdown":
-        let doc = try parseAnswerDocument(markdown)
-        let actual: ParityValue = .object([
-          "nodes": .string(writeAnswerMarkdown(doc.nodes)),
-          "blocks": .string(writeAnswerMarkdown(doc.nodes.map(\.block))),
-        ])
-        XCTAssertTrue(
-          ParityValue.exactEqual(actual, expected),
-          "\(name) write-markdown mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
-        )
-
-      case "reuse-blocks":
-        let nextText = try XCTUnwrap(sample["edit"]?.text, "\(name): reuse-blocks sample requires edit")
-        let before = try parseAnswerDocument(markdown)
-        let after = try parseAnswerDocument(nextText)
-        let reusedSnap = reuseAnswerBlocks(before, after)
-        let reusedBlocks = reuseAnswerBlocks(before.nodes.map(\.block), after.nodes.map(\.block))
-        let actual: ParityValue = .object([
-          "snapshot": paritySnapshotValue(reusedSnap),
-          "blocks": parityBlocksValue(reusedBlocks),
-        ])
-        XCTAssertTrue(
-          ParityValue.exactEqual(actual, expected),
-          "\(name) reuse-blocks mismatch:\nactual:   \(actual.diagnostic)\nexpected: \(expected.diagnostic)"
-        )
-
-      case "stream-cuts":
-        let scalars = Array(markdown.unicodeScalars)
-        let pieces: [String]
-        if let rawPieces = sample["pieces"]?.array {
-          pieces = rawPieces.compactMap(\.text)
-        } else if let rawCuts = sample["cuts"]?.array {
-          let cuts = rawCuts.compactMap(\.int)
-          var out: [String] = []
-          var prev = 0
-          for cut in cuts {
-            out.append(scalarSlice(scalars, prev, cut))
-            prev = cut
-          }
-          pieces = out
-        } else {
-          pieces = [markdown]
-        }
-
-        let edit: String? = sample["edit"]?.text
-        let reopenEdit: String? = sample["reopenEdit"]?.text
-        let stepTarget: String = sample["step"]?.text ?? "finish"
-
-        var docV1 = AnswerDocument(options: AnswerDocumentOptions(changeVersion: .v1))
-        var docV2 = AnswerDocument(options: AnswerDocumentOptions(changeVersion: .v2))
-        var recvV1 = AnswerSnapshot()
-        var recvV2 = AnswerSnapshot()
-        var prefix = ""
-        var capturedStep: ParityValue?
-
-        for (stepIdx, piece) in pieces.enumerated() {
-          prefix += piece
-          let c1 = try docV1.append(piece)
-          let c2 = try docV2.append(piece)
-          try recvV1.apply(try AnswerChange(json: try c1.json()))
-          try recvV2.apply(try AnswerChange(json: try c2.json()))
-
-          let s1 = paritySnapshotValue(docV1.snapshot)
-          let s2 = paritySnapshotValue(docV2.snapshot)
-          let r1 = paritySnapshotValue(recvV1)
-          let r2 = paritySnapshotValue(recvV2)
-          var wholeDoc = AnswerDocument()
-          _ = try wholeDoc.append(prefix)
-          let w = paritySnapshotValue(wholeDoc.snapshot)
-
-          XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at append[\(stepIdx)]")
-          XCTAssertTrue(ParityValue.exactEqual(r1, s1), "\(name): recvV1 != docV1 at append[\(stepIdx)]")
-          XCTAssertTrue(ParityValue.exactEqual(r2, s2), "\(name): recvV2 != docV2 at append[\(stepIdx)]")
-          XCTAssertTrue(ParityValue.exactEqual(s1, w), "\(name): incremental != whole at append[\(stepIdx)]")
-          if stepTarget == "append[\(stepIdx)]" { capturedStep = s1 }
-        }
-
-        if let edit {
-          let c1 = try docV1.sync(edit)
-          let c2 = try docV2.sync(edit)
-          try recvV1.apply(try AnswerChange(json: try c1.json()))
-          try recvV2.apply(try AnswerChange(json: try c2.json()))
-          let s1 = paritySnapshotValue(docV1.snapshot)
-          let s2 = paritySnapshotValue(docV2.snapshot)
-          XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at sync")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), s1), "\(name): recvV1 != docV1 at sync")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), s2), "\(name): recvV2 != docV2 at sync")
-          if stepTarget == "sync" { capturedStep = s1 }
-        }
-
-        do {
-          let c1 = docV1.finish()
-          let c2 = docV2.finish()
-          try recvV1.apply(try AnswerChange(json: try c1.json()))
-          try recvV2.apply(try AnswerChange(json: try c2.json()))
-          let s1 = paritySnapshotValue(docV1.snapshot)
-          let s2 = paritySnapshotValue(docV2.snapshot)
-          XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at finish")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), s1), "\(name): recvV1 != docV1 at finish")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), s2), "\(name): recvV2 != docV2 at finish")
-          if stepTarget == "finish" { capturedStep = s1 }
-        }
-
-        if let reopenEdit {
-          let sc1 = try docV1.sync(reopenEdit)
-          let sc2 = try docV2.sync(reopenEdit)
-          try recvV1.apply(try AnswerChange(json: try sc1.json()))
-          try recvV2.apply(try AnswerChange(json: try sc2.json()))
-          let s1 = paritySnapshotValue(docV1.snapshot)
-          let s2 = paritySnapshotValue(docV2.snapshot)
-          XCTAssertTrue(ParityValue.exactEqual(s1, s2), "\(name): v1 != v2 at reopen")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), s1), "\(name): recvV1 != docV1 at reopen")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), s2), "\(name): recvV2 != docV2 at reopen")
-          if stepTarget == "reopen" { capturedStep = s1 }
-
-          let fc1 = docV1.finish()
-          let fc2 = docV2.finish()
-          try recvV1.apply(try AnswerChange(json: try fc1.json()))
-          try recvV2.apply(try AnswerChange(json: try fc2.json()))
-          let fs1 = paritySnapshotValue(docV1.snapshot)
-          let fs2 = paritySnapshotValue(docV2.snapshot)
-          XCTAssertTrue(ParityValue.exactEqual(fs1, fs2), "\(name): v1 != v2 at reopenFinish")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV1), fs1), "\(name): recvV1 != docV1 at reopenFinish")
-          XCTAssertTrue(ParityValue.exactEqual(paritySnapshotValue(recvV2), fs2), "\(name): recvV2 != docV2 at reopenFinish")
-          if stepTarget == "reopenFinish" { capturedStep = fs1 }
-        }
-
-        let targetActual: ParityValue = capturedStep ?? paritySnapshotValue(docV1.snapshot)
-        XCTAssertTrue(
-          ParityValue.exactEqual(targetActual, expected),
-          "\(name) stream-cuts (\(stepTarget)) mismatch:\nactual:   \(targetActual.diagnostic)\nexpected: \(expected.diagnostic)"
-        )
-
-      default:
-        XCTFail("\(name): unknown parity sample mode '\(mode)'")
-      }
+      try verifySample(sample, index: idx)
     }
+  }
+
+  func testSuffixedAppendStepSample() throws {
+    let json = """
+    {
+      "name": "parity-suffixed-append-step",
+      "seed": 32,
+      "mode": "stream-cuts",
+      "options": { "changeVersion": 2 },
+      "markdown": "| a | b |\\n| --- | --- |\\n| word word word ",
+      "cuts": [1, 2, 3, 12, 18, 25, 26, 28, 41],
+      "pieces": ["|", " ", "a", " | b |\\n| ", "--- | ", "--- |\\n|", " ", "wo", "rd word word "],
+      "edit": null,
+      "reopenEdit": null,
+      "step": "append[7]:swift-v2-replay",
+      "tsOutput": {
+        "withheld": 0,
+        "finished": false,
+        "nodes": [
+          {
+            "key": "0",
+            "settled": false,
+            "block": {
+              "type": "table",
+              "header": [[{ "text": "a" }], [{ "text": "b" }]],
+              "rows": [[[{ "text": "wo" }]]]
+            }
+          }
+        ]
+      },
+      "swiftOutput": {
+        "withheld": 0,
+        "finished": false,
+        "nodes": [
+          {
+            "key": "0",
+            "settled": false,
+            "block": {
+              "type": "table",
+              "header": [[{ "text": "a" }], [{ "text": "b" }]],
+              "rows": [[[{ "text": "wo!" }]]]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "withheld": 0,
+        "finished": false,
+        "nodes": [
+          {
+            "key": "0",
+            "settled": false,
+            "block": {
+              "type": "table",
+              "header": [[{ "text": "a" }], [{ "text": "b" }]],
+              "rows": [[[{ "text": "wo" }]]]
+            }
+          }
+        ]
+      },
+      "needsHumanReview": false
+    }
+    """
+    let sample = try JSONDecoder().decode(ParityValue.self, from: Data(json.utf8))
+    try verifySample(sample, index: 0)
   }
 
   // MARK: - 2. Cross-Language Random Parity Corpus Runner (ANSWER_PARITY_CORPUS)
@@ -400,11 +526,13 @@ final class ParitySamplesTests: XCTestCase {
     }
     let outPath: String? = env["ANSWER_PARITY_OUT"]
     let swiftChangesPath: String? = env["ANSWER_PARITY_SWIFT_CHANGES"]
+    let progress = ParityProgressWriter(path: env["ANSWER_PARITY_PROGRESS"])
     let recordOnly: Bool = env["ANSWER_PARITY_RECORD_ONLY"] == "1"
     let maxDiffs: Int = env["ANSWER_PARITY_MAX_DIFFS"].flatMap(Int.init) ?? 100
 
     let data = try Data(contentsOf: URL(fileURLWithPath: corpusPath))
     let cases = try JSONDecoder().decode([ParityValue].self, from: data)
+    let fineProgress: Bool = cases.count <= 32
 
     var diffs: [ParityValue] = []
     var swiftChangeLines: [String] = []
@@ -445,24 +573,38 @@ final class ParitySamplesTests: XCTestCase {
       let markdown = try XCTUnwrap(row["markdown"]?.text, "case \(id): missing markdown")
       let edit: String? = row["edit"]?.text
       let reopenEdit: String? = row["reopenEdit"]?.text
+      progress.record(id: id, mode: "whole-document", step: "case-start")
 
       // (a) Whole mode checks
       if let whole = row["whole"] {
         var parsedDoc: AnswerSnapshot?
         if let expectedDoc = whole["doc"] {
           totalWholeChecks += 1
-          let doc = try parseAnswerDocument(markdown)
-          parsedDoc = doc
-          let swiftDoc = paritySnapshotValue(doc)
-          if !ParityValue.exactEqual(swiftDoc, expectedDoc) {
+          progress.record(id: id, mode: "whole-document", step: "parseAnswerDocument")
+          do {
+            let doc = try parseAnswerDocument(markdown)
+            parsedDoc = doc
+            let swiftDoc = paritySnapshotValue(doc)
+            if !ParityValue.exactEqual(swiftDoc, expectedDoc) {
+              recordDiff(
+                id: id,
+                mode: "whole-document",
+                planIndex: nil,
+                options: .object([:]),
+                step: "parseAnswerDocument",
+                tsOutput: expectedDoc,
+                swiftOutput: swiftDoc
+              )
+            }
+          } catch {
             recordDiff(
               id: id,
               mode: "whole-document",
               planIndex: nil,
               options: .object([:]),
-              step: "parseAnswerDocument",
+              step: "parseAnswerDocument:swift-throw",
               tsOutput: expectedDoc,
-              swiftOutput: swiftDoc
+              swiftOutput: .object(["error": .string("\(error)")])
             )
           }
         }
@@ -477,6 +619,12 @@ final class ParitySamplesTests: XCTestCase {
         for variant in mdVariants {
           guard let expectedBlocks = whole[variant.key] else { continue }
           totalWholeChecks += 1
+          let variantOpts: ParityValue = .object([
+            "streaming": .bool(variant.streaming),
+            "extendedMarkdown": .bool(variant.extended),
+            "legacyFences": .bool(variant.legacy),
+          ])
+          progress.record(id: id, mode: "whole-markdown", step: variant.key, options: variantOpts)
           let actualBlocks = parityBlocksValue(
             parseAnswerMarkdown(
               markdown,
@@ -492,11 +640,7 @@ final class ParitySamplesTests: XCTestCase {
               id: id,
               mode: "whole-markdown",
               planIndex: nil,
-              options: .object([
-                "streaming": .bool(variant.streaming),
-                "extendedMarkdown": .bool(variant.extended),
-                "legacyFences": .bool(variant.legacy),
-              ]),
+              options: variantOpts,
               step: variant.key,
               tsOutput: expectedBlocks,
               swiftOutput: actualBlocks
@@ -506,44 +650,70 @@ final class ParitySamplesTests: XCTestCase {
 
         if let expectedWrittenNodes = whole["writtenNodes"], let expectedWrittenBlocks = whole["writtenBlocks"] {
           totalWholeChecks += 1
-          let doc = try parsedDoc ?? parseAnswerDocument(markdown)
-          parsedDoc = doc
-          let swiftNodes = ParityValue.string(writeAnswerMarkdown(doc.nodes))
-          let swiftBlocks = ParityValue.string(writeAnswerMarkdown(doc.nodes.map(\.block)))
-          if !ParityValue.exactEqual(swiftNodes, expectedWrittenNodes) ||
-             !ParityValue.exactEqual(swiftBlocks, expectedWrittenBlocks)
-          {
+          progress.record(id: id, mode: "write-markdown", step: "writeAnswerMarkdown")
+          do {
+            let doc = try parsedDoc ?? parseAnswerDocument(markdown)
+            parsedDoc = doc
+            let swiftNodes = ParityValue.string(writeAnswerMarkdown(doc.nodes))
+            let swiftBlocks = ParityValue.string(writeAnswerMarkdown(doc.nodes.map(\.block)))
+            if !ParityValue.exactEqual(swiftNodes, expectedWrittenNodes) ||
+               !ParityValue.exactEqual(swiftBlocks, expectedWrittenBlocks)
+            {
+              recordDiff(
+                id: id,
+                mode: "write-markdown",
+                planIndex: nil,
+                options: .object([:]),
+                step: !ParityValue.exactEqual(swiftNodes, expectedWrittenNodes) ? "write-nodes" : "write-blocks",
+                tsOutput: .object(["nodes": expectedWrittenNodes, "blocks": expectedWrittenBlocks]),
+                swiftOutput: .object(["nodes": swiftNodes, "blocks": swiftBlocks])
+              )
+            }
+          } catch {
             recordDiff(
               id: id,
               mode: "write-markdown",
               planIndex: nil,
               options: .object([:]),
-              step: !ParityValue.exactEqual(swiftNodes, expectedWrittenNodes) ? "write-nodes" : "write-blocks",
+              step: "writeAnswerMarkdown:swift-throw",
               tsOutput: .object(["nodes": expectedWrittenNodes, "blocks": expectedWrittenBlocks]),
-              swiftOutput: .object(["nodes": swiftNodes, "blocks": swiftBlocks])
+              swiftOutput: .object(["error": .string("\(error)")])
             )
           }
         }
 
         if let expectedReuse = whole["reuse"], !expectedReuse.isNull, let edit {
           totalWholeChecks += 1
-          let doc = try parsedDoc ?? parseAnswerDocument(markdown)
-          let afterDoc = try parseAnswerDocument(edit)
-          let reusedSnap = reuseAnswerBlocks(doc, afterDoc)
-          let reusedBlocks = reuseAnswerBlocks(doc.nodes.map(\.block), afterDoc.nodes.map(\.block))
-          let actualReuse: ParityValue = .object([
-            "snapshot": paritySnapshotValue(reusedSnap),
-            "blocks": parityBlocksValue(reusedBlocks),
-          ])
-          if !ParityValue.exactEqual(actualReuse, expectedReuse) {
+          progress.record(id: id, mode: "reuse-blocks", step: "reuseAnswerBlocks")
+          do {
+            let doc = try parsedDoc ?? parseAnswerDocument(markdown)
+            let afterDoc = try parseAnswerDocument(edit)
+            let reusedSnap = reuseAnswerBlocks(doc, afterDoc)
+            let reusedBlocks = reuseAnswerBlocks(doc.nodes.map(\.block), afterDoc.nodes.map(\.block))
+            let actualReuse: ParityValue = .object([
+              "snapshot": paritySnapshotValue(reusedSnap),
+              "blocks": parityBlocksValue(reusedBlocks),
+            ])
+            if !ParityValue.exactEqual(actualReuse, expectedReuse) {
+              recordDiff(
+                id: id,
+                mode: "reuse-blocks",
+                planIndex: nil,
+                options: .object([:]),
+                step: "reuseAnswerBlocks",
+                tsOutput: expectedReuse,
+                swiftOutput: actualReuse
+              )
+            }
+          } catch {
             recordDiff(
               id: id,
               mode: "reuse-blocks",
               planIndex: nil,
               options: .object([:]),
-              step: "reuseAnswerBlocks",
+              step: "reuseAnswerBlocks:swift-throw",
               tsOutput: expectedReuse,
-              swiftOutput: actualReuse
+              swiftOutput: .object(["error": .string("\(error)")])
             )
           }
         }
@@ -554,6 +724,7 @@ final class ParitySamplesTests: XCTestCase {
         let scalars = Array(markdown.unicodeScalars)
         for (planIndex, plan) in streams.enumerated() {
           totalStreamPlans += 1
+          progress.record(id: id, mode: "stream-cuts", step: "stream", planIndex: planIndex)
           let cuts = (plan["cuts"]?.array ?? []).compactMap(\.int)
           let expectedSnaps = plan["snapshots"]?.array ?? []
           let tsChangesV1 = (plan["changesV1"]?.array ?? []).compactMap(\.text)
@@ -752,6 +923,9 @@ final class ParitySamplesTests: XCTestCase {
           var start = 0
           for (stepIdx, cut) in cuts.enumerated() {
             if planFailed { break }
+            if fineProgress {
+              progress.record(id: id, mode: "stream-cuts", step: "append[\(stepIdx)]", planIndex: planIndex)
+            }
             let delta = scalarSlice(scalars, start, cut)
             start = cut
             let prefix = scalarSlice(scalars, 0, cut)
@@ -783,6 +957,9 @@ final class ParitySamplesTests: XCTestCase {
           }
 
           if !planFailed, let edit, let expectedEdited = plan["edited"], !expectedEdited.isNull {
+            if fineProgress {
+              progress.record(id: id, mode: "stream-cuts", step: "sync", planIndex: planIndex)
+            }
             do {
               let c1 = try docV1.sync(edit)
               let c2 = try docV2.sync(edit)
@@ -809,6 +986,9 @@ final class ParitySamplesTests: XCTestCase {
           }
 
           if !planFailed, let expectedFinished = plan["finished"], !expectedFinished.isNull {
+            if fineProgress {
+              progress.record(id: id, mode: "stream-cuts", step: "finish", planIndex: planIndex)
+            }
             let c1 = docV1.finish()
             let c2 = docV2.finish()
             let finalText: String = edit ?? markdown
@@ -823,6 +1003,9 @@ final class ParitySamplesTests: XCTestCase {
           }
 
           if !planFailed, let reopenEdit, let expectedReopen = plan["reopened"], !expectedReopen.isNull {
+            if fineProgress {
+              progress.record(id: id, mode: "stream-cuts", step: "reopen", planIndex: planIndex)
+            }
             do {
               let sc1 = try docV1.sync(reopenEdit)
               let sc2 = try docV2.sync(reopenEdit)
@@ -835,6 +1018,9 @@ final class ParitySamplesTests: XCTestCase {
                 isFinalOracle: false
               )
               if !planFailed, let expectedReopenFinal = plan["reopenedFinal"], !expectedReopenFinal.isNull {
+                if fineProgress {
+                  progress.record(id: id, mode: "stream-cuts", step: "reopenFinish", planIndex: planIndex)
+                }
                 let fc1 = docV1.finish()
                 let fc2 = docV2.finish()
                 verifyStep(
