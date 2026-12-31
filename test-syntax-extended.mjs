@@ -125,7 +125,14 @@ test("extended syntax: no rule acts too often or too rarely, in documents, with 
       }
       const stream = createAnswerMarkdownStream({ extendedMarkdown: true, streaming })
       let update = { blocks: [] }
-      for (const ch of entry.markdown) update = stream.append(ch)
+      let prefix = ""
+      for (const ch of entry.markdown) {
+        update = stream.append(ch)
+        prefix += ch
+        if (entry.noLiveLink) {
+          assert.deepEqual(plain(update.blocks), plain(parseAnswerMarkdown(prefix, { extendedMarkdown: true, streaming })), entry.name)
+        }
+      }
       if (!sameJson(update.blocks, entry.blocks)) {
         caseFailures.push(`extendedStream expected=${JSON.stringify(entry.blocks)} actual=${JSON.stringify(update.blocks)}`)
       }
@@ -289,6 +296,16 @@ test("extended syntax: any pieces give the full read in the document, the receiv
 
   for (const entry of activeCases) {
     const text = entry.markdown
+    if (entry.allCuts) {
+      const expected = plain(parseAnswerDocument(text).nodes)
+      for (let cut = 1; cut < text.length; cut++) {
+        const doc = createAnswerDocument()
+        doc.append(text.slice(0, cut))
+        doc.append(text.slice(cut))
+        doc.finish()
+        assert.deepEqual(plain(doc.snapshot().nodes), expected, `${entry.name} cut=${cut}`)
+      }
+    }
     const splits = [
       Array.from(text), // 1 code point at a time
       randomChunks(text, rand),
@@ -307,6 +324,9 @@ test("extended syntax: any pieces give the full read in the document, the receiv
         prefix += chunk
         const change = doc.append(chunk)
         view = applyAnswerChange(view, JSON.parse(JSON.stringify(change)))
+        if (entry.noLiveLink) {
+          assert.ok(!view.nodes.some(({ block }) => block.runs?.some(run => run.link)), entry.name)
+        }
 
         // Receiver must equal sender snapshot at every step.
         assert.deepEqual(plain(view), plain(doc.snapshot()), `${entry.name} split=${s} step=${idx}: receiver mismatch`)
@@ -323,6 +343,7 @@ test("extended syntax: any pieces give the full read in the document, the receiv
         // Incremental stream must equal parseAnswerMarkdown(prefix, { extendedMarkdown: true, streaming: true }).
         if (stream) {
           const su = stream.append(chunk)
+          if (entry.noLiveLink) assert.ok(!su.blocks.some(block => block.runs?.some(run => run.link)), entry.name)
           const expectedStream = parseAnswerMarkdown(prefix, { extendedMarkdown: true, streaming: true })
           assert.deepEqual(
             plain(su.blocks),
@@ -347,6 +368,71 @@ test("extended syntax: any pieces give the full read in the document, the receiv
           entry.blocks,
           `${entry.name} split=${s}: final doc blocks != expected`,
         )
+      }
+    }
+  }
+})
+
+// ADDRESS_FUZZ=1 runs 20 batches of 5,000. Keep the same seeds for the small daily sample.
+test("bare addresses at inline checkpoints agree with full reads and writer round trips", () => {
+  const boundaries = /[\p{White_Space}\p{Cc}，。；：！？、（）「」]/u
+  const escaped = Array.from(" \t\r\n\u00a0\u2003\0\x7f\x85\u200b\u202e\ufeff。，“’@:/?#.()[]{}<>*_`$|\\hHxa0中😀")
+  for (let batch = 0; batch < 20; batch++) {
+    let seed = 424242 + batch
+    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32)
+    const pick = values => values[Math.floor(random() * values.length)]
+    for (let n = 0; n < (process.env.ADDRESS_FUZZ === "1" ? 5000 : 5); n++) {
+      const label = `batch=${batch} case=${n}`
+      const a = pick(["http://", "https://", "HTTPS://"]) +
+        pick(["a.example", "x.example:8080", "b.example", "c.example", "例.example", "a.example@b.example", "a%40b"]) +
+        pick(["", "", "/", "/资料", "/p/", "/a(b)", "?q=x", "#here", "/a("])
+      const b = "https://b.example" + pick(["", "/z", "/資料", "/("])
+      const mark = pick(["", "*", "**", "***", ""])
+      const prefix = "x".repeat(299 + Math.floor(random() * 901)) + pick(["a", "7", "中", " "])
+      const escape = "\\" + pick(escaped)
+      const explicit = `[${b}](${b})`
+      const source = prefix + pick([
+        a, a + escape + b, escape + b, a + escape + b, mark + a + mark, a + "*" + b + "*",
+        a + "[txt](#)" + b, a + "[txt](a b)" + b,
+        a + pick(["\t", "\r", " ", "。", "，", ",", "@", "/", "\\", "\x85"]) + b,
+        a + String.fromCharCode(pick([173, 8203, 8207, 8238, 8288, 8292, 8294, 8297, 65279])) + "@b.example/z",
+        a + "**x**" + b, explicit + "[z " + a, mark + a + mark + ":8080/p",
+        a + pick(["*", "`", "]", "。", ")", "”"]).repeat(1 + Math.floor(random() * 10)), a,
+      ]) + pick(["", ".", ")", ".’", " text", "!", " @x", ""])
+      const nodes = parseAnswerDocument(source).nodes
+      assert.deepEqual(parseAnswerDocument(api.writeAnswerMarkdown(nodes)).nodes, nodes, label)
+      const runs = nodes.flatMap(node => node.block.runs)
+      const visible = runs.map(run => run.text).join("")
+      let at = 0
+      for (const run of runs) {
+        if (run.href === run.text && !(source.includes(explicit) && at === visible.indexOf(b))) {
+          const before = visible.slice(0, at).split(boundaries).at(-1)
+          let address = visible.slice(at).split(boundaries)[0]
+          let extra = address.split(")").length - address.split("(").length
+          while (/[.,;:!?'"’”>\]}]$/.test(address) || (address.endsWith(")") && extra-- > 0)) address = address.slice(0, -1)
+          assert.doesNotMatch(before, /(?<!\w)https?:\/\//i, label)
+          assert.equal(new URL(address).href, new URL(run.href).href, label)
+        }
+        at += run.text.length
+      }
+      function check(parts) {
+        const doc = createAnswerDocument()
+        for (const part of parts) doc.append(part)
+        doc.finish()
+        assert.deepEqual(doc.snapshot().nodes, nodes, label)
+      }
+      // Two units of lookbehind, the scheme and the first host characters.
+      for (let cut = prefix.length - 2; cut <= prefix.length + 11 && cut < source.length; cut++) {
+        check([source.slice(0, cut), source.slice(cut)])
+      }
+      for (let k = 0; k < 5; k++) {
+        const parts = []
+        for (let i = 0; i < source.length;) {
+          const end = i + 1 + Math.floor(random() * (source.length / 2))
+          parts.push(source.slice(i, end))
+          i = end
+        }
+        check(parts)
       }
     }
   }

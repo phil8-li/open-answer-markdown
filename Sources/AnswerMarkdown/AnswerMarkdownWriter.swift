@@ -71,70 +71,66 @@ private func stars(_ run: AnswerRun) -> String { String(repeating: "*", count: (
 
 private func target(_ run: AnswerRun) -> String? { run.ref.map(reference) ?? (run.link ? run.href ?? "" : run.href) }
 
-/// The run is written as its text.
-private func isPlain(_ run: AnswerRun) -> Bool { !run.bold && !run.italic && !run.code && target(run) == nil }
-
 /// A link that shows its own address.
 private func isAddress(_ run: AnswerRun) -> Bool {
   !run.code && run.ref == nil && !run.text.isEmpty && run.href.map { sameText($0, run.text) } == true
 }
 
-/// An address was often written without brackets. It goes back like that where the parser finds the same one, because brackets can be
-/// wrong: its parentheses can be open, and the text before it can end in a backslash or have an open bracket.
+/// Try the whole inline text. A backslash can escape a bracket, and escapes in destinations are literal.
 private func inline(_ runs: [AnswerRun]) -> String {
-  var out = ""
-  // The end of the text before, from two units before the first one that can be in the same address.
-  var before: [UInt16] = []
-  for (index, run) in runs.enumerated() {
-    let stars = stars(run)
-    if !stars.isEmpty { before = [] }
-    let start = before.count
-    if isPlain(run) || isAddress(run) { before += run.text.utf16 }
-    out += stars
-    if run.code {
-      out += "`" + run.text + "`"
-    } else if let target = target(run), !(isAddress(run) && isBare(before, start, followedBy: textAfter(runs, index))) {
-      out += "[" + run.text + "](" + target + ")"
-      before = []
-    } else {
-      out += run.text
+  enum Form { case bare, mixed, explicit }
+  func write(_ form: Form) -> String {
+    var out = ""
+    var label = false
+    for run in runs {
+      let start = out.utf8.count
+      let marks = stars(run)
+      out += marks
+      if run.code {
+        out += "`" + run.text + "`"
+      } else if var href = target(run) {
+        var bare = false
+        if isAddress(run) {
+          bare = form == .bare
+          if !bare {
+            let uneven = run.text.withAnswerUnits { units in
+              let close = InlineReader(units: units, math: true).destination(0, units.count)
+              return close.depth > 0 || close.end < units.count
+            }
+            bare = form == .mixed && (label || uneven || out.utf8.reversed().prefix { $0 == 92 }.count & 1 == 1)
+            if uneven && !bare {
+              href = ""
+              var escaped = false
+              for u in run.text.unicodeScalars {
+                if !escaped && (u.value == 40 || u.value == 41) { href += "\\" }
+                href.unicodeScalars.append(u)
+                escaped = !escaped && u.value == 92
+              }
+            }
+          }
+        }
+        out += bare ? run.text : "[" + run.text + "](" + href + ")"
+      } else {
+        out += run.text
+      }
+      out += marks
+      if form == .mixed && !isAddress(run) {
+        var escaped = false
+        for byte in out.utf8.dropFirst(start) {
+          if !escaped && (byte == 91 || byte == 93) { label = byte == 91 }
+          escaped = !escaped && byte == 92
+        }
+      }
     }
-    out += stars
-    // A formula ends an address, as each mark does.
-    if !stars.isEmpty || run.code || run.text.withAnswerUnits({ $0.isDollarFormula }) { before = [] }
-    var kept = before.count
-    while kept > 0 && isAddressUnit(before[kept - 1]) { kept -= 1 }
-    before.removeFirst(max(0, kept - 2))
+    return out
   }
-  return out
-}
-
-/// What the parser reads after run `index`: ordinary text, and then an address that brackets cannot hold, or a mark.
-private func textAfter(_ runs: [AnswerRun], _ index: Int) -> [UInt16] {
-  if runs[index].bold || runs[index].italic { return [42] }
-  var after: [UInt16] = []
-  for run in runs[(index + 1)...] {
-    if isPlain(run) {
-      after += run.text.utf16
-      continue
-    }
-    let isUneven = run.text.withAnswerUnits { units in
-      let close = InlineReader(units: units, math: true).destination(0, units.count)
-      return close.depth > 0 || close.end < units.count
-    }
-    return after + (isAddress(run) && !run.bold && !run.italic && isUneven ? Array(run.text.utf16) : [42])
+  func matches(_ text: String) -> Bool {
+    text.withAnswerUnits { sameRunList(InlineReader(units: $0, math: true).runs(0..<$0.count, streaming: false), runs) }
   }
-  return after
-}
-
-/// The parser finds the address from `start` to the end of `text` without brackets, and no other one before it.
-private func isBare(_ text: [UInt16], _ start: Int, followedBy after: [UInt16]) -> Bool {
-  (text + after).withUnsafeBufferPointer { units in
-    for at in 0...start where units[at] | 32 == 104 {
-      if let found = units.address(at, from: 0, units.count, isComplete: true, math: true) { return at == start && found.end == text.count }
-    }
-    return false
-  }
+  let bare = write(.bare)
+  if !runs.contains(where: isAddress) || matches(bare) { return bare }
+  let mixed = write(.mixed)
+  return matches(mixed) ? mixed : write(.explicit)
 }
 
 /// The parser trims a reference. A space keeps a backslash at its end away from the bracket.
@@ -227,9 +223,6 @@ extension UnsafeBufferPointer where Element == UInt16 {
       start = end + 1
     }
   }
-
-  /// The text is one formula with dollars.
-  fileprivate var isDollarFormula: Bool { hasPrefix("$$", at: 0, count) && findDollars(2, count, from: 0) == count - 2 }
 
   fileprivate func isDivider(from start: Int) -> Bool {
     guard start < count, let mark = [42, 45, 95].first(where: { $0 == self[start] }), self[count - 1] == mark else { return false }

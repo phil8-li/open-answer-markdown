@@ -20,6 +20,7 @@ Run them from the root of the repository. TypeScript needs Node.js 22 or newer, 
 Two variables compare with an older build, and `npm test` can have both:
 
 - `ANSWER_MARKDOWN_BEFORE`: the `dist/index.js` of 0.1.0. One more test runs against it. Without it, that test reports `skipped`.
+- `ADDRESS_FUZZ=1 node --test test-syntax-extended.mjs` checks 100,000 seeded addresses instead of 100. Each case checks the writer, visible destinations, every split near the checkpoint and five random chunkings.
 - `ANSWER_MARKDOWN_BASELINE`: a checkout with documents (0.2.0 or later), or its `dist/index.js`. `test-limits-linear.mjs` then fails when ordinary text takes more than 10% longer than with that build. Use a quiet machine.
 
 ## Compare TypeScript and Swift
@@ -59,7 +60,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | --- | ---: | --- |
 | `cases.json` | 139 | Text to blocks |
 | `markdown-cases.json` | 30 | Extended links and tables, including streaming prefixes |
-| `syntax-extended-cases.json` | 104 | More syntax in documents, with cases where a rule must act and cases where it must not |
+| `syntax-extended-cases.json` | 197 | More syntax in documents, with cases where a rule must act and cases where it must not |
 | `fence-cases.json` | 11 | The two fence rules |
 | `document-cases.json` | 27 | Text and edits to nodes |
 | `cut-cases.json` | 18 | Links, styles and formulas behind 600 characters of text, for pieces of any size |
@@ -67,7 +68,7 @@ ANSWER_MARKDOWN_CORPUS="$CORPUS/blocks.json" ANSWER_DOCUMENT_CORPUS="$CORPUS/doc
 | `change-v2-cases.json` | 69 | The same for changes of version 2 |
 | `content-cases.json` | 146 | Blocks to content |
 | `roundtrip-cases.json` | 28 | Text to blocks, to text, to the same blocks |
-| `write-cases.json` | 53 | Text to blocks, and the exact text that both languages write |
+| `write-cases.json` | 60 | Text to blocks, and the exact text that both languages write |
 | `reuse-cases.json` | 13 | Two texts, and which nodes and keys of the first stay |
 
 ## Budgets

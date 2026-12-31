@@ -10,7 +10,7 @@
   { "name": "address-with-an-open-parenthesis", "markdown": "**https://example.com/a(b** \\https://example.com/a", "written": "**https://example.com/a(b** \\https://example.com/a" },
   { "name": "address-in-brackets-before-a-letter", "markdown": "[https://example.com](https://example.com)x", "written": "[https://example.com](https://example.com)x" },
   { "name": "address-in-brackets-before-a-space", "markdown": "[https://example.com](https://example.com) x", "written": "https://example.com x" },
-  { "name": "two-addresses-in-brackets", "markdown": "[http://a.example](http://a.example)[http://b.example](http://b.example)", "written": "http://a.example[http://b.example](http://b.example)" },
+  { "name": "two-addresses-in-brackets", "markdown": "[http://a.example](http://a.example)[http://b.example](http://b.example)", "written": "[http://a.example](http://a.example)[http://b.example](http://b.example)" },
   { "name": "address-before-a-formula", "markdown": "https://example.com/$$a b$$.", "written": "https://example.com/$$a b$$." },
   { "name": "empty-quote", "markdown": ">", "written": ">" },
   { "name": "list-marks", "markdown": "* One\n\t- Two\n\n3) Three\n12345678901. Many", "written": "- One\n    - Two\n\n3. Three\n0000000002. Many" },
@@ -51,5 +51,12 @@
   { "name": "insights", "markdown": "```insights\nRain :: 4 mm :: today :: [Map](https://example.com/a)\n```", "written": "```insights\n[{\"label\":\"Rain\",\"value\":\"4 mm\",\"description\":\"today\",\"action\":{\"label\":\"Map\",\"href\":\"https://example.com/a\"}}]\n```" },
   { "name": "insights-with-escapes", "markdown": "```insights\n{\"value\":\"\\u0001\\t\\\"\\\\/\",\"label\":\"`\\u2028\"}\n```", "written": "```insights\n[{\"label\":\"`\u2028\",\"value\":\"\\u0001\\t\\\"\\\\/\"}]\n```" },
   { "name": "chart-numbers", "markdown": "```chart\n{\"kind\":[\"bar\"],\"title\":\"Rain\",\"labels\":[\"a\",\"b\",\"c\",\"d\"],\"series\":[{\"values\":[1e-5,12.50,1e20,-1.5e-6],\"label\":\"mm\"}]}\n```", "written": "```chart\n{\"title\":\"Rain\",\"kind\":[\"bar\"],\"labels\":[\"a\",\"b\",\"c\",\"d\"],\"series\":[{\"label\":\"mm\",\"values\":[0.00001,12.5,100000000000000000000,-0.0000015]}]}\n```" },
-  { "name": "context", "markdown": "```context\n- doc-1\nother\nperson-a\n```", "written": "```context\ndoc-1\nperson-a\n```" }
+  { "name": "context", "markdown": "```context\n- doc-1\nother\nperson-a\n```", "written": "```context\ndoc-1\nperson-a\n```" },
+  {"name": "address-style", "markdown": "[https://a.example](https://a.example)**b**", "written": "[https://a.example](https://a.example)**b**"},
+  {"name": "address-code", "markdown": "[https://a.example](https://a.example)`b`", "written": "[https://a.example](https://a.example)`b`"},
+  {"name": "address-cell", "markdown": "| [https://a.example](https://a.example)**b** |\n| --- |", "written": "| [https://a.example](https://a.example)**b** |\n| --- |"},
+  {"name": "address-rejected-host", "markdown": "https://a%40b,https://c.example/(", "written": "https://a%40b,https://c.example/("},
+  {"name": "plain-bracket-paragraph", "markdown": "[https://a.example](https://a.example)[z https://a.example", "written": "[https://a.example](https://a.example)[z https://a.example"},
+  {"name": "plain-bracket-list", "markdown": "- [https://a.example](https://a.example)[z https://a.example", "written": "- [https://a.example](https://a.example)[z https://a.example"},
+  {"name": "plain-bracket-table", "markdown": "| [https://a.example](https://a.example)[z https://a.example |\n| --- |", "written": "| [https://a.example](https://a.example)[z https://a.example |\n| --- |"}
 ]

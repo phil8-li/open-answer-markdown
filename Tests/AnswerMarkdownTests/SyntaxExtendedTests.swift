@@ -179,6 +179,16 @@ final class SyntaxExtendedTests: XCTestCase {
 
       let scalars = Array(markdown.unicodeScalars)
 
+      if entry["allCuts"] as? Bool == true {
+        let expected = try parseAnswerDocument(markdown).nodes
+        for cut in 1..<markdown.count {
+          var doc = AnswerDocument()
+          _ = try doc.append(String(markdown.prefix(cut)))
+          _ = try doc.append(String(markdown.dropFirst(cut)))
+          _ = doc.finish()
+          XCTAssertEqual(doc.snapshot.nodes, expected, "\(name) cut=\(cut)")
+        }
+      }
       // 1-scalar-at-a-time streaming check
       var live = AnswerDocument()
       var receiver = AnswerSnapshot()
@@ -187,6 +197,18 @@ final class SyntaxExtendedTests: XCTestCase {
         let piece = String(scalar)
         prefix += piece
         let change = try live.append(piece)
+        if entry["noLiveLink"] as? Bool == true {
+          var blocks = live.snapshot.nodes.map(\.block)
+          if !documentOnly {
+            blocks += parseAnswerMarkdown(prefix, options: AnswerMarkdownOptions(streaming: true, extendedMarkdown: true))
+          }
+          for block in blocks {
+            switch block {
+            case .paragraph(let runs), .heading(_, let runs): XCTAssertFalse(runs.contains(where: \.link), name)
+            default: break
+            }
+          }
+        }
         try receiver.apply(AnswerChange(json: change.json()))
         XCTAssertEqual(receiver, live.snapshot, "\(name): receiver diverged at prefix \(prefix.debugDescription)")
 

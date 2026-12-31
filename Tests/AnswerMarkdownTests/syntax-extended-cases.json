@@ -1202,21 +1202,10 @@
   {
     "name": "al-citation-after-url",
     "group": "autolink",
-    "polarity": "positive",
+    "polarity": "negative",
     "markdown": "See https://example.com[1]",
-    "blocks": [
-      {
-        "type": "p",
-        "runs": [
-          { "text": "See " },
-          { "text": "https://example.com", "link": true, "href": "https://example.com" },
-          { "text": "[1]" }
-        ]
-      }
-    ],
-    "legacyBlocks": [
-      { "type": "p", "runs": [{ "text": "See https://example.com[1]" }] }
-    ]
+    "blocks": [{"type": "p", "runs": [{"text": "See https://example.com[1]"}]}],
+    "legacyBlocks": [{"type": "p", "runs": [{"text": "See https://example.com[1]"}]}]
   },
   {
     "name": "al-cjk-adjacent",
@@ -1493,5 +1482,807 @@
     "legacyBlocks": [
       { "type": "p", "runs": [{ "text": "Visit https://example.com." }] }
     ]
-  }
+  },
+  {
+    "name": "al-userinfo-plain",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-password",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org:pass@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org:pass@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-star",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org*team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org*team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-underscore",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org_team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org_team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-tilde",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org~team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org~team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-single",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org'team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org'team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-double",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org\"team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org\"team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-curly",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org”team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org”team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-brackets",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org[team]@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org[team]@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-corner",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org「team」@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org「team」@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-backslash",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org\\team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org\\team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-angle",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org>team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org>team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-brace",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org{team}@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org{team}@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-port",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org:8443*team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org:8443*team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-long",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.orgxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.orgxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-encoded",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org%40host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org%40host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-encoded-after-mark",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org*team%40host.example",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org*team%40host.example" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-code",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org`team`@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org" },
+        { "text": "team", "code": true },
+        { "text": "@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-formula",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org$$x$$@host.example/path",
+    "noLiveLink": true,
+    "documentOnly": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org" },
+        { "text": "$$x$$" },
+        { "text": "@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-style",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "Read *https://example.org*team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "Read " },
+        { "text": "https://example.org", "italic": true },
+        { "text": "team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-bold",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "Read **https://example.org**@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "Read " },
+        { "text": "https://example.org", "bold": true },
+        { "text": "@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-port",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "http://example.org:8080/a",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "http://example.org:8080/a", "link": true, "href": "http://example.org:8080/a" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-path",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/@team",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/@team", "link": true, "href": "https://example.org/@team" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-query",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org?to=a@b.example",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org?to=a@b.example", "link": true, "href": "https://example.org?to=a@b.example" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-fragment",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org#@team",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org#@team", "link": true, "href": "https://example.org#@team" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-escaped",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/%40team?to=%40",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/%40team?to=%40", "link": true, "href": "https://example.org/%40team?to=%40" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-idn",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://例子.example/指南",
+    "blocks": [{"type": "p", "runs": [{"text": "https://例子.example/指南"}]}]
+  },
+  {
+    "name": "al-mixed-host",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://docs.例子.example/指南",
+    "blocks": [{"type": "p", "runs": [{"text": "https://docs.例子.example/指南"}]}]
+  },
+  {
+    "name": "al-direct",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料请继续阅读",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料请继续阅读", "link": true, "href": "https://example.org/资料请继续阅读" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-apostrophe",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/it's-here",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/it's-here", "link": true, "href": "https://example.org/it's-here" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-ipv6-text",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://[2001:db8::1]:8080/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://[2001:db8::1]:8080/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-quote-single",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "'https://example.org/guide'.",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "'" },
+        { "text": "https://example.org/guide", "link": true, "href": "https://example.org/guide" },
+        { "text": "'." }
+      ] }
+    ]
+  },
+  {
+    "name": "al-quote-double",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "\"https://example.org/guide\".",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "\"" },
+        { "text": "https://example.org/guide", "link": true, "href": "https://example.org/guide" },
+        { "text": "\"." }
+      ] }
+    ]
+  },
+  {
+    "name": "al-quote-curly-single",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "‘https://example.org/guide’.",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "‘" },
+        { "text": "https://example.org/guide", "link": true, "href": "https://example.org/guide" },
+        { "text": "’." }
+      ] }
+    ]
+  },
+  {
+    "name": "al-quote-curly-double",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "“https://example.org/guide”.",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "“" },
+        { "text": "https://example.org/guide", "link": true, "href": "https://example.org/guide" },
+        { "text": "”." }
+      ] }
+    ]
+  },
+  {
+    "name": "al-quoted-apostrophe",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "'https://example.org/it's'.",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "'" },
+        { "text": "https://example.org/it's", "link": true, "href": "https://example.org/it's" },
+        { "text": "'." }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-stop",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-parens",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "（https://example.org/资料）",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "（" },
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "）" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-corners",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "「https://example.org/资料」",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "「" },
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "」" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-comma",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料，下一句。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "，下一句。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-semicolon",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料；下一句。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "；下一句。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-colon",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料：下一句。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "：下一句。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-bang",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料！下一句。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "！下一句。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-question",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料？下一句。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "？下一句。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-open-paren",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料（下一句。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "（下一句。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-open-corner",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料「下一句。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "「下一句。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-cjk-follow",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org请继续阅读。",
+    "blocks": [{"type": "p", "runs": [{"text": "https://example.org请继续阅读。"}]}]
+  },
+  {
+    "name": "al-two",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org，https://example.org/资料。",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org", "link": true, "href": "https://example.org" },
+        { "text": "，" },
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" },
+        { "text": "。" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-another",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org@host.example/path https://example.org/资料",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org@host.example/path " },
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-style-path",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "Read *https://example.org/资料* now",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "Read " },
+        { "text": "https://example.org/资料", "link": true, "href": "https://example.org/资料", "italic": true },
+        { "text": " now" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-explicit-userinfo",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "[guide](https://example.org@host.example/path)",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "guide", "link": true, "href": "https://example.org@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-long-cjk",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://example.org/资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料。继续",
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org/资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料", "link": true, "href": "https://example.org/资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料资料" },
+        { "text": "。继续" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-long-style",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "Read *https://example.org*xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx now",
+    "blocks": [{"type": "p", "runs": [{"text": "Read "}, {"text": "https://example.org", "italic": true}, {"text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx now"}]}]
+  },
+  {
+    "name": "al-userinfo-heading",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "**https://example.org**@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org", "bold": true },
+        { "text": "@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-userinfo-style-before-mark",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx *https://example.org**team@host.example/path",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx " },
+        { "text": "https://example.org", "italic": true },
+        { "text": "*team@host.example/path" }
+      ] }
+    ]
+  },
+  {
+    "name": "al-interrupted-host",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://example.org*one**two*",
+    "noLiveLink": true,
+    "blocks": [
+      { "type": "p", "runs": [
+        { "text": "https://example.org" },
+        { "text": "one", "italic": true },
+        { "text": "two", "italic": true }
+      ] }
+    ]
+  },
+  {
+    "name": "al-host-dot",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://例子。example:8080/文",
+    "blocks": [{"type": "p", "runs": [{"text": "https://例子。example:8080/文"}]}]
+  },
+  {
+    "name": "al-host-bom",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://例.example\ufeff@b.example/z",
+    "blocks": [{"type": "p", "runs": [{"text": "https://例.example\ufeff@b.example/z"}]}]
+  },
+  {
+    "name": "al-host-tab",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://例.example\t@b.example/z",
+    "blocks": [{"type": "p", "runs": [{"text": "https://例.example\t@b.example/z"}]}]
+  },
+  {
+    "name": "al-host-cr",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://例.example\r@b.example/z",
+    "blocks": [{"type": "p", "runs": [{"text": "https://例.example\r@b.example/z"}]}]
+  },
+  {
+    "name": "al-label-unicode",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://例.example[txt](#)@b.example/p",
+    "blocks": [{"type": "p", "runs": [{"text": "https://例.example"}, {"text": "txt", "link": true, "href": "#"}, {"text": "@b.example/p"}]}]
+  },
+  {
+    "name": "al-label-ascii",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://a.example[txt](#)@b.example/p",
+    "blocks": [{"type": "p", "runs": [{"text": "https://a.example"}, {"text": "txt", "link": true, "href": "#"}, {"text": "@b.example/p"}]}]
+  },
+  {
+    "name": "al-cut-port",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "*https://a.example*:8080/path",
+    "blocks": [{"type": "p", "runs": [{"text": "https://a.example", "italic": true}, {"text": ":8080/path"}]}]
+  },
+  {
+    "name": "al-cut-path",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "*https://a.example/p*/more",
+    "blocks": [{"type": "p", "runs": [{"text": "https://a.example/p", "italic": true}, {"text": "/more"}]}]
+  },
+  {
+    "name": "al-slash-host",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://例.example\\path",
+    "blocks": [{"type": "p", "runs": [{"text": "https://例.example\\path"}]}]
+  },
+  {
+    "name": "al-checkpoint",
+    "allCuts": true,
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx *https://a.example/p$$x* z",
+    "blocks": [{"type": "p", "runs": [{"text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "}, {"text": "https://a.example/p$$x", "link": true, "href": "https://a.example/p$$x", "italic": true}, {"text": " z"}]}]
+  },
+  {
+    "name": "al-formula-tail",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "https://a.example$$x$$)a",
+    "documentOnly": true,
+    "blocks": [{"type": "p", "runs": [{"text": "https://a.example"}, {"text": "$$x$$"}, {"text": ")a"}]}]
+  },
+  {
+    "name": "al-mixed-close",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "‘https://a.example/a.’",
+    "blocks": [{"type": "p", "runs": [{"text": "‘"}, {"text": "https://a.example/a", "link": true, "href": "https://a.example/a"}, {"text": ".’"}]}]
+  },
+  {
+    "name": "al-c1",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://a.example/x\u0085next",
+    "blocks": [{"type": "p", "runs": [{"text": "https://a.example/x", "link": true, "href": "https://a.example/x"}, {"text": "\u0085next"}]}]
+  },
+  {"name": "al-zero", "group": "autolink", "polarity": "negative", "markdown": "https://a.example/x\u200bnext", "blocks": [{"type": "p", "runs": [{"text": "https://a.example/x\u200bnext"}]}]},
+  {
+    "name": "al-del",
+    "group": "autolink",
+    "polarity": "positive",
+    "markdown": "https://a.example/xnext",
+    "blocks": [{"type": "p", "runs": [{"text": "https://a.example/x", "link": true, "href": "https://a.example/x"}, {"text": "next"}]}]
+  },
+  {
+    "name": "al-triple-cut",
+    "group": "autolink",
+    "polarity": "negative",
+    "markdown": "Read ***https://a.example***:8080/p",
+    "noLiveLink": true,
+    "blocks": [{ "type": "p", "runs": [
+      { "text": "Read " },
+      { "text": "https://a.example", "bold": true, "italic": true },
+      { "text": ":8080/p" }
+    ] }]
+  },
+  {"name": "al-inner-style", "group": "autolink", "polarity": "negative", "markdown": "https://a.example/p/*https://b.example*", "blocks": [{"type": "p", "runs": [{"text": "https://a.example/p/"}, {"text": "https://b.example", "italic": true}]}]},
+  {"name": "al-inner-invalid", "group": "autolink", "polarity": "negative", "markdown": "https://a.example@x,https://b.example", "blocks": [{"type": "p", "runs": [{"text": "https://a.example@x,https://b.example"}]}]},
+  {"name": "al-repeated-scheme", "group": "autolink", "polarity": "negative", "markdown": "http://a/http://a/http://a/*", "blocks": [{"type": "p", "runs": [{"text": "http://a/http://a/http://a/*"}]}]},
+  {"name": "al-hidden-0xad", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u00ad@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u00ad@b.example/z"}]}]},
+  {"name": "al-hidden-0x200b", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u200b@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u200b@b.example/z"}]}]},
+  {"name": "al-hidden-0x200f", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u200f@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u200f@b.example/z"}]}]},
+  {"name": "al-hidden-0x202e", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u202e@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u202e@b.example/z"}]}]},
+  {"name": "al-hidden-0x2060", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u2060@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u2060@b.example/z"}]}]},
+  {"name": "al-hidden-0x2064", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u2064@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u2064@b.example/z"}]}]},
+  {"name": "al-hidden-0x2066", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u2066@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u2066@b.example/z"}]}]},
+  {"name": "al-hidden-0x2069", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\u2069@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\u2069@b.example/z"}]}]},
+  {"name": "al-hidden-0xfeff", "group": "autolink", "polarity": "negative", "markdown": "https://a.example\ufeff@b.example/z", "blocks": [{"type": "p", "runs": [{"text": "https://a.example\ufeff@b.example/z"}]}]},
+  {"name": "al-boundary-0x9", "group": "autolink", "polarity": "positive", "markdown": "https://a.example\thttps://b.example", "blocks": [{"type": "p", "runs": [{"text": "https://a.example", "link": true, "href": "https://a.example"}, {"text": "\t"}, {"text": "https://b.example", "link": true, "href": "https://b.example"}]}]},
+  {"name": "al-boundary-0xd", "group": "autolink", "polarity": "positive", "markdown": "https://a.example\rhttps://b.example", "blocks": [{"type": "p", "runs": [{"text": "https://a.example", "link": true, "href": "https://a.example"}, {"text": "\r"}, {"text": "https://b.example", "link": true, "href": "https://b.example"}]}]},
+  {"name": "al-boundary-0x3002", "group": "autolink", "polarity": "positive", "markdown": "https://a.example。https://b.example", "blocks": [{"type": "p", "runs": [{"text": "https://a.example", "link": true, "href": "https://a.example"}, {"text": "。"}, {"text": "https://b.example", "link": true, "href": "https://b.example"}]}]},
+  {"name": "al-boundary-0x20", "group": "autolink", "polarity": "positive", "markdown": "https://a.example https://b.example", "blocks": [{"type": "p", "runs": [{"text": "https://a.example", "link": true, "href": "https://a.example"}, {"text": " "}, {"text": "https://b.example", "link": true, "href": "https://b.example"}]}]},
+  {"name": "al-balanced-after-style", "group": "autolink", "polarity": "negative", "markdown": "See (**https://a.example/a(**)", "blocks": [{"type": "p", "runs": [{"text": "See ("}, {"text": "https://a.example/a(", "bold": true}, {"text": ")"}]}]},
+  {"name": "al-label-space", "group": "autolink", "polarity": "negative", "markdown": "https://a.example[x](a b)https://b.example", "blocks": [{"type": "p", "runs": [{"text": "https://a.example"}, {"text": "x", "link": true, "href": "a b"}, {"text": "https://b.example"}]}]},
+  {"name": "al-checkpoint-invalid", "group": "autolink", "polarity": "negative", "markdown": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx http://@*https://b.example*", "blocks": [{"type": "p", "runs": [{"text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx http://@"}, {"text": "https://b.example", "italic": true}]}]},
+  {"name":"al-checkpoint-word","group":"autolink","polarity":"negative","markdown":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxhttps://a.example","allCuts":true,"blocks":[{"type":"p","runs":[{"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxhttps://a.example"}]}]},
+  {"name":"al-checkpoint-escaped-space","group":"autolink","polarity":"positive","markdown":"https://a.example\\ https://b.example","allCuts":true,"blocks":[{"type":"p","runs":[{"text":"https://a.example\\ "},{"text":"https://b.example","link":true,"href":"https://b.example"}]}]}
 ]

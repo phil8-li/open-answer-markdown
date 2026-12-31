@@ -1,8 +1,9 @@
 // Blocks back to Markdown. The grammar removes no escape and keeps the text of each run as it was written, so putting the
-// marks back gives the source line again. It imports no parser. Swift has the same rules in AnswerMarkdownWriter.swift.
+// marks back gives the source line again. Swift has the same rules in AnswerMarkdownWriter.swift.
+import { sameInline } from "./answer-engine.ts"
 import type { AnswerNode } from "./answer-document-types.ts"
 import type { ReadonlyAnswerBlock } from "./answer-markdown.ts"
-import { BREAK, addressAt, destination, escapedDelimiter, isAddressUnit, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.ts"
+import { BREAK, destination, escapedDelimiter, isBoldLine, isBuiltIn, isFormulaLine, nextDelimiter } from "./answer-shape.ts"
 import type { AnswerRun } from "./types.ts"
 
 type Runs = readonly Readonly<AnswerRun>[]
@@ -16,52 +17,33 @@ const JOINT = /\S (?!\s|>|(?:[-*•]|\d+[.)]|#{1,3})\s|`{3,}[^`]*$|~{3,}[^~]*$)/
 /** The parser trims a reference. A space keeps a backslash at its end away from the bracket. */
 const reference = (ref: string) => `ref:${ref}${escapedDelimiter(ref, ref.length) ? " " : ""}`
 
-const starsOf = ({ bold, italic }: Runs[number]) => "*".repeat((bold ? 2 : 0) + (italic ? 1 : 0))
-
-function writeRun(run: Runs[number], isBare = false): string {
-  const { text, code, link, href, ref } = run
-  const target = ref !== undefined ? reference(ref) : link ? href ?? "" : href
-  return starsOf(run) + (code ? `\`${text}\`` : target !== undefined && !isBare ? `[${text}](${target})` : text) + starsOf(run)
-}
-
-/** A link that shows its own address. */
-const isAddress = ({ text, href, code, ref }: Runs[number]) => !!href && href === text && !code && ref === undefined
-
-/** What the parser reads after run `i`: ordinary text, and then an address that brackets cannot hold, or a mark. */
-function textAfter(runs: Runs, i: number): string {
-  let after = starsOf(runs[i])
-  while (!after.endsWith("*") && ++i < runs.length) {
-    const { text } = runs[i]
-    const { end, depth } = destination(text, 0)
-    if (writeRun(runs[i]) === text) after += text
-    else return after + (isAddress(runs[i]) && !starsOf(runs[i]) && (depth || end < text.length) ? text : "*")
-  }
-  return after
-}
-
-/**
- * An address was often written without brackets. It goes back like that where the parser finds the same one, because brackets can be
- * wrong: its parentheses can be open, and the text before it can end in a backslash or have an open bracket.
- */
+/** Check the complete inline text. After a literal opening bracket a new explicit link
+ * could take the bracket and everything after it as its label. Keep those addresses bare. */
 function inline(runs: Runs): string {
-  // The end of the text before, from two units before the first one that can be in the same address.
-  let before = ""
-  return runs.map((run, i) => {
-    const { text } = run
-    if (starsOf(run)) before = ""
-    const at = before.length
-    const first = isAddress(run) && /((?:^|[^\]])\(|^|[^\w(])https?:\/\/[a-z\d]/i.exec(before + text)
-    const isBare = first && first.index + first[1].length === at &&
-      addressAt(before + text + textAfter(runs, i), at, true, true)?.end === at + text.length
-    const written = writeRun(run, !!isBare)
-    // A formula ends an address, as each mark does.
-    const isFormula = text.startsWith("$$") && nextDelimiter(text, "$$", 2) === text.length - 2
-    before = written === text && !isFormula ? before + text : ""
-    let start = before.length
-    while (start && isAddressUnit(before[start - 1])) start--
-    before = before.slice(Math.max(0, start - 2))
-    return written
-  }).join("")
+  let bare = "", mixed = "", explicit = "", label = false, escaped = false
+  for (const run of runs) {
+    const { text, code, link, href, ref } = run
+    const marks = "*".repeat((run.bold ? 2 : 0) + (run.italic ? 1 : 0))
+    const target = ref !== undefined ? reference(ref) : link ? href ?? "" : href
+    const plain = marks + text + marks
+    const bracketed = (url: string) => marks + `[${text}](${url})` + marks
+    if (href && href === text && !code && ref === undefined) {
+      const { end, depth } = destination(text, 0)
+      const uneven = depth || end < text.length
+      bare += plain
+      mixed += label || uneven || (!marks && escaped) ? plain : bracketed(text)
+      escaped = false
+      explicit += bracketed(uneven ? text.replace(/\\.|[()]/g, m => m.length === 1 ? "\\" + m : m) : text)
+    } else {
+      const part = code ? marks + "`" + text + "`" + marks : target !== undefined ? bracketed(target) : plain
+      bare += part
+      mixed += part
+      explicit += part
+      escaped = escapedDelimiter(part, part.length)
+      for (const mark of part.matchAll(/\\.|([\[\]])/g)) if (mark[1]) label = mark[1] === "["
+    }
+  }
+  return bare === explicit || sameInline(bare, runs) ? bare : sameInline(mixed, runs) ? mixed : explicit
 }
 
 const tableRow = (cells: readonly Runs[]) => `| ${cells.map((cell) => inline(cell).replaceAll("|", "\\|")).join(" | ")} |`
